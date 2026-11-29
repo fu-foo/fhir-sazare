@@ -47,8 +47,10 @@ def validator_section(art, run):
     out = [f'<h2 id="validator">Writes and the HL7 FHIR validator</h2>',
            f'<p class="run">HL7 validator {e(v["validator"])}; {run_line(run)}.</p>',
            "<p>The R4 examples, copies of them broken on purpose, and every pair of narrative elements, each checked by "
-           "the validator and sent to sazare by all ten write paths (POST, PUT, conditional create and update, "
-           "transaction and batch POST and PUT entries, PATCH, <code>$import</code>), which agreed on every file.</p>",
+           f"the validator and sent to sazare by each of {len(v['write_paths'])} write paths "
+           f"({', '.join(e(p) for p in v['write_paths'])}). "
+           + ("They agreed on every file." if v["disagree"] == 0 else f"They disagreed on {v['disagree']} files.")
+           + "</p>",
            '<div class="scroll"><table><thead><tr><th>kind</th><th>both accept</th><th>both refuse</th>'
            "<th>only sazare refuses</th><th>only the validator refuses</th></tr></thead><tbody>"]
     for r in rows:
@@ -62,9 +64,12 @@ def validator_section(art, run):
     n = v["only_validator_examples"]
     messages = v["only_validator_by_message"]
     out.append(f"<p>The validator alone refuses {n} of the examples: what sazare doesn't check. CI fails if that "
-               f"number grows. The {min(25, len(messages))} most frequent of its {len(messages)} distinct messages about them, "
-               "with how many examples each is in:</p>")
-    out.append('<ul class="messages">' + "".join(f"<li>{c} × {e(m)}</li>" for c, m in messages[:25]) + "</ul>")
+               f"number grows. Its messages about them, {len(messages)} kinds"
+               + (f", the {25} most frequent" if len(messages) > 25 else "")
+               + ", each with how many examples it is in and one of its texts:</p>")
+    out.append('<ul class="messages">' + "".join(
+        f"<li>{m['examples']} × {e(m['message'])}" + (f" <code>{e(m['id'])}</code>" if m["id"] else "") + "</li>"
+        for m in messages[:25]) + "</ul>")
     out.append(f'<p>How: <a href="{REPO}/blob/main/ci/validator_compare.py"><code>ci/validator_compare.py</code></a>.</p>')
     return "\n".join(out)
 

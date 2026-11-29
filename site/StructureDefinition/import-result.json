@@ -3,7 +3,7 @@
   "id": "import-result",
   "text": {
     "status": "generated",
-    "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The counts of a sazare <code>$import</code>: <b>created</b> (resources stored) and <b>errors</b> (lines refused), on the OperationOutcome that answers it.</p></div>"
+    "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\"><p>The counts of a sazare <code>$import</code>: <b>created</b> (resources stored) and <b>errors</b> (lines not imported), on the OperationOutcome that answers it.</p></div>"
   },
   "url": "https://sazare.dev/StructureDefinition/import-result",
   "version": "0.19.0",
@@ -30,7 +30,7 @@
         "id": "Extension",
         "path": "Extension",
         "short": "Counts of an $import",
-        "definition": "The counts of an $import: resources created and lines refused.",
+        "definition": "The counts of an $import: resources created and lines not imported.",
         "min": 0,
         "max": "1"
       },
@@ -81,8 +81,8 @@
         "id": "Extension.extension:errors",
         "path": "Extension.extension",
         "sliceName": "errors",
-        "short": "Lines refused",
-        "definition": "How many lines of the $import were refused; the first ones are listed as issues of the OperationOutcome.",
+        "short": "Lines not imported",
+        "definition": "How many lines of the $import were not imported: refused, or not reached because the server stopped. With created, every line holding a resource. The first ones are listed as issues of the OperationOutcome.",
         "min": 1,
         "max": "1"
       },

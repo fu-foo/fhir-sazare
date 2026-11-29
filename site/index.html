@@ -38,8 +38,8 @@ server.</p>
   <dt>Checked writes</dt>
   <dd>Every write is checked against the R4 definitions. CI compares those checks with the
   HL7 FHIR validator on the R4 examples and on copies broken 28 ways, through all ten
-  write paths: sazare refuses nothing the validator accepts, and accepts no broken copy
-  it refuses. The validator is stricter on some of the examples (example URLs,
+  write paths: on those files, sazare refuses nothing the validator accepts, and accepts
+  no broken copy it refuses. The validator is stricter on some of the examples (example URLs,
   terminology, invariants sazare doesn't check), each counted. <a href="/conformance/#validator">The
   latest results</a></dd>
   <dt>US Core</dt>
@@ -56,8 +56,8 @@ server.</p>
   text. What isn't supported is a 400, never silently ignored.</li>
   <li>Profiles: US Core built in, and an implementation guide's package loaded at startup
   (tested in CI with JP Core).</li>
-  <li>API keys, Basic auth, JWT and SMART on FHIR scopes; a patient-scoped token can't reach
-  another patient's data.</li>
+  <li>API keys, Basic auth, JWT and SMART on FHIR scopes, including patient-scoped
+  tokens.</li>
   <li>Bulk Data <code>$export</code> and NDJSON <code>$import</code>; Subscriptions by REST
   hook and WebSocket.</li>
   <li>A dashboard in the binary: browse resources, and a search builder that shows the FHIR

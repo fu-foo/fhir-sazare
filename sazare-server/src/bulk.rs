@@ -176,27 +176,44 @@ pub async fn import(
         flush(&state, &mut staged, &mut created, &mut errors).await;
     }
     drop(write_gate);
+    // Lines not reached because the server stopped: not imported, so counted
+    // with the refused ones (created + errors is every line with a resource).
+    let mut not_reached = 0usize;
     if let Some(line) = stopped_at {
         let lines = body.lines().count();
+        not_reached = body.lines().skip(line).filter(|l| !l.trim().is_empty()).count();
         tracing::warn!(
             "$import stopped by the server's stop after line {line} of {lines}: {created} resources imported, \
-             the lines after {line} not imported"
+             the {not_reached} after line {line} not imported"
         );
         errors.push(json!({
             "line": line + 1,
-            "error": format!("the server stopped: lines {} to {lines} were not imported", line + 1)
+            "error": format!("the server stopped: lines {} to {lines} ({not_reached} resources) were not imported", line + 1)
         }));
     }
     // Storage errors are found when their batch is written: back in line order.
     errors.sort_by_key(|e| e.get("line").and_then(|v| v.as_u64()).unwrap_or(0));
+    // The note on the lines not reached stands for all of them.
+    let error_count = errors.len() + not_reached - usize::from(stopped_at.is_some());
 
-    audit::log_operation_success(
-        &audit_ctx,
-        "IMPORT",
-        "Bundle",
-        &format!("{} created, {} errors", created, errors.len()),
-        &state.audit,
-    );
+    if let Some(line) = stopped_at {
+        audit::log_operation_error(
+            &audit_ctx,
+            "IMPORT",
+            "Bundle",
+            None,
+            &format!("stopped by the server's stop after line {line}: {created} created, {error_count} not imported"),
+            &state.audit,
+        );
+    } else {
+        audit::log_operation_success(
+            &audit_ctx,
+            "IMPORT",
+            "Bundle",
+            &format!("{} created, {} errors", created, error_count),
+            &state.audit,
+        );
+    }
 
     // Build a spec-valid OperationOutcome: a summary issue followed by one
     // issue per failed line (the previous root-level `details` element is not a
@@ -207,8 +224,8 @@ pub async fn import(
         "diagnostics": format!(
             "{created} resource{} imported, {} error{}",
             if created == 1 { "" } else { "s" },
-            errors.len(),
-            if errors.len() == 1 { "" } else { "s" }
+            error_count,
+            if error_count == 1 { "" } else { "s" }
         )
     })];
     // The first errors in full; a file with millions of bad lines would make a
@@ -246,7 +263,7 @@ pub async fn import(
             "url": "https://sazare.dev/StructureDefinition/import-result",
             "extension": [
                 {"url": "created", "valueInteger": created},
-                {"url": "errors", "valueInteger": errors.len()}
+                {"url": "errors", "valueInteger": error_count}
             ]
         }]
     });

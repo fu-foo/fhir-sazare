@@ -372,7 +372,16 @@ def validator_results(path):
         if f:
             errors = [i for i in r.get("issue", []) if i["severity"] in ("error", "fatal")]
             out[os.path.basename(f)] = [(i.get("details", {}).get("text") or i.get("diagnostics") or "") for i in errors]
+            # The validator's id for each message, when it gives one: what the
+            # messages are grouped by (their text varies with every example).
+            MESSAGE_IDS[os.path.basename(f)] = [
+                next((x.get("valueString") or x.get("valueCode") for x in i.get("extension", [])
+                      if x.get("url", "").endswith("operationoutcome-message-id")), None)
+                for i in errors]
     return out
+
+
+MESSAGE_IDS = {}
 
 
 def request(base, method, path, body, content_type="application/fhir+json", extra=None, raw=None):
@@ -450,13 +459,21 @@ def write_paths(base, resource, original, tag):
 
 
 def bucket(msg):
-    """A validator message without its particulars, for grouping."""
-    return re.sub(r"'[^']*'|\"[^\"]*\"|\([^)]*\)|\b\d[\d.:T+-]*\b", "…", msg)[:110]
+    """A validator message without its particulars (quoted values, URLs,
+    numbers), for grouping messages the validator gives no id."""
+    return re.sub(r"'[^']*'|\"[^\"]*\"|\([^)]*\)|https?://\S+|\b\d[\d.:T+-]*\b", "…", msg)
+
+
+def shorten(text, limit=160):
+    """At most `limit` characters, cut between words."""
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " …"
 
 
 def compare(dirname, vpath, base, baseline_path=None):
     v = validator_results(vpath)
     sazare_only, missed, disagree, gaps = [], [], [], collections.Counter()
+    gap_text = {}  # a message for each group, as the validator words it
+    path_names = []
     tally = collections.Counter()
     accepted = {}  # examples every path and the validator accept: their broken copies are compared
     only_validator_examples = 0
@@ -475,6 +492,7 @@ def compare(dirname, vpath, base, baseline_path=None):
             continue  # refused already as it was: nothing to learn from breaking it
         resource = json.load(open(os.path.join(dirname, name)))
         paths = write_paths(base, resource, accepted.get(original_name, resource), name[:-5].replace("~", "-"))
+        path_names = path_names or list(paths)
         verdicts = {ok for ok, _ in paths.values()}
         if len(verdicts) > 1:
             disagree.append(f"{name}: " + "; ".join(f"{p} {'stored' if ok else 'refused ' + m}" for p, (ok, m) in paths.items()))
@@ -493,8 +511,12 @@ def compare(dirname, vpath, base, baseline_path=None):
                 missed.append(f"{name}: validator: {v[name][0]}")
             else:
                 only_validator_examples += 1
-                for m in set(map(bucket, v[name])):
-                    gaps[m] += 1
+                keys = {}
+                for text, mid in zip(v[name], MESSAGE_IDS.get(name, [])):
+                    keys.setdefault(mid or bucket(text), text)
+                for k, text in keys.items():
+                    gaps[k] += 1
+                    gap_text.setdefault(k, shorten(bucket(text)))
     print("Each file was sent by all ten write paths (POST, PUT, conditional create and update, transaction and batch")
     print("POST and PUT entries, PATCH, $import); they agreed on each verdict below.\n")
     print("| kind | both accept | both refuse | only sazare refuses | only the validator refuses |")
@@ -513,7 +535,7 @@ def compare(dirname, vpath, base, baseline_path=None):
     if gaps:
         print("\nExamples only the validator refuses, by message (what sazare doesn't check):\n")
         for m, n in gaps.most_common(25):
-            print(f"- {n} × {m}")
+            print(f"- {n} × {gap_text[m]}" + (f" (`{m}`)" if " " not in m else ""))
     if os.environ.get("COMPARE_JSON"):
         # The same results for the conformance page on sazare.dev.
         with open(os.environ["COMPARE_JSON"], "w") as f:
@@ -523,7 +545,9 @@ def compare(dirname, vpath, base, baseline_path=None):
                           "only_sazare_refuses": tally[(kind, False, True)], "only_validator_refuses": tally[(kind, True, False)]}
                          for kind in sorted({k for k, _, _ in tally})],
                 "only_validator_examples": only_validator_examples,
-                "only_validator_by_message": [[n, m] for m, n in gaps.most_common()],
+                "only_validator_by_message": [{"examples": n, "id": m if " " not in m else None, "message": gap_text[m]}
+                                              for m, n in gaps.most_common()],
+                "write_paths": path_names,
                 "sazare_only": len(sazare_only), "missed": len(missed), "disagree": len(disagree),
             }, f, indent=1)
     for title, items in (("sazare refuses what the validator accepts", sazare_only),

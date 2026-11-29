@@ -508,7 +508,7 @@ async fn detach_writes(
         let _running = running;
         let resp = next.run(req).await;
         if let Err(resp) = tx.send(resp) {
-            tracing::warn!("{what}: the client left before the answer; the request ran to its end (status {})", resp.status());
+            tracing::warn!("{what}: the client left before the answer (status {})", resp.status());
         }
     });
     // The panic layer runs inside the task, so a panic is answered there; one
