@@ -20,6 +20,8 @@ here — not from sazare's own reading of the profiles:
   max-one       an element the profile limits to one (max 1, R4 max *), given twice
   fixed         a code, uri or string the profile fixes (fixed / pattern), changed
   not-in-vs     a code bound `required` to one of US Core's value sets, given a code not in it
+  slice-missing a required slice told apart by a pattern on the element ($this), its
+                entries changed to match it no longer
 
 Only elements the profile constrains without slicing (ids without ':') are
 broken: a slice is matched by its content, and changing the content can move
@@ -53,13 +55,69 @@ US_CORE_VS = "http://hl7.org/fhir/us/core/ValueSet/"
 
 
 def load_profiles(package):
-    """url → {element path: ElementDefinition} (unsliced, snapshot)."""
+    """url → {element path: ElementDefinition} (unsliced, snapshot); and in
+    SLICES, url → [the snapshot's elements, all] for the slice rules."""
     out = {}
     for f in glob.glob(os.path.join(package, "StructureDefinition-*.json")):
         sd = json.load(open(f))
         if sd.get("kind") != "resource" or sd.get("derivation") != "constraint":
             continue
         out[sd["url"]] = {e["path"]: e for e in sd["snapshot"]["element"] if ":" not in e["id"]}
+        SLICES[sd["url"]] = sd["snapshot"]["element"]
+    return out
+
+
+SLICES = {}
+
+
+def pattern_of(e):
+    return next((e[k] for k in e if k.startswith(("pattern", "fixed"))), None)
+
+
+def matches(value, pattern):
+    """FHIR pattern matching: everything the pattern states is in the value."""
+    if isinstance(pattern, dict):
+        return isinstance(value, dict) and all(k in value and matches(value[k], v) for k, v in pattern.items())
+    if isinstance(pattern, list):
+        return isinstance(value, list) and all(any(matches(x, p) for x in value) for p in pattern)
+    return value == pattern
+
+
+def unmatch(value):
+    """`value` changed so that no code in it is what it was."""
+    if isinstance(value, dict):
+        return {k: (BROKEN if k == "code" else unmatch(v)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [unmatch(x) for x in value]
+    return value
+
+
+def slice_mutations(resource, url):
+    """slice-missing: for a required slice told apart by a pattern on the
+    element itself (`$this`), every entry of the sliced element changed to
+    match it no longer — no entry for the slice, nothing moved into another."""
+    out = []
+    elements = SLICES.get(url, [])
+    by_id = {e["id"]: e for e in elements}
+    rt = resource["resourceType"]
+    for e in elements:
+        eid = e["id"]
+        if e.get("min", 0) < 1 or ":" not in eid:
+            continue
+        base, slice_name = eid.split(":", 1)
+        if "." in slice_name or ":" in slice_name or base.count(".") != 1:
+            continue
+        disc = by_id.get(base, {}).get("slicing", {}).get("discriminator", [])
+        if not any(d.get("path") == "$this" and d.get("type") in ("pattern", "value") for d in disc):
+            continue
+        pattern = pattern_of(e)
+        key = base.split(".")[1]
+        items = resource.get(key)
+        if pattern is None or not isinstance(items, list) or not any(matches(i, pattern) for i in items):
+            continue
+        r = copy.deepcopy(resource)
+        r[key] = [unmatch(i) for i in items]
+        out.append(("slice-missing", r))
     return out
 
 
@@ -160,7 +218,7 @@ def corpus(package, dst):
         declared = [p.split("|")[0] for p in res.get("meta", {}).get("profile", [])]
         seen = collections.Counter()
         for p in declared:
-            for kind, broken in mutations(res, profiles.get(p, {})):
+            for kind, broken in mutations(res, profiles.get(p, {})) + slice_mutations(res, p):
                 seen[kind] += 1
                 broken["id"] = f"{name[:40]}-{kind}-{seen[kind]}".replace(".", "-")
                 json.dump(broken, open(os.path.join(dst, f"{name}~{kind}-{seen[kind]}.json"), "w"))

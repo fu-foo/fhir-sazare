@@ -5,6 +5,23 @@ use serde_json::Value;
 /// Phase 2: Extension validation + Profile-based validation
 pub struct Phase2Validator;
 
+/// FHIR pattern matching: everything the pattern states is in the value —
+/// an object's every key matching, an array's every item matched by some
+/// item of the value's, a primitive equal.
+pub(crate) fn matches_pattern(value: &Value, pattern: &Value) -> bool {
+    match pattern {
+        Value::Object(p) => {
+            let Value::Object(v) = value else { return false };
+            p.iter().all(|(k, pv)| v.get(k).is_some_and(|vv| matches_pattern(vv, pv)))
+        }
+        Value::Array(p) => {
+            let Value::Array(v) = value else { return false };
+            p.iter().all(|pi| v.iter().any(|vi| matches_pattern(vi, pi)))
+        }
+        _ => value == pattern,
+    }
+}
+
 impl Phase2Validator {
     /// Validate extensions and profile constraints.
     ///
@@ -166,8 +183,40 @@ impl Phase2Validator {
                         }
                     })
                 });
+            // `$this`: the slice is told apart by a pattern (or fixed value)
+            // on the entry itself — `Observation.category:us-core` is the
+            // entries matching its patternCodeableConcept.
+            if disc_path == Some("$this") {
+                let Some(pattern) = element
+                    .as_object()
+                    .and_then(|o| o.iter().find(|(k, _)| k.starts_with("pattern") || k.starts_with("fixed")))
+                    .map(|(_, v)| v)
+                else {
+                    continue;
+                };
+                let present = resource
+                    .get(base)
+                    .map(|v| match v {
+                        Value::Array(items) => items.iter().any(|item| matches_pattern(item, pattern)),
+                        one => matches_pattern(one, pattern),
+                    })
+                    .unwrap_or(false);
+                if !present {
+                    issues.push(OperationOutcomeIssue {
+                        severity: IssueSeverity::Error,
+                        code: IssueType::Required,
+                        diagnostics: Some(format!(
+                            "Profile '{}' requires slice '{}' on '{}': an entry matching {}",
+                            profile_url, slice, base, pattern
+                        )),
+                        details: None,
+                        expression: Some(vec![format!("{}.{}", resource_type, base)]),
+                    });
+                }
+                continue;
+            }
             let disc_path = match disc_path {
-                Some(p) if p != "$this" && !p.contains('.') => p,
+                Some(p) if !p.contains('.') => p,
                 _ => continue,
             };
 
