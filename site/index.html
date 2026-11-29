@@ -9,6 +9,11 @@
 <meta property="og:url" content="https://sazare.dev/">
 <meta property="og:title" content="sazare — a FHIR R4 server in one binary">
 <meta property="og:description" content="SQLite inside, nothing else to set up. Every write checked against the R4 definitions and compared with the HL7 validator in CI.">
+<meta property="og:image" content="https://sazare.dev/images/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The sazare dashboard: resource counts, the search builder, recent activity.">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -83,6 +88,11 @@ release</a> (macOS, Linux x86-64 and ARM64 with glibc 2.28 or newer, Windows):</
 ./sazare-server start --demo --open</code></pre>
 <p>Docker:</p>
 <pre><code>docker run -p 8080:8080 -v sazare-data:/data ghcr.io/fu-foo/fhir-sazare</code></pre>
+<figure>
+  <img src="/images/dashboard.png" width="1200" height="1026" loading="lazy"
+    alt="The sazare dashboard with 329,013 resources: counts by type, the search builder, and recent activity, among it an $import of 200,000 patients.">
+  <figcaption>The dashboard, after importing 200,000 patients.</figcaption>
+</figure>
 <p><code>--demo</code> loads sample patients; <code>--open</code> opens the dashboard.
 Configuration, search, limits and upgrades are in the
 <a href="https://github.com/fu-foo/fhir-sazare#readme">README</a>; what changed, in the
