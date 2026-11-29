@@ -445,7 +445,8 @@ static apps.
 | A JWT with `patient/` scopes | What its scopes grant, within its `patient` (below) |
 
 Scopes are SMART v1 (`read`, `write`, `*`) or v2 (`c`, `r`, `u`, `d`, `s` in that order:
-`rs`, `cruds`…), on a type or `*`. A scope with a query (`patient/Observation.rs?category=…`,
+`rs`, `cruds`…), on a type or `*`. A PUT that creates (nothing stored under the id, or a
+conditional update matching nothing) is a create: it needs `c` as well as `u`. A scope with a query (`patient/Observation.rs?category=…`,
 SMART v2 granular) is not evaluated and grants nothing. Some operations need more than a
 type's scope: `/metrics`, `$reindex` and `$demo` an operator or a `system/*` scope that
 writes; Bulk Data `$export` an operator or a `system/*` scope that reads; `$import` one

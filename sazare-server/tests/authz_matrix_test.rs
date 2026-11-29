@@ -21,6 +21,8 @@
 //!     forbidden (403). A PUT updates, never creates: on an id with nothing
 //!     stored it answers 404 too (clients choose PUT ids, a hospital's
 //!     patient numbers among them: a create would tell them apart).
+//! - A PUT that creates (nothing stored under the id) is a create: it needs
+//!   the `c` permission too.
 //! - No credentials: 401.
 //!
 //! When the policy allows a request, the answer must be what an operator gets
@@ -211,7 +213,9 @@ fn expected(tok: &Token, case: &Case) -> Option<u16> {
     }
     let Some(r) = reach(scopes, case.rt, case.perm) else { return Some(403) };
     if r == Reach::All {
-        return None;
+        // A PUT where nothing is stored creates: that needs `c` as well.
+        let creates = case.method == reqwest::Method::PUT && !case.live;
+        return if creates && reach(scopes, case.rt, 'c').is_none() { Some(403) } else { None };
     }
     let Some(patient) = tok.patient else { return Some(403) };
     let write = matches!(case.perm, 'c' | 'u' | 'd');
@@ -1024,5 +1028,73 @@ async fn the_dashboard_takes_a_basic_user_only() {
         }
     }
     server.stop().await;
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A conditional update, every way its criteria and its body's id can meet:
+/// the criteria match nothing, one or several; the body has no id, the
+/// match's, an unused one, or one of a resource the criteria don't match.
+/// No match creates (with the body's id when unused; needing `c`) but never
+/// replaces a resource the criteria didn't match (409); one match is
+/// updated, unless the body names another (400, R4 http.html#cond-update);
+/// several are 412.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_conditional_update_replaces_only_what_its_criteria_match() {
+    let tokens = [
+        OPERATOR,
+        Token { name: "system/*.cruds", scopes: Some("system/*.cruds"), patient: None },
+        Token { name: "system/*.us (no c)", scopes: Some("system/*.us"), patient: None },
+    ];
+    // (criteria, what they match)
+    let criteria = [("_id=nothing", "none"), ("_id=o-p1", "one"), ("status=final", "several")];
+    // (body id, what it is)
+    let ids: [(Option<&str>, &str); 4] = [(None, "none"), (Some("o-p1"), "the match's"), (Some("fresh"), "unused"), (Some("o-p2"), "another's")];
+    let mut wrong = Vec::new();
+    for tok in &tokens {
+        let may_create = tok.scopes.is_some_and(|s| s.is_empty() || reach(s, "Observation", 'c').is_some());
+        for (criterion, matches) in criteria {
+            for (body_id, what) in ids {
+                let want = match (matches, what) {
+                    ("several", _) => 412,
+                    ("one", "none" | "the match's") => 200,
+                    ("one", _) => 400,
+                    // No match creates, so it needs `c` — decided by the
+                    // scope, before the body's id is looked up.
+                    ("none", _) if !may_create => 403,
+                    ("none", "the match's" | "another's") => 409,
+                    ("none", _) => 201,
+                    _ => unreachable!(),
+                };
+                let server = start().await;
+                seed(&server.base).await;
+                let mut body = obs(body_id, "p1");
+                body["status"] = json!("amended");
+                let mut req = reqwest::Client::new().put(format!("{}/Observation?{criterion}", server.base))
+                    .header("Content-Type", "application/fhir+json").body(body.to_string());
+                req = match tok.scopes {
+                    Some("") => req.bearer_auth(ADMIN_KEY),
+                    Some(s) => req.bearer_auth(jwt(s, None)),
+                    None => req,
+                };
+                let got = req.send().await.unwrap().status().as_u16();
+                // What is stored after: o-p2 is p2's still, unless it was the match.
+                let o2: Value = reqwest::Client::new().get(format!("{}/Observation/o-p2", server.base)).bearer_auth(ADMIN_KEY)
+                    .send().await.unwrap().json().await.unwrap();
+                let fresh = reqwest::Client::new().get(format!("{}/Observation/fresh", server.base)).bearer_auth(ADMIN_KEY)
+                    .send().await.unwrap().status().as_u16();
+                server.stop().await;
+                let case = format!("{:<20} {criterion:<14} body id {what:<12}", tok.name);
+                if got != want {
+                    wrong.push(format!("{case} got {got}, want {want}"));
+                }
+                if o2["subject"]["reference"] != "Patient/p2" || o2["status"] != "final" {
+                    wrong.push(format!("{case} replaced o-p2, which the criteria didn't match: {o2}"));
+                }
+                if (fresh == 200) != (want == 201 && what == "unused") {
+                    wrong.push(format!("{case} Observation/fresh is {fresh}"));
+                }
+            }
+        }
+    }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

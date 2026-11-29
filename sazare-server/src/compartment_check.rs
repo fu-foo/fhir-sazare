@@ -174,8 +174,9 @@ pub fn check_compartment_target(
     check_compartment_write(auth_user, compartment, resource_type, existing, perm)
 }
 
-/// A PUT that would create (no resource stored under the id): a grant from
-/// `patient/` scopes updates the patient's resources, never creates by PUT —
+/// A PUT that would create (no resource stored under the id) is a create:
+/// it needs the `c` permission. And a grant from `patient/` scopes updates
+/// the patient's resources, never creates by PUT —
 /// a client may choose ids (a hospital's patient numbers), so a PUT that
 /// created where nothing is would tell those ids from another patient's.
 /// Not there for the token: 404, as for another patient's (create with POST).
@@ -188,14 +189,24 @@ pub fn check_put_creates(
     deleted: Option<&Value>,
 ) -> Result<(), (StatusCode, Json<Value>)> {
     let Some(user) = auth_user else { return Ok(()) };
-    if !user.compartment_restricted(resource_type, 'u') {
-        return Ok(());
+    if user.compartment_restricted(resource_type, 'u') {
+        if let Some(was) = deleted {
+            check_compartment_target(auth_user, compartment, resource_type, was, 'u')?;
+        }
+        note(resource_type, id, 'c', NO_PUT_CREATE);
+        return Err((StatusCode::NOT_FOUND, Json(json!(OperationOutcome::not_found(resource_type, id)))));
     }
-    if let Some(was) = deleted {
-        check_compartment_target(auth_user, compartment, resource_type, was, 'u')?;
+    // Any other grant: a PUT that creates is a create, and needs `c` (the
+    // request was let in for `u`).
+    if user.grant(resource_type, 'c').is_none() {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!(OperationOutcome::forbidden(format!(
+                "Insufficient scope: this PUT would create a {resource_type}, which needs the 'c' permission"
+            )))),
+        ));
     }
-    note(resource_type, id, 'c', NO_PUT_CREATE);
-    Err((StatusCode::NOT_FOUND, Json(json!(OperationOutcome::not_found(resource_type, id)))))
+    Ok(())
 }
 
 /// Filter a list of resources by compartment membership.

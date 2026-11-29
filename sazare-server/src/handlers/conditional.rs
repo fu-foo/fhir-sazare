@@ -151,20 +151,19 @@ pub async fn conditional_update(
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         resource.id = Some(id.clone());
 
-        // A body id can name a resource that exists but didn't match the
-        // criteria: it is then an update of that resource — held to the same
-        // compartment check, and its version continues instead of resetting.
+        // A body id naming a resource the criteria didn't match: not this
+        // request's to replace (it would overwrite a record nobody asked
+        // about — another patient's, say). Refused, as later FHIR versions
+        // say: 409.
         let version_id = match state.store.get(&resource_type, &id) {
-            Ok(Some(data)) => {
-                let existing: Value = serde_json::from_slice(&data).unwrap_or_default();
-                check_compartment_write(auth_user.as_ref(), &state.compartment_def, &resource_type, &existing, 'u')?;
-                let current: i32 = existing
-                    .get("meta")
-                    .and_then(|m| m.get("versionId"))
-                    .and_then(|v| v.as_str())
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(0);
-                (current + 1).to_string()
+            Ok(Some(_)) => {
+                return Err((
+                    StatusCode::CONFLICT,
+                    Json(json!(OperationOutcome::error(
+                        IssueType::Conflict,
+                        format!("No {resource_type} matches the criteria, and the body's id names an existing one ({resource_type}/{id}): a conditional update doesn't replace a resource its criteria don't match")
+                    ))),
+                ));
             }
             _ => {
                 // A deleted resource's id: the one it was must be the caller's.
@@ -209,8 +208,20 @@ pub async fn conditional_update(
         let location = version_location(&base_url_from_headers(&parts.headers), &resource_type, &id, &version_id);
         Ok(response_with_headers(StatusCode::CREATED, resource_value, Some(location)).into_response())
     } else {
-        // 1 match → update
+        // 1 match → update. A body id naming another resource: R4 says 400
+        // (http.html#cond-update), rather than replacing the match silently.
         let id = match_id.unwrap();
+        if let Some(body_id) = resource.id.as_deref()
+            && body_id != id
+        {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(json!(OperationOutcome::error(
+                    IssueType::Invalid,
+                    format!("The criteria match {resource_type}/{id}, but the body's id is {body_id}")
+                ))),
+            ));
+        }
 
         let new_version = match state.store.get(&resource_type, &id) {
             Ok(Some(data)) => {

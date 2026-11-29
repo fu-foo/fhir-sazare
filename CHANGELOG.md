@@ -35,6 +35,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   say which I/O failed).
 
 ### Behavior changes
+- A conditional update replaces only what its criteria match. Matching nothing, with a
+  body id naming an existing resource, it replaced that resource (another patient's
+  record, by a wrong criterion): now 409 Conflict, as later FHIR versions say. Matching
+  one, with a body id naming another resource, it replaced the match silently: now 400,
+  as R4 says (http.html#cond-update). Found by Opus and Carbon.
+- A PUT that creates — an id with nothing stored, or a conditional update matching
+  nothing — needs the `c` permission as well as `u` (a token with `system/*.u` created).
 - A DELETE of an id that isn't there (never was, or deleted) answers 204, as R4 says
   (http.html#delete: 200 or 204 "if the resource does not exist at all"); it was 404.
   A Bundle entry already did.

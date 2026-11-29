@@ -315,7 +315,13 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEnt
         if e.method == "PUT" && live.is_none() {
             let id = e.id.clone().unwrap_or_default();
             let was = current.as_deref().and_then(|d| serde_json::from_slice::<Value>(d).ok());
-            if let Err((_, Json(outcome))) = crate::compartment_check::check_put_creates(Some(user), &state.compartment_def, rt, &id, was.as_ref()) {
+            if let Err((status, Json(outcome))) = crate::compartment_check::check_put_creates(Some(user), &state.compartment_def, rt, &id, was.as_ref()) {
+                // Without `c`: a scope refusal, the whole Bundle's (403).
+                if status == StatusCode::FORBIDDEN {
+                    return Err(Refused(serde_json::from_value(outcome).unwrap_or_else(|_| {
+                        OperationOutcome::forbidden(format!("entry[{i}]: creating {rt} needs the 'c' permission"))
+                    })));
+                }
                 if transaction {
                     return Err(NotThere(serde_json::from_value(outcome).unwrap_or_else(|_| OperationOutcome::not_found(rt, &id))));
                 }
