@@ -212,7 +212,7 @@ fn entry_permission(e: &BundleEntry) -> char {
 /// out of scope refuses the whole Bundle, a batch too: entries of a batch are
 /// otherwise independent, but a token sending what it may not is answered
 /// as a direct request would be (403), not with a partial result.
-fn authorize_scopes(user: &AuthUser, entries: &[BundleEntry]) -> Result<(), OperationOutcome> {
+fn authorize_scopes(state: &AppState, user: &AuthUser, entries: &[BundleEntry]) -> Result<(), OperationOutcome> {
     for (i, e) in entries.iter().enumerate() {
         let rt = e.resource_type.split('?').next().unwrap_or("");
         let perm = entry_permission(e);
@@ -222,7 +222,7 @@ fn authorize_scopes(user: &AuthUser, entries: &[BundleEntry]) -> Result<(), Oper
                 format!("entry[{i}]: insufficient scope: {rt} needs the '{perm}' permission"),
             ));
         }
-        crate::auth::patient_scope_may(user, rt, perm)
+        crate::auth::patient_scope_may(user, &state.compartment_def, rt, perm)
             .map_err(|m| OperationOutcome::error(IssueType::Forbidden, format!("entry[{i}]: {m}")))?;
     }
     Ok(())
@@ -261,7 +261,7 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &[BundleEntry],
         if user.grant(rt, perm).is_none() {
             return Err(deny(i, format!("insufficient scope: {rt} needs the '{perm}' permission")));
         }
-        patient_scope_may(user, rt, perm).map_err(|m| deny(i, m))?;
+        patient_scope_may(user, &state.compartment_def, rt, perm).map_err(|m| deny(i, m))?;
         let writes = !matches!(perm, 'r' | 's');
 
         let to_resp = |_| deny(i, "resource is not in the patient compartment".to_string());
@@ -382,7 +382,7 @@ pub async fn process_bundle(
     // refused the whole Bundle (403) before any body is looked at — a batch
     // entry refused by `prepare` must not answer 400 inside a 200 instead.
     if let Some(user) = auth_user.as_ref()
-        && let Err(outcome) = authorize_scopes(user, &entries)
+        && let Err(outcome) = authorize_scopes(&state, user, &entries)
     {
         return (StatusCode::FORBIDDEN, Json(json!(outcome))).into_response();
     }

@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crate::audit::{self, AuditContext};
 use crate::auth::AuthUser;
-use crate::compartment_check::{check_compartment_access, check_compartment_write};
+use crate::compartment_check::{check_compartment_access, check_compartment_target, check_compartment_write};
 use crate::subscription::SubscriptionManager;
 use crate::{AppState, ConditionalResult};
 use super::{
@@ -346,7 +346,7 @@ pub async fn update(
                 let existing: Value = serde_json::from_slice(&data).unwrap_or_default();
 
                 // Compartment check on existing resource
-                check_compartment_write(auth_user.as_ref(), &state.compartment_def, &resource_type, &existing, 'u')?;
+                check_compartment_target(auth_user.as_ref(), &state.compartment_def, &resource_type, &existing, 'u')?;
 
                 let current_ver_str = existing
                     .get("meta")
@@ -551,7 +551,7 @@ pub async fn patch_resource(
         })?;
 
         // Compartment check on existing resource
-        check_compartment_write(auth_user.as_ref(), &state.compartment_def, &resource_type, &resource, 'u')?;
+        check_compartment_target(auth_user.as_ref(), &state.compartment_def, &resource_type, &resource, 'u')?;
 
         // If-Match check
         let if_match = headers
@@ -710,7 +710,7 @@ pub async fn delete_resource(
     if let Ok(Some(data)) = state.store.get(&resource_type, &id)
         && let Ok(resource) = serde_json::from_slice::<Value>(&data)
     {
-        check_compartment_write(auth_user.as_ref(), &state.compartment_def, &resource_type, &resource, 'd')?;
+        check_compartment_target(auth_user.as_ref(), &state.compartment_def, &resource_type, &resource, 'd')?;
     }
 
     match state.store.delete(&resource_type, &id) {

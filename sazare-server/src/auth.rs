@@ -408,7 +408,7 @@ pub async fn auth_middleware(
                 ));
                 return Err((StatusCode::FORBIDDEN, axum::Json(outcome)).into_response());
             }
-            if let Err(msg) = patient_scope_may(&auth_user, &resource_type, perm) {
+            if let Err(msg) = patient_scope_may(&auth_user, &state.compartment_def, &resource_type, perm) {
                 let outcome = OperationOutcome::forbidden(msg);
                 return Err((StatusCode::FORBIDDEN, axum::Json(outcome)).into_response());
             }
@@ -811,12 +811,28 @@ pub fn is_admin(user: &AuthUser) -> bool {
     }
 }
 
-/// Writes a patient-scoped (patient app) token may not make even when its
-/// scopes match: Subscriptions fire for every patient's data, so creating one
-/// would reach beyond the patient's compartment.
-pub fn patient_scope_may(user: &AuthUser, resource_type: &str, perm: char) -> Result<(), String> {
-    if resource_type == "Subscription" && perm != 'r' && perm != 's' && user.compartment_restricted("Subscription", perm) {
+/// What a grant from `patient/` scopes can't do, decided by the request's
+/// type and permission alone — before any resource is looked up, so the
+/// answer doesn't depend on whether one exists (it would tell which ids do):
+/// - without a patient in the token, nothing;
+/// - write a type outside the patient compartment (Practitioner, …): read
+///   for reference resolution, never changed;
+/// - write a Subscription: it fires for every patient's data.
+pub fn patient_scope_may(user: &AuthUser, compartment: &sazare_core::compartment::CompartmentDef, resource_type: &str, perm: char) -> Result<(), String> {
+    if !user.compartment_restricted(resource_type, perm) {
+        return Ok(());
+    }
+    if user.patient_id.is_none() {
+        return Err("Patient-scoped token without patient context".to_string());
+    }
+    let write = matches!(perm, 'c' | 'u' | 'd');
+    if resource_type == "Subscription" && write {
         return Err("Patient-scoped tokens may not create or change Subscriptions".to_string());
+    }
+    if write && !compartment.is_in_compartment(resource_type) {
+        return Err(format!(
+            "Patient-scoped access may not change {resource_type} resources (outside the patient compartment)"
+        ));
     }
     Ok(())
 }

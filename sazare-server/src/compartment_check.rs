@@ -100,6 +100,30 @@ pub fn check_compartment_write(
     check_compartment_access_for(auth_user, compartment, resource_type, resource, perm)
 }
 
+/// [`check_compartment_write`] for the stored resource a write changes
+/// (update, patch, delete): another patient's is not there for this token —
+/// the 404 a missing id gets, as for a read — so a write can't tell which
+/// ids exist either. (What the caller sends, a body for another patient, is
+/// refused as such: [`check_compartment_write`], 403.)
+pub fn check_compartment_target(
+    auth_user: Option<&AuthUser>,
+    compartment: &CompartmentDef,
+    resource_type: &str,
+    existing: &Value,
+    perm: char,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    if let Some(user) = auth_user
+        && user.compartment_restricted(resource_type, perm)
+        && compartment.is_in_compartment(resource_type)
+        && let Some(patient_id) = &user.patient_id
+        && !compartment.resource_belongs_to_patient(resource_type, existing, patient_id)
+    {
+        let id = existing.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        return Err((StatusCode::NOT_FOUND, Json(json!(OperationOutcome::not_found(resource_type, id)))));
+    }
+    check_compartment_write(auth_user, compartment, resource_type, existing, perm)
+}
+
 /// Filter a list of resources by compartment membership.
 ///
 /// Returns only resources that belong to the patient's compartment.
