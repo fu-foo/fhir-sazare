@@ -4,6 +4,27 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Security
+- Answers told a patient-scoped token which ids exist. Found by a new test that checks
+  every token kind × interaction × target, searches, Bundles, conditional interactions,
+  operations and paths written otherwise against a policy written from the SMART scopes
+  (`authz_matrix_test.rs`):
+  - A token without a patient, or writing a type outside the compartment, got 403 for
+    an existing id and 404 for a missing one. Both are decided by type and scope, now
+    before any lookup: 403 either way.
+  - Patching or updating another patient's resource answered 403, a missing id 404:
+    now 404, as reading it does. Deleting it answered 403 (in a Bundle, even when it
+    had been deleted): it now deletes nothing and answers 204, as a delete of nothing.
+
+### Behavior changes
+- A DELETE of an id that isn't there (never was, or deleted) answers 204, as R4 says
+  (http.html#delete: 200 or 204 "if the resource does not exist at all"); it was 404.
+  A Bundle entry already did.
+- A batch GET of a deleted resource answers 410, as a read of it does (it was 404).
+- The authorization rules are written down: README, Authorization.
+
 ## 0.20.0 — 2026-11-29
 
 ### Security

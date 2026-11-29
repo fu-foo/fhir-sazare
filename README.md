@@ -33,7 +33,7 @@
 - **Subscription** — REST-hook and WebSocket (R4 `bind`/`ping` at `/ws`) notifications on resource changes
 - **Webhooks** — Lifecycle event hooks (`BundleCreated`, `TaskCompleted`) to configured endpoints
 - **Authentication** — API key, Basic auth, JWT (HS256/RS256/JWK URL), SMART on FHIR scopes
-- **Compartment access control** — Patient-scoped token restricts access to own data (another patient's resources read as not found, 404: their ids can't be probed)
+- **Compartment access control** — Patient-scoped token restricts access to own data (another patient's resources are not there for it: no answer tells their ids exist) — see [Authorization](#authorization)
 - **TLS/HTTPS** — Optional TLS via config
 - **Graceful shutdown** — `sazare-server stop`, SIGTERM (Docker, systemd, launchd) or Ctrl+C
   under `run`: in-flight writes finish first
@@ -431,6 +431,47 @@ helps while migrating existing data. A resource that declares its own
 profile is validated against that one only.
 
 ---
+
+## Authorization
+
+With `auth.enabled`, every request needs credentials (401 without), except `/health`,
+`/metadata`, `/.well-known/smart-configuration`, `/token`, `/$apps`, the favicon and
+static apps.
+
+| Credentials | May |
+|---|---|
+| An API key, a Basic user | Anything: they are operators |
+| A JWT with `user/` or `system/` scopes | What its scopes grant, on any resource |
+| A JWT with `patient/` scopes | What its scopes grant, within its `patient` (below) |
+
+Scopes are SMART v1 (`read`, `write`, `*`) or v2 (`c`, `r`, `u`, `d`, `s` in that order:
+`rs`, `cruds`…), on a type or `*`. A scope with a query (`patient/Observation.rs?category=…`,
+SMART v2 granular) is not evaluated and grants nothing. Some operations need more than a
+type's scope: `/metrics`, `$reindex` and `$demo` an operator or a `system/*` scope that
+writes; Bulk Data `$export` an operator or a `system/*` scope that reads; `$import` one
+that creates and updates; the dashboard (`/`, `$browse`, `$status`) a Basic user.
+
+A grant from `patient/` scopes reaches the token's patient only:
+
+- Without a `patient` claim it reaches nothing (403).
+- **Types in the patient compartment** (Patient, Observation, Condition…): the patient's
+  own resources. Another patient's resource is not there for the token: reading,
+  updating or patching it answers 404, as an id nobody has does; deleting it deletes
+  nothing and answers 204, as a delete of nothing does (R4); searches, `_include`,
+  `_revinclude`, chains, `_has`, totals, `$everything`, conditional interactions and
+  Bundle entries leave it out. Sending a body for another patient — a create, or an
+  update moving a resource to them — is 403.
+- **Other types** (Practitioner, Organization, Location, Medication…): read and searched
+  when the scope covers them, so a patient app can follow its references; never
+  created, changed or deleted (403).
+- No Bulk Data, no Subscription changes, no `/ws`.
+- One thing a PUT can't hide: it creates where nothing is, so a PUT on another patient's
+  id (404) answers otherwise than one on an id nobody has (201).
+
+CI checks this against a policy written from the SMART scopes, not from the code:
+every token kind × interaction × target, searches, Bundles, conditional interactions,
+operations and paths written otherwise
+([`authz_matrix_test.rs`](sazare-server/tests/authz_matrix_test.rs)).
 
 ## API Endpoints
 

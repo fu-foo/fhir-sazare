@@ -704,3 +704,152 @@ async fn a_path_written_otherwise_is_no_way_around() {
     server.stop().await;
     assert!(wrong.is_empty(), "{} of {checked} paths get round the plain one:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// Operations for operators and Bulk Data, each also written with its `$`
+/// percent-encoded and with a trailing slash: who may is decided by the
+/// operation, however its path is written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn operator_and_bulk_operations_take_the_credentials_they_say() {
+    // What each needs, from the README: operators (API keys, Basic users, a
+    // system/ scope that writes every type); Bulk Data export, a system/
+    // scope that reads every type; $import, one that creates and updates.
+    #[derive(Clone, Copy)]
+    enum Needs {
+        Operator,
+        SystemRead,
+        SystemWrite,
+    }
+    fn may(tok: &Token, needs: Needs) -> bool {
+        let Some(scopes) = tok.scopes else { return false };
+        if scopes.is_empty() {
+            return true;
+        }
+        let system_all = |letters: &str| {
+            scopes.split_whitespace().any(|s| {
+                let Some(rest) = s.strip_prefix("system/*.") else { return false };
+                let have = match rest { "read" => "rs", "write" => "cud", "*" => "cruds", v2 => v2 };
+                !rest.contains('?') && letters.chars().all(|l| have.contains(l))
+            })
+        };
+        match needs {
+            Needs::Operator => system_all("cud"),
+            Needs::SystemRead => system_all("r"),
+            Needs::SystemWrite => system_all("cu"),
+        }
+    }
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    async fn raw(base: &str, method: &str, path: &str, auth: Option<String>, body: &str) -> u16 {
+        let addr = base.trim_start_matches("http://");
+        let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let auth = auth.map(|a| format!("Authorization: Bearer {a}\r\n")).unwrap_or_default();
+        s.write_all(format!("{method} {path} HTTP/1.1\r\nHost: x\r\n{auth}Content-Type: application/fhir+ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+        let mut out = Vec::new();
+        s.read_to_end(&mut out).await.unwrap();
+        String::from_utf8_lossy(&out).split(' ').nth(1).and_then(|c| c.parse().ok()).unwrap_or(0)
+    }
+    let ops: &[(&str, &str, Needs)] = &[
+        ("GET", "/metrics", Needs::Operator),
+        ("POST", "/$reindex", Needs::Operator),
+        ("GET", "/$export", Needs::SystemRead),
+        ("GET", "/Patient/$export", Needs::SystemRead),
+        ("GET", "/Group/g1/$export", Needs::SystemRead),
+        ("POST", "/$import", Needs::SystemWrite),
+    ];
+    let server = start().await;
+    seed(&server.base).await;
+    let group = json!({"resourceType": "Group", "id": "g1", "type": "person", "actual": true,
+                       "member": [{"entity": {"reference": "Patient/p1"}}]});
+    let s = reqwest::Client::new().put(format!("{}/Group/g1", server.base)).bearer_auth(ADMIN_KEY)
+        .header("Content-Type", "application/fhir+json").body(group.to_string()).send().await.unwrap().status();
+    assert!(s.is_success(), "{s}");
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for tok in TOKENS {
+        let auth = match tok.scopes {
+            None => None,
+            Some("") => Some(ADMIN_KEY.to_string()),
+            Some(s) => Some(jwt(s, tok.patient)),
+        };
+        for &(method, path, needs) in ops {
+            let body = if path == "/$import" { "{\"resourceType\":\"Practitioner\",\"active\":true}\n" } else { "" };
+            for written in [path.to_string(), path.replace('$', "%24"), format!("{path}/")] {
+                checked += 1;
+                let status = raw(&server.base, method, &written, auth.clone(), body).await;
+                let ok = (200..300).contains(&status);
+                let allowed = may(tok, needs);
+                if !allowed && ok {
+                    wrong.push(format!("{:<44} {method} {written:<24} got {status}: let through", tok.name));
+                }
+                if allowed && written == path && !ok {
+                    wrong.push(format!("{:<44} {method} {written:<24} got {status}: refused", tok.name));
+                }
+                if !allowed && written == path {
+                    let want = if tok.scopes.is_none() { 401 } else { 403 };
+                    if status != want {
+                        wrong.push(format!("{:<44} {method} {written:<24} got {status}, want {want}", tok.name));
+                    }
+                }
+            }
+        }
+    }
+    server.stop().await;
+    assert!(wrong.is_empty(), "{} of {checked} operation requests differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A conditional interaction searches as the token: another patient's
+/// resource is no match — it answers as for a criterion nothing meets, and
+/// is left as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_conditional_interaction_matches_only_what_the_token_sees() {
+    let patient_writers: Vec<&Token> = TOKENS
+        .iter()
+        .filter(|t| t.patient == Some("p1") && t.scopes.is_some_and(|s| reach(s, "Observation", 'c') == Some(Reach::Patient)
+            && reach(s, "Observation", 'u') == Some(Reach::Patient) && reach(s, "Observation", 'd') == Some(Reach::Patient)
+            && reach(s, "Observation", 's') == Some(Reach::Patient)))
+        .collect();
+    assert!(!patient_writers.is_empty());
+    let mut wrong = Vec::new();
+    for tok in patient_writers {
+        let bearer = jwt(tok.scopes.unwrap(), tok.patient);
+        // (what, method, path, If-None-Exist, body)
+        let reqs = |criterion: &str| -> Vec<(String, reqwest::Method, String, Option<String>, Option<Value>)> {
+            vec![
+                ("conditional delete".into(), reqwest::Method::DELETE, format!("/Observation?{criterion}"), None, None),
+                ("conditional update".into(), reqwest::Method::PUT, format!("/Observation?{criterion}"), None, Some(obs(None, "p1"))),
+                ("conditional create".into(), reqwest::Method::POST, "/Observation".into(), Some(criterion.to_string()), Some(obs(None, "p1"))),
+            ]
+        };
+        for (i, (what, method, path, ine, body)) in reqs("_id=o-p2").into_iter().enumerate() {
+            let (none_what, none_method, none_path, none_ine, none_body) = reqs("_id=nope").remove(i);
+            let run = |m: reqwest::Method, p: String, ine: Option<String>, b: Option<Value>| {
+                let bearer = bearer.clone();
+                async move {
+                    let server = start().await;
+                    seed(&server.base).await;
+                    let mut req = reqwest::Client::new().request(m, format!("{}{p}", server.base)).bearer_auth(bearer);
+                    if let Some(c) = ine {
+                        req = req.header("If-None-Exist", c);
+                    }
+                    if let Some(b) = b {
+                        req = req.header("Content-Type", "application/fhir+json").body(b.to_string());
+                    }
+                    let status = req.send().await.unwrap().status().as_u16();
+                    let after: Value = reqwest::Client::new().get(format!("{}/Observation/o-p2", server.base)).bearer_auth(ADMIN_KEY)
+                        .send().await.unwrap().json().await.unwrap();
+                    server.stop().await;
+                    (status, after)
+                }
+            };
+            let (got, after) = run(method, path, ine, body).await;
+            let (want, _) = run(none_method, none_path, none_ine, none_body).await;
+            assert_eq!(what, none_what);
+            if got != want {
+                wrong.push(format!("{:<44} {what:<20} on another patient's: got {got}, as for no match {want}", tok.name));
+            }
+            if after["id"] != "o-p2" || after["subject"]["reference"] != "Patient/p2" || after["meta"]["versionId"] != "1" {
+                wrong.push(format!("{:<44} {what:<20} changed another patient's resource: {after}", tok.name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
