@@ -54,5 +54,10 @@ jobs:
           printf 'server:\n  port: 18080\nauth:\n  enabled: false\nstorage:\n  data_dir: "%s/data"\nlog:\n  level: "warn"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/config.yaml"
           target/release/sazare-server start --config "$RUNNER_TEMP/config.yaml"
           set -o pipefail
-          python3 ci/validator_compare.py compare "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/validator.json" http://127.0.0.1:18080 \
-            ci/validator_baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
+          COMPARE_JSON=validator-compare.json python3 ci/validator_compare.py compare "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/validator.json" \
+            http://127.0.0.1:18080 ci/validator_baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          # For the conformance page on sazare.dev (the pinned version's run).
+          name: conformance-validator-${{ inputs.version }}
+          path: validator-compare.json

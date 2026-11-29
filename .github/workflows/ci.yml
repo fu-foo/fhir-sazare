@@ -138,6 +138,9 @@ jobs:
   # by the new one, must match the old release's.
   upgrade:
     runs-on: ubuntu-latest
+    env:
+      # Each version upgraded from, for the conformance page on sazare.dev.
+      UPGRADE_RECORD: ${{ github.workspace }}/upgrade.ndjson
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -186,6 +189,10 @@ jobs:
           gh release download v0.12.0 -p sazare-server-linux-amd64.tar.gz -D "$RUNNER_TEMP/old012"
           tar -xzf "$RUNNER_TEMP/old012/sazare-server-linux-amd64.tar.gz" -C "$RUNNER_TEMP/old012"
           python3 ci/upgrade_check.py "$RUNNER_TEMP/old012/sazare-server" target/release/sazare-server 2000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conformance-upgrade
+          path: upgrade.ndjson
 
   # The image runs as an unprivileged user. Upgrade path: a data volume written
   # by an older (root) image must keep working without manual steps.

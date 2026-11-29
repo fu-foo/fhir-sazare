@@ -152,6 +152,7 @@ with open(cfg, "w") as f:
 log = open(os.path.join(work, "server.log"), "a")
 
 old = start(OLD_BIN, cfg, log)
+old_version = get("metadata").get("software", {}).get("version", "")
 data = subprocess.run([sys.executable, os.path.join(HERE, "..", "bench", "gen_data.py"), str(PATIENTS), "5"],
                       capture_output=True, check=True).stdout
 lines = data.splitlines(keepends=True)
@@ -259,3 +260,7 @@ if rebuilt and "search_index.sqlite" in files:
 stop(new)
 print(f"index files: {[f for f in files if f.startswith('search_index')]}")
 print("upgrade check OK")
+if os.environ.get("UPGRADE_RECORD"):
+    # The versions upgraded from, for the conformance page on sazare.dev.
+    with open(os.environ["UPGRADE_RECORD"], "a") as f:
+        f.write(json.dumps({"from": old_version, "patients": PATIENTS}) + "\n")

@@ -1,15 +1,22 @@
-# sazare.dev: the site in site/ (the canonical URLs' pages and definitions),
-# published to GitHub Pages on a change to it.
+# sazare.dev: the site in site/, and its conformance page generated from the
+# results of the last successful CI and Inferno runs on main
+# (ci/conformance_page.py) — published on a change to the site, and each time
+# one of those runs succeeds on main.
 name: Pages
 
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "ci/conformance_page.py", ".github/workflows/pages.yml"]
+  workflow_run:
+    workflows: ["CI", "Inferno US Core"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -19,12 +26,42 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # each run's version, from Cargo.toml at its commit
+      - name: Conformance page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          art="$RUNNER_TEMP/art"
+          runs="{}"
+          for wf in "CI:ci" "Inferno US Core:inferno"; do
+            name="${wf%%:*}"; key="${wf##*:}"
+            # The latest successful run on main that uploaded results (runs
+            # from before the page have none).
+            run=""
+            for r in $(gh run list -w "$name" -b main -s success -L 20 --json databaseId,headSha,updatedAt,url -q '.[] | @base64'); do
+              r=$(base64 -d <<<"$r")
+              n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$(jq -r .databaseId <<<"$r")/artifacts" \
+                -q '[.artifacts[] | select(.name | startswith("conformance-")) | select(.expired | not)] | length')
+              if [ "$n" -gt 0 ]; then run=$r; break; fi
+            done
+            [ -n "$run" ] || { echo "::error::no successful $name run on main with conformance results"; exit 1; }
+            id=$(jq -r .databaseId <<<"$run"); sha=$(jq -r .headSha <<<"$run")
+            gh run download "$id" -p 'conformance-*' -D "$art"
+            version=$(git show "$sha:Cargo.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
+            runs=$(jq --arg k "$key" --arg v "$version" --argjson r "$run" \
+              '. + {($k): {url: $r.url, sha: $r.headSha, date: $r.updatedAt, version: $v}}' <<<"$runs")
+          done
+          echo "$runs" > "$RUNNER_TEMP/runs.json"
+          cat "$RUNNER_TEMP/runs.json"
+          python3 ci/conformance_page.py "$RUNNER_TEMP/runs.json" "$art" site/conformance/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

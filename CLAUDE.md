@@ -36,8 +36,10 @@ rule is in the change that taught it (CHANGELOG, the PR named).
    full FHIRPath are not added for parity with other servers.
 7. **A setting is a promise.** Each configuration key is covered by `STABILITY.md`; add
    one only when it can be kept for good.
-8. **The README claims only what CI shows.** A claim without a check behind it (the write
-   checks were once described wider than they were) is a defect like any other.
+8. **The README and sazare.dev claim only what CI shows.** A claim without a check behind
+   it (the write checks were once described wider than they were) is a defect like any
+   other. A number that changes is not written by hand: the conformance page is generated
+   from CI's results (`ci/conformance_page.py`).
 
 ## How changes are checked
 

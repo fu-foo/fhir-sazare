@@ -48,3 +48,4 @@ Thumbs.db
 # Python bytecode (ci/ scripts)
 __pycache__/
 *.pyc
+site/conformance/

@@ -6,6 +6,12 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Added
+- [sazare.dev/conformance](https://sazare.dev/conformance/): the validator comparison,
+  the Inferno US Core results and the upgrades tested, generated from the last successful
+  CI runs on main each time one finishes (`ci/conformance_page.py`); no number on it is
+  written by hand.
+
 ### Fixed
 - A write runs to its end when its client goes away. A request was dropped where it
   waited when the connection closed: an `$import` interrupted by its client (curl stopped

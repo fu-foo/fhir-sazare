@@ -110,6 +110,17 @@ jobs:
           fi
           exit $status
 
+      # For the conformance page on sazare.dev.
+      - name: Summary
+        run: |
+          kit=$(grep -ohE "VERSION = '[^']+'" "$RUNNER_TEMP"/us-core-test-kit/lib/*/version.rb | head -1 | cut -d"'" -f2)
+          python3 ci/inferno_summary.py "$RUNNER_TEMP/inferno.txt" ${{ matrix.suite }} "$kit" > inferno-${{ matrix.label }}.json
+          cat inferno-${{ matrix.label }}.json | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conformance-inferno-${{ matrix.label }}
+          path: inferno-${{ matrix.label }}.json
+
       - name: Server log
         if: always()
         run: tail -100 "$RUNNER_TEMP/sazare/server.log" || true

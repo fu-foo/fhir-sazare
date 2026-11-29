@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""The conformance page of sazare.dev, from CI's results.
+
+  ci/conformance_page.py RUNS_JSON ARTIFACTS_DIR OUT_HTML
+
+RUNS_JSON describes the runs the results come from:
+  {"ci": {"url", "sha", "date", "version"}, "inferno": {"url", "sha", "date", "version"}}
+ARTIFACTS_DIR holds what they uploaded (`gh run download -p 'conformance-*'`):
+  conformance-validator-<version>/validator-compare.json (ci/validator_compare.py)
+  conformance-inferno-<label>/inferno-<label>.json       (ci/inferno_summary.py)
+  conformance-upgrade/upgrade.ndjson                     (ci/upgrade_check.py)
+
+Nothing on the page is written by hand: a number that isn't in a result
+isn't on the page. A result missing is an error, not a page without it.
+"""
+import glob
+import html
+import json
+import os
+import sys
+
+REPO = "https://github.com/fu-foo/fhir-sazare"
+
+
+def one(pattern):
+    found = glob.glob(pattern)
+    if len(found) != 1:
+        sys.exit(f"expected one {pattern}, found {found}")
+    return found[0]
+
+
+def e(x):
+    return html.escape(str(x))
+
+
+def run_line(run):
+    return (f'sazare {e(run["version"])} at <a href="{REPO}/commit/{e(run["sha"])}"><code>{e(run["sha"][:7])}</code></a>, '
+            f'<a href="{e(run["url"])}">CI run</a> of {e(run["date"][:10])}')
+
+
+def validator_section(art, run):
+    path = one(os.path.join(art, "conformance-validator-*", "validator-compare.json"))
+    v = json.load(open(path))
+    rows = v["rows"]
+    total = lambda key: sum(r[key] for r in rows)
+    out = [f'<h2 id="validator">Writes and the HL7 FHIR validator</h2>',
+           f'<p class="run">HL7 validator {e(v["validator"])}; {run_line(run)}.</p>',
+           "<p>The R4 examples, copies of them broken on purpose, and every pair of narrative elements, each checked by "
+           "the validator and sent to sazare by all ten write paths (POST, PUT, conditional create and update, "
+           "transaction and batch POST and PUT entries, PATCH, <code>$import</code>), which agreed on every file.</p>",
+           '<div class="scroll"><table><thead><tr><th>kind</th><th>both accept</th><th>both refuse</th>'
+           "<th>only sazare refuses</th><th>only the validator refuses</th></tr></thead><tbody>"]
+    for r in rows:
+        out.append(f'<tr><td>{e(r["kind"])}</td><td>{r["both_accept"]}</td><td>{r["both_refuse"]}</td>'
+                   f'<td>{r["only_sazare_refuses"]}</td><td>{r["only_validator_refuses"]}</td></tr>')
+    out.append(f'<tr class="total"><td>all</td><td>{total("both_accept")}</td><td>{total("both_refuse")}</td>'
+               f'<td>{total("only_sazare_refuses")}</td><td>{total("only_validator_refuses")}</td></tr>')
+    out.append("</tbody></table></div>")
+    out.append(f'<p>sazare refuses what the validator accepts: {v["sazare_only"]}. A broken copy or pair the validator '
+               f'refuses that sazare accepts: {v["missed"]}. Write paths that disagree: {v["disagree"]}.</p>')
+    n = v["only_validator_examples"]
+    out.append(f"<p>The validator alone refuses {n} of the examples: what sazare doesn't check. CI fails if that "
+               "number grows. By message (one example can have several):</p>")
+    out.append('<ul class="messages">' + "".join(f"<li>{c} × {e(m)}</li>" for c, m in v["only_validator_by_message"]) + "</ul>")
+    out.append(f'<p>How: <a href="{REPO}/blob/main/ci/validator_compare.py"><code>ci/validator_compare.py</code></a>.</p>')
+    return "\n".join(out)
+
+
+def inferno_section(art, run):
+    out = ['<h2 id="us-core">US Core (Inferno)</h2>', f'<p class="run">{run_line(run)}.</p>',
+           "<p>The US Core FHIR API group of the Inferno US Core Test Kit, against sazare loaded with the "
+           "US Core examples. The SMART App Launch groups need a browser and aren't run.</p>",
+           '<div class="scroll"><table><thead><tr><th>suite</th><th>test kit</th><th>tests</th><th>passed</th>'
+           "<th>not passed</th></tr></thead><tbody>"]
+    notes = []
+    paths = sorted(glob.glob(os.path.join(art, "conformance-inferno-*", "inferno-*.json")), reverse=True)
+    if not paths:
+        sys.exit("no Inferno results")
+    for path in paths:
+        s = json.load(open(path))
+        tests = sum(s["tests"].values())
+        passed = s["tests"].get("pass", 0)
+        out.append(f'<tr><td><code>{e(s["suite"])}</code></td><td>{e(s["kit_version"])}</td><td>{tests}</td>'
+                   f"<td>{passed}</td><td>{tests - passed}</td></tr>")
+        for t in s["not_passed"]:
+            notes.append(f'<li><code>{e(s["suite"])}</code> {e(t["id"])} {e(t["title"])}: {e(t["result"])}</li>')
+    out.append("</tbody></table></div>")
+    if notes:
+        out.append("<p>Not passed (an omitted test is one the run leaves out: TLS needs an HTTPS deployment, and "
+                   "CI serves plain HTTP):</p><ul>" + "".join(notes) + "</ul>")
+    out.append(f'<p>How: <a href="{REPO}/blob/main/.github/workflows/inferno.yml"><code>inferno.yml</code></a>.</p>')
+    return "\n".join(out)
+
+
+def upgrade_section(art, run):
+    path = one(os.path.join(art, "conformance-upgrade", "upgrade.ndjson"))
+    done = [json.loads(line) for line in open(path) if line.strip()]
+    if not done or any(not d["from"] for d in done):
+        sys.exit(f"upgrade results without versions: {done}")
+    versions = sorted({d["from"] for d in done}, key=lambda v: [int(x) for x in v.split(".")])
+    return "\n".join([
+        '<h2 id="upgrades">Upgrades</h2>', f'<p class="run">{run_line(run)}.</p>',
+        f"<p>Data written by each of these releases, opened by this one: {', '.join(e(v) for v in versions)}. "
+        "Each time, the stored resources, their history and the answers to a set of searches are compared "
+        "before and after, and the old release's store is checked read-only first.</p>",
+        f'<p>How: <a href="{REPO}/blob/main/ci/upgrade_check.py"><code>ci/upgrade_check.py</code></a>.</p>'])
+
+
+def page(runs, art):
+    body = "\n\n".join([validator_section(art, runs["ci"]), inferno_section(art, runs["inferno"]),
+                        upgrade_section(art, runs["ci"])])
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conformance — sazare</title>
+<meta name="description" content="What CI shows about sazare: its write checks against the HL7 FHIR validator, the Inferno US Core results, the upgrades tested.">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+<header>
+  <a href="/"><img src="/favicon.svg" alt=""></a>
+  <div>
+    <h1><a href="/">sazare</a></h1>
+    <p class="tagline">Conformance: what CI shows.</p>
+  </div>
+</header>
+
+<p>Each number here comes from the last successful CI run on main, generated from its results when it finishes;
+none is written by hand.</p>
+
+{body}
+
+<footer>
+  <a href="/">sazare.dev</a> · <a href="{REPO}">github.com/fu-foo/fhir-sazare</a>
+</footer>
+</main>
+</body>
+</html>
+"""
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    runs = json.load(open(sys.argv[1]))
+    out = page(runs, sys.argv[2])
+    os.makedirs(os.path.dirname(sys.argv[3]), exist_ok=True)
+    open(sys.argv[3], "w").write(out)

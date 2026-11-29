@@ -514,6 +514,18 @@ def compare(dirname, vpath, base, baseline_path=None):
         print("\nExamples only the validator refuses, by message (what sazare doesn't check):\n")
         for m, n in gaps.most_common(25):
             print(f"- {n} × {m}")
+    if os.environ.get("COMPARE_JSON"):
+        # The same results for the conformance page on sazare.dev.
+        with open(os.environ["COMPARE_JSON"], "w") as f:
+            json.dump({
+                "validator": os.environ.get("VALIDATOR_VERSION", ""),
+                "rows": [{"kind": kind, "both_accept": tally[(kind, True, True)], "both_refuse": tally[(kind, False, False)],
+                          "only_sazare_refuses": tally[(kind, False, True)], "only_validator_refuses": tally[(kind, True, False)]}
+                         for kind in sorted({k for k, _, _ in tally})],
+                "only_validator_examples": only_validator_examples,
+                "only_validator_by_message": [[n, m] for m, n in gaps.most_common()],
+                "sazare_only": len(sazare_only), "missed": len(missed), "disagree": len(disagree),
+            }, f, indent=1)
     for title, items in (("sazare refuses what the validator accepts", sazare_only),
                          ("Broken copies sazare accepts", missed),
                          ("The write paths disagree", disagree)):
