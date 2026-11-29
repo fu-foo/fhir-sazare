@@ -12,8 +12,12 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   with Ctrl+C) stopped at the batch it was in, the rest of the file not imported and
   nothing logged; and any write could stop between its store and search index writes, a
   resource stored that searches didn't find until the next restart. Writes (POST, PUT,
-  PATCH, DELETE) now run apart from the connection; an answer no one is left to receive
-  is logged as a warning ("the client left before the answer").
+  PATCH, DELETE) now run apart from the connection, once their body is received; an
+  answer no one is left to receive is logged as a warning ("the client left before the
+  answer"). Searches and `$validate`, which write nothing, still end with their client. A
+  stop waits for these writes too, within the same 30 s grace; then an `$import` stops at
+  a batch's end and logs the line it got to and how many it imported, and the stop says
+  "Server shut down gracefully" only when nothing was cut short.
 - The upgrade check fails when `check` can't read the old store (exit 1 also means some
   resources don't meet the rules, so the exit code alone didn't tell).
 

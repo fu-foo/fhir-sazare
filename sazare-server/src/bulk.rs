@@ -29,7 +29,7 @@ pub async fn import(
     // switch never finds a write between its two steps. Held per batch (from
     // its first store write to its index flush), not for the whole import: a
     // switch — and the writes queued behind it — wait for one batch at most.
-    let mut write_gate = state.write_gate.read().await;
+    let mut write_gate = Some(state.write_gate.read().await);
     // $import writes the whole dataset — require system-level write scope.
     if let Err(resp) = crate::bulk_export::authorize_bulk(&auth_user, "write") {
         return resp;
@@ -45,6 +45,8 @@ pub async fn import(
     // for the disk: one per resource held $import to ~170/s on an SSD).
     const BATCH: usize = 1000;
     let mut staged: Vec<Staged> = Vec::new();
+    // The line after which a stop of the server ended the import.
+    let mut stopped_at: Option<usize> = None;
     // Versions given in the batch not yet written: the same id twice in a
     // file gets 1, then 2.
     let mut staged_versions: std::collections::HashMap<(String, String), i64> = std::collections::HashMap::new();
@@ -159,12 +161,31 @@ pub async fn import(
         if staged.len() >= BATCH {
             flush(&state, &mut staged, &mut created, &mut errors).await;
             staged_versions.clear();
-            drop(write_gate);
-            write_gate = state.write_gate.read().await;
+            write_gate = None;
+            // The server is stopping and its grace is over: stop here, at a
+            // batch's end, and say how far the file got.
+            if state.detached.stopping() {
+                stopped_at = Some(line_num + 1);
+                break;
+            }
+            write_gate = Some(state.write_gate.read().await);
         }
     }
-    flush(&state, &mut staged, &mut created, &mut errors).await;
+    if stopped_at.is_none() {
+        flush(&state, &mut staged, &mut created, &mut errors).await;
+    }
     drop(write_gate);
+    if let Some(line) = stopped_at {
+        let lines = body.lines().count();
+        tracing::warn!(
+            "$import stopped by the server's stop after line {line} of {lines}: {created} resources imported, \
+             the lines after {line} not imported"
+        );
+        errors.push(json!({
+            "line": line + 1,
+            "error": format!("the server stopped: lines {} to {lines} were not imported", line + 1)
+        }));
+    }
     // Storage errors are found when their batch is written: back in line order.
     errors.sort_by_key(|e| e.get("line").and_then(|v| v.as_u64()).unwrap_or(0));
 

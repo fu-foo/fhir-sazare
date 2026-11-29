@@ -21,6 +21,7 @@ async fn start_https() -> (String, TempDir) {
         index_readers: sazare_server::Readers::new(sazare_store::IndexReaders::open(dir.path().join("i.sqlite"), 2).unwrap()),
         index_file: std::sync::RwLock::new(dir.path().join("i.sqlite")),
         write_gate: Default::default(),
+        detached: Default::default(),
         rebuild: Default::default(),
         audit: Arc::new(Mutex::new(AuditLog::open(dir.path().join("a.sqlite")).unwrap())),
         config: ServerConfig::default(),

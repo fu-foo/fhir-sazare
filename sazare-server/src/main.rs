@@ -597,6 +597,7 @@ async fn serve(args: Vec<String>) {
         index_readers: sazare_server::Readers::new(index_readers),
         index_file: std::sync::RwLock::new(index_path.clone()),
         write_gate: Default::default(),
+        detached: Default::default(),
         rebuild: Default::default(),
         audit: Arc::new(Mutex::new(audit_log)),
         config: config.clone(),
@@ -701,6 +702,7 @@ async fn serve(args: Vec<String>) {
 
     // Build router
     let rebuild = state.clone();
+    let state_for_stop = state.clone();
     let app = build_router(state);
 
     // Bind TCP listener
@@ -771,13 +773,14 @@ async fn serve(args: Vec<String>) {
             let _ = stopping_tx.send(true);
         }
     };
-    let grace = {
+    let mut grace = Box::pin({
         let mut stopping = stopping.clone();
         async move {
             let _ = stopping.wait_for(|s| *s).await;
             tokio::time::sleep(STOP_GRACE).await;
         }
-    };
+    });
+    let mut graced_out = false;
     if let Some(ref tls_config) = config.server.tls {
         let acceptor = sazare_server::tls::load_tls_acceptor(
             &tls_config.cert_file,
@@ -803,7 +806,10 @@ async fn serve(args: Vec<String>) {
         .with_graceful_shutdown(shutdown);
         tokio::select! {
             r = server => r.unwrap_or_else(|e| tracing::error!("Server error: {}", e)),
-            _ = grace => tracing::warn!("Requests still running {} s after the stop: stopping without them", STOP_GRACE.as_secs()),
+            _ = &mut grace => {
+                graced_out = true;
+                tracing::warn!("Requests still running {} s after the stop: stopping without them", STOP_GRACE.as_secs());
+            }
         }
     } else {
         tracing::info!("Listening on http://{}", bind_addr);
@@ -815,7 +821,32 @@ async fn serve(args: Vec<String>) {
         .with_graceful_shutdown(shutdown);
         tokio::select! {
             r = server => r.unwrap_or_else(|e| tracing::error!("Server error: {}", e)),
-            _ = grace => tracing::warn!("Requests still running {} s after the stop: stopping without them", STOP_GRACE.as_secs()),
+            _ = &mut grace => {
+                graced_out = true;
+                tracing::warn!("Requests still running {} s after the stop: stopping without them", STOP_GRACE.as_secs());
+            }
+        }
+    }
+
+    // Writes whose clients left run apart from the connections `serve` waited
+    // for: they get the rest of the same grace. Then a long one (`$import`) is
+    // asked to stop at its next batch's end, and logs how far it got.
+    if !graced_out {
+        tokio::select! {
+            _ = state_for_stop.detached.idle() => {}
+            _ = &mut grace => {}
+        }
+    }
+    let mut cut_short = 0;
+    if state_for_stop.detached.running() > 0 {
+        state_for_stop.detached.stop();
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(10), state_for_stop.detached.idle()).await;
+        cut_short = state_for_stop.detached.running();
+        if cut_short > 0 {
+            tracing::warn!(
+                "{cut_short} writes whose clients had left still running after the stop's grace: stopping without them \
+                 (the next start indexes again what they stored)"
+            );
         }
     }
 
@@ -832,7 +863,9 @@ async fn serve(args: Vec<String>) {
     if let Err(e) = sazare_server::consistency::mark(&rebuild).await {
         tracing::warn!("Search index: recording the point it matches the store failed: {e}");
     }
-    tracing::info!("Server shut down gracefully");
+    if cut_short == 0 {
+        tracing::info!("Server shut down gracefully");
+    }
 }
 
 /// Best-effort: open `url` in the platform's default browser. Failures are

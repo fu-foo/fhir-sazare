@@ -64,6 +64,9 @@ pub struct AppState {
     /// Held (shared) by every write across its index and store steps; taken
     /// exclusively by an index switch, so no write is between the two.
     pub write_gate: tokio::sync::RwLock<()>,
+    /// Writes running apart from their connection ([`detach_writes`]); a
+    /// stop waits for them as for the requests still connected.
+    pub detached: Detached,
     /// A background index rebuild, if one runs.
     pub rebuild: index_generation::RebuildStatus,
     pub audit: Arc<Mutex<AuditLog>>,
@@ -458,7 +461,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .layer(axum::middleware::from_fn(known_resource_type))
         .layer(axum::middleware::from_fn(json_only))
         .layer(tower_http::catch_panic::CatchPanicLayer::custom(panic_response))
-        .layer(axum::middleware::from_fn(detach_writes))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), detach_writes))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             auth::auth_middleware,
@@ -478,21 +481,31 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
-/// A request that may write runs to its end even when its client goes away.
-/// A handler is otherwise dropped where it waits when the connection closes:
-/// an `$import` stopped at the batch it was in (the rest silently not
-/// imported), and any write could stop between its store and index writes,
-/// a resource stored that searches don't find. Run apart from the
-/// connection, the write finishes; an answer no one is left to receive is
-/// logged.
-async fn detach_writes(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+/// A request that may write runs to its end even when its client goes away
+/// (once its body is in: a body cut short is refused before anything is
+/// written). A handler is otherwise dropped where it waits when the
+/// connection closes: an `$import` stopped at the batch it was in (the rest
+/// silently not imported), and any write could stop between its store and
+/// index writes, a resource stored that searches don't find. Run apart from
+/// the connection, the write finishes; an answer no one is left to receive is
+/// logged. Searches and `$validate`, which write nothing, stay with their
+/// connection: a client that gives up frees them.
+async fn detach_writes(
+    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
     use axum::http::Method;
-    if !matches!(*req.method(), Method::POST | Method::PUT | Method::PATCH | Method::DELETE) {
+    let path = req.uri().path();
+    let reads_only = path.ends_with("/_search") || path.ends_with("/$validate");
+    if reads_only || !matches!(*req.method(), Method::POST | Method::PUT | Method::PATCH | Method::DELETE) {
         return next.run(req).await;
     }
-    let what = format!("{} {}", req.method(), req.uri().path());
+    let what = format!("{} {}", req.method(), path);
     let (tx, rx) = tokio::sync::oneshot::channel();
+    let running = state.detached.enter(state.clone());
     tokio::spawn(async move {
+        let _running = running;
         let resp = next.run(req).await;
         if let Err(resp) = tx.send(resp) {
             tracing::warn!("{what}: the client left before the answer; the request ran to its end (status {})", resp.status());
@@ -501,6 +514,60 @@ async fn detach_writes(req: axum::extract::Request, next: axum::middleware::Next
     // The panic layer runs inside the task, so a panic is answered there; one
     // ending without an answer otherwise (the runtime shutting down) is a 500.
     rx.await.unwrap_or_else(|_| panic_response(Box::new(())))
+}
+
+/// The count of writes running apart from their connections.
+#[derive(Default)]
+pub struct Detached {
+    running: std::sync::atomic::AtomicUsize,
+    idle: tokio::sync::Notify,
+    stopping: std::sync::atomic::AtomicBool,
+}
+
+impl Detached {
+    fn enter(&self, state: Arc<AppState>) -> DetachedWrite {
+        self.running.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        DetachedWrite(state)
+    }
+
+    /// How many are running.
+    pub fn running(&self) -> usize {
+        self.running.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Ask the long ones (`$import`) to stop at their next safe point: the
+    /// server is stopping and its grace is over.
+    pub fn stop(&self) {
+        self.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Whether [`Detached::stop`] was asked.
+    pub fn stopping(&self) -> bool {
+        self.stopping.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Returns once none is running.
+    pub async fn idle(&self) {
+        loop {
+            let notified = self.idle.notified();
+            if self.running.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+                return;
+            }
+            notified.await;
+        }
+    }
+}
+
+/// One running detached write; its end is counted when dropped.
+struct DetachedWrite(Arc<AppState>);
+
+impl Drop for DetachedWrite {
+    fn drop(&mut self) {
+        let d = &self.0.detached;
+        if d.running.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+            d.idle.notify_waiters();
+        }
+    }
 }
 
 /// The 500 for a handler that panicked: an OperationOutcome, the details in
