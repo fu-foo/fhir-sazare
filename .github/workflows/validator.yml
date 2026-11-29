@@ -64,7 +64,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/uscore"
           curl -sfL --retry 3 -o "$RUNNER_TEMP/uscore.tgz" https://packages.fhir.org/hl7.fhir.us.core/8.0.0
           tar -xzf "$RUNNER_TEMP/uscore.tgz" -C "$RUNNER_TEMP/uscore"
-          python3 ci/profile_compare.py corpus "$RUNNER_TEMP/uscore/package" "$RUNNER_TEMP/profile-corpus"
+          python3 ci/profile_compare.py corpus "$RUNNER_TEMP/uscore/package" "$RUNNER_TEMP/profiles-resources.json" \
+            "$RUNNER_TEMP/profile-corpus"
           java -Xmx8g -jar "$RUNNER_TEMP/validator_cli.jar" "$RUNNER_TEMP/profile-corpus" -version 4.0.1 \
             -ig hl7.fhir.us.core#8.0.0 -tx n/a -locale en -output "$RUNNER_TEMP/profile-validator.json" \
             > "$RUNNER_TEMP/profile-validator.log" 2>&1 || (tail -40 "$RUNNER_TEMP/profile-validator.log"; exit 1)

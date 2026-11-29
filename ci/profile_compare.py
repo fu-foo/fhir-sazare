@@ -2,7 +2,7 @@
 """Compare sazare's checks of declared profiles with the HL7 FHIR validator:
 the US Core examples, and copies broken where US Core is stricter than R4.
 
-  python3 ci/profile_compare.py corpus <us-core package dir> <dir>
+  python3 ci/profile_compare.py corpus <us-core package dir> <R4 profiles-resources.json> <dir>
       every example (definitional resources left out), and for each, copies
       with one thing broken that its declared profile forbids and R4 allows
   java -jar validator_cli.jar <dir> -version 4.0.1 -ig hl7.fhir.us.core#8.0.0 -tx n/a -output validator.json
@@ -24,6 +24,8 @@ here — not from sazare's own reading of the profiles:
                 entries changed to match it no longer
   target-type   a reference to a type the element's targetProfile allows, pointed at one
                 it doesn't
+  choice-type   a choice the profile narrows (value[x] to CodeableConcept), given as a
+                type R4 allows and the profile doesn't
 
 Only elements the profile constrains without slicing (ids without ':') are
 broken: a slice is matched by its content, and changing the content can move
@@ -72,6 +74,48 @@ def load_profiles(package):
 
 SLICES = {}
 TYPE_OF = {}  # profile url → the resource type it constrains
+R4_TYPES = {}  # R4 element path → its types (for a choice, every one R4 allows)
+
+# A valid value of each type, to put where a profile doesn't allow the type.
+SAMPLE = {
+    "string": "x", "boolean": True, "integer": 1, "dateTime": "2020-01-01", "instant": "2020-01-01T00:00:00Z",
+    "time": "10:00:00", "Quantity": {"value": 1}, "CodeableConcept": {"text": "x"}, "Period": {"start": "2020-01-01"},
+    "Range": {"low": {"value": 1}}, "Ratio": {"numerator": {"value": 1}}, "Timing": {"event": ["2020-01-01"]},
+    "SampledData": {"origin": {"value": 0}, "period": 1, "dimensions": 1}, "Age": {"value": 1},
+}
+
+
+def load_r4(path):
+    for e in json.load(open(path))["entry"]:
+        sd = e["resource"]
+        if sd.get("resourceType") != "StructureDefinition" or sd.get("kind") != "resource":
+            continue
+        for el in sd.get("snapshot", {}).get("element", []):
+            R4_TYPES[el["path"]] = [t["code"] for t in el.get("type", [])]
+
+
+def choice_mutations(resource, profile):
+    """choice-type: a choice the profile narrows (value[x] to CodeableConcept),
+    given as a type R4 allows and the profile doesn't."""
+    out = []
+    for path, e in profile.items():
+        if not path.endswith("[x]"):
+            continue
+        allowed = [t["code"] for t in e.get("type", [])]
+        base = R4_TYPES.get(e.get("base", {}).get("path", path), [])
+        other = next((t for t in base if t not in allowed and t in SAMPLE), None)
+        if not other or not allowed or len(allowed) >= len(base):
+            continue
+        spots = locate(resource, path)
+        if not spots:
+            continue
+        r = copy.deepcopy(resource)
+        stem = path.rsplit(".", 1)[1][:-3]
+        for h, k in locate(r, path):
+            del h[k]
+            h[stem + other[0].upper() + other[1:]] = copy.deepcopy(SAMPLE[other])
+        out.append(("choice-type", r))
+    return out
 
 
 def allowed_targets(e):
@@ -254,7 +298,8 @@ def mutations(resource, profile):
     return out
 
 
-def corpus(package, dst):
+def corpus(package, r4_resources, dst):
+    load_r4(r4_resources)
     profiles = load_profiles(package)
     os.makedirs(dst, exist_ok=True)
     n = m = 0
@@ -269,7 +314,7 @@ def corpus(package, dst):
         seen = collections.Counter()
         for p in declared:
             for kind, broken in (mutations(res, profiles.get(p, {})) + slice_mutations(res, p)
-                                 + target_mutations(res, profiles.get(p, {}))):
+                                 + target_mutations(res, profiles.get(p, {})) + choice_mutations(res, profiles.get(p, {}))):
                 seen[kind] += 1
                 broken["id"] = f"{name[:40]}-{kind}-{seen[kind]}".replace(".", "-")
                 json.dump(broken, open(os.path.join(dst, f"{name}~{kind}-{seen[kind]}.json"), "w"))
@@ -338,8 +383,8 @@ def compare(dirname, vpath, base, baseline_path=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["corpus"] and len(sys.argv) == 4:
-        corpus(sys.argv[2], sys.argv[3])
+    if sys.argv[1:2] == ["corpus"] and len(sys.argv) == 5:
+        corpus(sys.argv[2], sys.argv[3], sys.argv[4])
     elif sys.argv[1:2] == ["compare"] and len(sys.argv) in (5, 6):
         sys.exit(compare(sys.argv[2], sys.argv[3], sys.argv[4].rstrip("/"), sys.argv[5] if len(sys.argv) == 6 else None))
     else:

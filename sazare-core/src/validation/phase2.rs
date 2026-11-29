@@ -602,6 +602,48 @@ impl Phase2Validator {
                 }
             }
 
+            // --- A choice the profile narrows (value[x] to CodeableConcept) ---
+            if let Some(stem) = relative_path.rsplit('.').next().and_then(|last| last.strip_suffix("[x]"))
+                && let Some(types) = element.get("type").and_then(|t| t.as_array())
+                && !types.is_empty()
+            {
+                let allowed: Vec<&str> = types.iter().filter_map(|t| t.get("code").and_then(|c| c.as_str())).collect();
+                let parent_parts: Vec<&str> = relative_path.split('.').collect::<Vec<_>>()[..relative_path.matches('.').count()].to_vec();
+                let mut parents = Vec::new();
+                if parent_parts.is_empty() {
+                    parents.push(resource);
+                } else {
+                    Self::collect_at_path(resource, &parent_parts, &mut parents);
+                }
+                for parent in parents {
+                    let Some(map) = parent.as_object() else { continue };
+                    for key in map.keys().filter(|k| Self::is_choice_field(k, stem)) {
+                        let suffix = &key[stem.len()..];
+                        let ty = if allowed.contains(&suffix) {
+                            suffix.to_string()
+                        } else {
+                            let mut c = suffix.chars();
+                            c.next().map(|f| f.to_lowercase().collect::<String>() + c.as_str()).unwrap_or_default()
+                        };
+                        if !allowed.contains(&ty.as_str()) {
+                            issues.push(OperationOutcomeIssue {
+                                severity: IssueSeverity::Error,
+                                code: IssueType::Structure,
+                                diagnostics: Some(format!(
+                                    "Profile '{}': '{}' is a {} here: the profile allows {}",
+                                    profile_url,
+                                    path,
+                                    ty,
+                                    allowed.join(", ")
+                                )),
+                                details: None,
+                                expression: Some(vec![format!("{}.{}", resource_type, key)]),
+                            });
+                        }
+                    }
+                }
+            }
+
             // --- Must-Support validation (warning level) ---
             if must_support {
                 let count = Self::count_element(resource, relative_path);
