@@ -269,7 +269,7 @@ async fn a_stop_after_the_client_left_ends_an_import_where_it_says() {
         .find_map(|l| l.split("$import stopped by the server's stop after line ").nth(1))
         .unwrap_or_else(|| panic!("the import's stop was not logged:\n{log}"));
     let imported: usize = said.split(": ").nth(1).and_then(|t| t.split(' ').next()).and_then(|n| n.parse().ok()).unwrap();
-    assert!(imported > 0 && imported < N && imported % 1000 == 0, "{said}");
+    assert!(imported > 0 && imported < N && imported.is_multiple_of(1000), "{said}");
 
     // Restarted: what the log said is there, and nothing had to be indexed again.
     let (_server, port, _) = start_server(dir.path(), &log_path).await;
