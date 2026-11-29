@@ -458,6 +458,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         // Middleware
         // A handler that panics answers 500 (counted by `metrics::track`)
         // instead of dropping the connection.
+        .layer(axum::middleware::from_fn_with_state(state.clone(), audit_refusals))
         .layer(axum::middleware::from_fn(prefer_return))
         .layer(axum::middleware::from_fn(known_resource_type))
         .layer(axum::middleware::from_fn(json_only))
@@ -480,6 +481,39 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+/// Compartment refusals in the audit log. A patient-scoped token is told
+/// another patient's resource isn't there (a 404, a delete of nothing): it
+/// must not learn the id exists. The operator is told what was refused: an
+/// audit entry per refusal, as an error with who, from where, on what. Every
+/// compartment check notes its refusals ([`compartment_check::recording`]),
+/// so every path that checks — reads, writes, history, `$everything`,
+/// Bundle entries — is recorded alike.
+async fn audit_refusals(
+    axum::extract::State(state): axum::extract::State<Arc<AppState>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let ctx = audit::AuditContext::from_request(&req);
+    let operation = match *req.method() {
+        axum::http::Method::GET | axum::http::Method::HEAD => "READ",
+        axum::http::Method::DELETE => "DELETE",
+        axum::http::Method::PUT | axum::http::Method::PATCH => "UPDATE",
+        _ => "CREATE",
+    };
+    let (response, refused) = compartment_check::recording(next.run(req)).await;
+    for (resource_type, id) in refused {
+        audit::log_operation_error(
+            &ctx,
+            operation,
+            &resource_type,
+            Some(&id),
+            "refused: outside the token's patient compartment",
+            &state.audit,
+        );
+    }
+    response
 }
 
 /// A request that may write runs to its end even when its client goes away

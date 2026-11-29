@@ -15,8 +15,12 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
     an existing id and 404 for a missing one. Both are decided by type and scope, now
     before any lookup: 403 either way.
   - Patching or updating another patient's resource answered 403, a missing id 404:
-    now 404, as reading it does. Deleting it answered 403 (in a Bundle, even when it
-    had been deleted): it now deletes nothing and answers 204, as a delete of nothing.
+    now 404, as reading it does — in a Bundle too (a batch entry 404, a transaction
+    404; it was 403 there). Deleting it answered 403 (in a Bundle, even when it had
+    been deleted): it now deletes nothing and answers 204, as a delete of nothing.
+- What the token isn't told is in the audit log: every refusal of another patient's
+  resource (reads, writes, history, `$everything`, Bundle entries) is an error entry
+  with who, from where and on what. They weren't recorded before.
 
 ### Behavior changes
 - A DELETE of an id that isn't there (never was, or deleted) answers 204, as R4 says

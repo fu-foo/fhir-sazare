@@ -465,12 +465,15 @@ A grant from `patient/` scopes reaches the token's patient only:
   when the scope covers them, so a patient app can follow its references; never
   created, changed or deleted (403).
 - No Bulk Data, no Subscription changes, no `/ws`.
+- What the token isn't told, the operator is: each refusal of another patient's resource
+  (the 404s and the delete of nothing above, in a Bundle too) is an error in the audit
+  log, with who, from where and on what.
 - One thing a PUT can't hide: it creates where nothing is, so a PUT on another patient's
   id (404) answers otherwise than one on an id nobody has (201).
 
 CI checks this against a policy written from the SMART scopes, not from the code:
 every token kind × interaction × target, searches, Bundles, conditional interactions,
-operations and paths written otherwise
+operations, the dashboard, paths written otherwise and the audit entries
 ([`authz_matrix_test.rs`](sazare-server/tests/authz_matrix_test.rs)).
 
 ## API Endpoints

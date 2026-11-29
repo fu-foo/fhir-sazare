@@ -6,6 +6,31 @@ use serde_json::{json, Value};
 
 use crate::auth::AuthUser;
 
+tokio::task_local! {
+    /// The compartment refusals of the request being handled (see
+    /// [`recording`]): what the caller is told stays as it is (a 404, a
+    /// delete of nothing), the operator's audit log says what was refused.
+    static REFUSED: std::cell::RefCell<Vec<(String, String)>>;
+}
+
+/// Run a request's handling, collecting the compartment refusals it meets
+/// (as `(resource type, id)`).
+pub async fn recording<F: std::future::Future>(f: F) -> (F::Output, Vec<(String, String)>) {
+    REFUSED
+        .scope(std::cell::RefCell::new(Vec::new()), async {
+            let out = f.await;
+            (out, REFUSED.with(|r| r.take()))
+        })
+        .await
+}
+
+/// Note a refusal for the request's audit entry (outside [`recording`],
+/// nothing to note it in).
+fn refused(resource_type: &str, resource: &Value) {
+    let id = resource.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let _ = REFUSED.try_with(|r| r.borrow_mut().push((resource_type.to_string(), id)));
+}
+
 /// Check if a single resource is accessible under compartment rules.
 ///
 /// Returns Ok(()) if access is allowed, Err with 403 response if denied.
@@ -43,6 +68,7 @@ pub fn check_compartment_access_for(
     }
 
     let Some(ref patient_id) = user.patient_id else {
+        refused(resource_type, resource);
         return Err((
             StatusCode::FORBIDDEN,
             Json(json!(OperationOutcome::forbidden(
@@ -58,8 +84,10 @@ pub fn check_compartment_access_for(
     }
 
     if compartment.resource_belongs_to_patient(resource_type, resource, patient_id) {
-        Ok(())
-    } else if perm == 'r' {
+        return Ok(());
+    }
+    refused(resource_type, resource);
+    if perm == 'r' {
         // Another patient's resource is not there for this token: the same
         // 404 as a resource that doesn't exist, so a read can't tell which
         // ids exist (patient data).
@@ -90,6 +118,7 @@ pub fn check_compartment_write(
         && user.compartment_restricted(resource_type, perm)
         && !compartment.is_in_compartment(resource_type)
     {
+        refused(resource_type, resource);
         return Err((
             StatusCode::FORBIDDEN,
             Json(json!(OperationOutcome::forbidden(format!(
@@ -118,6 +147,7 @@ pub fn check_compartment_target(
         && let Some(patient_id) = &user.patient_id
         && !compartment.resource_belongs_to_patient(resource_type, existing, patient_id)
     {
+        refused(resource_type, existing);
         let id = existing.get("id").and_then(|v| v.as_str()).unwrap_or("");
         return Err((StatusCode::NOT_FOUND, Json(json!(OperationOutcome::not_found(resource_type, id)))));
     }

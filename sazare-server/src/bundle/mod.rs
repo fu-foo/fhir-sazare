@@ -238,7 +238,23 @@ fn authorize_scopes(state: &AppState, user: &AuthUser, entries: &[BundleEntry]) 
 /// (and the patient-token restrictions), then the patient compartment for the
 /// entry's body (as `write::prepare` made it) and for the existing resource
 /// it reads, replaces or deletes.
-fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEntry], transaction: bool) -> Result<(), OperationOutcome> {
+/// Why a Bundle's entries can't all go ahead.
+enum EntryRefusal {
+    /// Refused (403).
+    Refused(OperationOutcome),
+    /// Not there for the caller (404): a transaction entry on another
+    /// patient's resource, as the request alone answers.
+    NotThere(OperationOutcome),
+}
+use EntryRefusal::{NotThere, Refused};
+
+impl From<OperationOutcome> for EntryRefusal {
+    fn from(o: OperationOutcome) -> Self {
+        Refused(o)
+    }
+}
+
+fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEntry], transaction: bool) -> Result<(), EntryRefusal> {
     use crate::auth::patient_scope_may;
     use crate::compartment_check::check_compartment_write;
 
@@ -265,7 +281,7 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEnt
         let rt = e.resource_type.split('?').next().unwrap_or("");
         let perm = entry_permission(e);
         if user.grant(rt, perm).is_none() {
-            return Err(deny(i, format!("insufficient scope: {rt} needs the '{perm}' permission")));
+            return Err(deny(i, format!("insufficient scope: {rt} needs the '{perm}' permission")).into());
         }
         patient_scope_may(user, &state.compartment_def, rt, perm).map_err(|m| deny(i, m))?;
         let writes = !matches!(perm, 'r' | 's');
@@ -292,20 +308,28 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEnt
         }
         // The resource the entry reads, replaces or deletes — or, deleted,
         // the record of what it was.
-        let current = e.id.as_ref().and_then(|id| {
-            state.store.get(rt, id).ok().flatten().or_else(|| state.store.latest_version(rt, id).ok().flatten())
-        });
+        let live = e.id.as_ref().and_then(|id| state.store.get(rt, id).ok().flatten());
+        let current = live.clone().or_else(|| e.id.as_ref().and_then(|id| state.store.latest_version(rt, id).ok().flatten()));
         if let Some(data) = current
             && let Ok(existing) = serde_json::from_slice::<Value>(&data)
         {
-            // A read of another patient's resource isn't refused here (that
-            // would tell it exists): the entry answers 404 as for none. A
-            // delete of it deletes nothing, as of none (204).
+            // Another patient's resource is not there for the caller, as the
+            // same request alone answers: a read 404 (in the entry), a delete
+            // of it deletes nothing (204), a PUT on it 404 — a batch entry, or
+            // the whole transaction. A PUT on an id that *was* another
+            // patient's (deleted) is refused (403): it would create there.
             if writes && let Err(refused) = check_compartment_write(Some(user), &state.compartment_def, rt, &existing, perm) {
                 if e.method == "DELETE" {
                     e.nothing_to_delete = true;
+                } else if live.is_some() {
+                    let id = e.id.clone().unwrap_or_default();
+                    let outcome = OperationOutcome::not_found(rt, &id);
+                    if transaction {
+                        return Err(NotThere(outcome));
+                    }
+                    e.refused = Some(json!({"response": {"status": "404 Not Found", "outcome": outcome}}));
                 } else {
-                    return Err(to_resp(refused));
+                    return Err(Refused(to_resp(refused)));
                 }
             }
         }
@@ -424,9 +448,12 @@ pub async fn process_bundle(
     // Every entry is authorized up front, exactly like the equivalent direct
     // request; one refused entry refuses the whole Bundle.
     if let Some(user) = auth_user.as_ref()
-        && let Err(outcome) = authorize_entries(&state, user, &mut entries, bundle_type == "transaction")
+        && let Err(refusal) = authorize_entries(&state, user, &mut entries, bundle_type == "transaction")
     {
-        return (StatusCode::FORBIDDEN, Json(json!(outcome))).into_response();
+        return match refusal {
+            Refused(outcome) => (StatusCode::FORBIDDEN, Json(json!(outcome))).into_response(),
+            NotThere(outcome) => (StatusCode::NOT_FOUND, Json(json!(outcome))).into_response(),
+        };
     }
 
     let response = if bundle_type == "transaction" {

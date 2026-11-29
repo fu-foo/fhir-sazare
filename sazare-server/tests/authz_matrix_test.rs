@@ -44,7 +44,7 @@ const JWT_SECRET: &str = "jwt-secret-for-tests";
 
 fn config() -> ServerConfig {
     serde_yaml::from_str(&format!(
-        "auth:\n  enabled: true\n  api_keys:\n    - name: admin\n      key: {ADMIN_KEY}\n  jwt:\n    secret: {JWT_SECRET}\n"
+        "auth:\n  enabled: true\n  api_keys:\n    - name: admin\n      key: {ADMIN_KEY}\n  basic_auth:\n    - username: ops\n      password: ops-password-for-tests\n  jwt:\n    secret: {JWT_SECRET}\n"
     ))
     .unwrap()
 }
@@ -55,7 +55,7 @@ struct Server {
     base: String,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     task: Option<tokio::task::JoinHandle<()>>,
-    _dir: TempDir,
+    dir: TempDir,
 }
 
 impl Server {
@@ -107,7 +107,7 @@ async fn start() -> Server {
             .await
             .unwrap();
     });
-    Server { base: format!("http://{addr}"), stop: Some(stop), task: Some(task), _dir: dir }
+    Server { base: format!("http://{addr}"), stop: Some(stop), task: Some(task), dir }
 }
 
 fn jwt(scope: &str, patient: Option<&str>) -> String {
@@ -584,6 +584,13 @@ async fn a_bundle_entry_answers_as_the_request_alone() {
     let mut checked = 0;
     let p1_tokens: Vec<&Token> = TOKENS.iter().filter(|t| t.scopes.is_some_and(|s| !s.is_empty())).collect();
     let requests: &[(&str, &str)] = &[
+        ("PUT", "Observation/o-p1"),
+        ("PUT", "Observation/o-p2"),
+        ("PUT", "Observation/gone-p2"),
+        ("PUT", "Observation/missing"),
+        ("PUT", "Practitioner/pr1"),
+        ("POST", "Observation"),
+        ("POST", "Practitioner"),
         ("GET", "Observation/o-p1"),
         ("GET", "Observation/o-p2"),
         ("GET", "Observation/gone-p2"),
@@ -603,22 +610,38 @@ async fn a_bundle_entry_answers_as_the_request_alone() {
                     continue; // a transaction takes POST, PUT and DELETE (400 for GET, for anyone)
                 }
                 checked += 1;
+                // The body a PUT or POST sends: the token's patient's (or a
+                // Practitioner).
+                let (rt, id) = url.split_once('/').unwrap_or((url, ""));
+                let body = match (method, rt) {
+                    ("PUT", "Observation") => Some(obs(Some(id), "p1")),
+                    ("POST", "Observation") => Some(obs(None, "p1")),
+                    ("PUT", _) => Some(json!({"resourceType": rt, "id": id, "active": false})),
+                    ("POST", _) => Some(json!({"resourceType": rt, "active": true})),
+                    _ => None,
+                };
                 // Alone.
                 let alone = {
                     let server = start().await;
                     seed(&server.base).await;
                     let c = reqwest::Client::new();
                     let m = reqwest::Method::from_bytes(method.as_bytes()).unwrap();
-                    let s = c.request(m, format!("{}/{url}", server.base)).bearer_auth(jwt(tok.scopes.unwrap(), tok.patient))
-                        .send().await.unwrap().status().as_u16();
+                    let mut req = c.request(m, format!("{}/{url}", server.base)).bearer_auth(jwt(tok.scopes.unwrap(), tok.patient));
+                    if let Some(b) = &body {
+                        req = req.header("Content-Type", "application/fhir+json").body(b.to_string());
+                    }
+                    let s = req.send().await.unwrap().status().as_u16();
                     server.stop().await;
                     s
                 };
                 // In a Bundle.
                 let server = start().await;
                 seed(&server.base).await;
-                let bundle = json!({"resourceType": "Bundle", "type": kind,
-                                    "entry": [{"request": {"method": method, "url": url}}]});
+                let mut entry = json!({"request": {"method": method, "url": url}});
+                if let Some(b) = &body {
+                    entry["resource"] = b.clone();
+                }
+                let bundle = json!({"resourceType": "Bundle", "type": kind, "entry": [entry]});
                 let r = reqwest::Client::new().post(&server.base).bearer_auth(jwt(tok.scopes.unwrap(), tok.patient))
                     .header("Content-Type", "application/fhir+json").body(bundle.to_string()).send().await.unwrap();
                 let status = r.status().as_u16();
@@ -780,7 +803,10 @@ async fn operator_and_bulk_operations_take_the_credentials_they_say() {
                 if !allowed && ok {
                     wrong.push(format!("{:<44} {method} {written:<24} got {status}: let through", tok.name));
                 }
-                if allowed && written == path && !ok {
+                // Allowed: not refused for its credentials. (What the
+                // operation answers otherwise is its own business: $reindex
+                // is 409 while an earlier one still runs.)
+                if allowed && written == path && matches!(status, 401 | 403) {
                     wrong.push(format!("{:<44} {method} {written:<24} got {status}: refused", tok.name));
                 }
                 if !allowed && written == path {
@@ -791,6 +817,14 @@ async fn operator_and_bulk_operations_take_the_credentials_they_say() {
                 }
             }
         }
+    }
+    // The rebuilds $reindex started, done before the store goes away.
+    for _ in 0..500 {
+        let h: Value = reqwest::Client::new().get(format!("{}/health", server.base)).send().await.unwrap().json().await.unwrap();
+        if h["index"]["state"] == "ready" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     server.stop().await;
     assert!(wrong.is_empty(), "{} of {checked} operation requests differ:\n{}", wrong.len(), wrong.join("\n"));
@@ -854,5 +888,75 @@ async fn a_conditional_interaction_matches_only_what_the_token_sees() {
             }
         }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What a patient-scoped token is told nothing about, the operator's audit
+/// log says: each refusal of another patient's resource is an error entry —
+/// a read, an update, a patch, a delete (told 204) and a Bundle entry alike.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refusals_hidden_from_the_token_are_in_the_audit_log() {
+    let server = start().await;
+    seed(&server.base).await;
+    let t = jwt("patient/*.cruds", Some("p1"));
+    let c = reqwest::Client::new();
+    let base = &server.base;
+    let fhir = "application/fhir+json";
+    let statuses = vec![
+        c.get(format!("{base}/Observation/o-p2")).bearer_auth(&t).send().await.unwrap().status().as_u16(),
+        c.put(format!("{base}/Observation/o-p2")).bearer_auth(&t).header("Content-Type", fhir)
+            .body(obs(Some("o-p2"), "p1").to_string()).send().await.unwrap().status().as_u16(),
+        c.patch(format!("{base}/Observation/o-p2")).bearer_auth(&t).header("Content-Type", "application/json-patch+json")
+            .body(json!([{"op": "replace", "path": "/status", "value": "amended"}]).to_string()).send().await.unwrap().status().as_u16(),
+        c.delete(format!("{base}/Observation/o-p2")).bearer_auth(&t).send().await.unwrap().status().as_u16(),
+        c.post(base.to_string()).bearer_auth(&t).header("Content-Type", fhir)
+            .body(json!({"resourceType": "Bundle", "type": "batch", "entry": [{"request": {"method": "GET", "url": "Observation/o-p2"}}]}).to_string())
+            .send().await.unwrap().status().as_u16(),
+    ];
+    assert_eq!(statuses, [404, 404, 404, 204, 200], "what the token is told");
+    // Audit entries are written in the background.
+    let mut refused = 0;
+    for _ in 0..100 {
+        let audit = AuditLog::open(server.dir.path().join("a.sqlite")).unwrap();
+        refused = audit.recent_entries(100).unwrap().iter()
+            .filter(|(_, _, rt, id, result)| rt.as_deref() == Some("Observation") && id.as_deref() == Some("o-p2") && result != "success")
+            .count();
+        if refused >= 5 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    server.stop().await;
+    assert_eq!(refused, 5, "one audit error per refused request on another patient's resource");
+}
+
+/// The dashboard's paths take a Basic user only (the browser's login
+/// dialog); an API key or a token is 401 there, whatever its scopes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_dashboard_takes_a_basic_user_only() {
+    let server = start().await;
+    seed(&server.base).await;
+    let c = reqwest::Client::new();
+    let mut wrong = Vec::new();
+    for path in ["/", "/$status", "/$browse/Observation", "/$browse/Observation/o-p2"] {
+        let url = format!("{}{path}", server.base);
+        let basic = c.get(&url).basic_auth("ops", Some("ops-password-for-tests")).send().await.unwrap().status().as_u16();
+        if basic != 200 {
+            wrong.push(format!("Basic user: {path} got {basic}, want 200"));
+        }
+        for tok in TOKENS {
+            let mut req = c.get(&url);
+            match tok.scopes {
+                None => {}
+                Some("") => req = req.bearer_auth(ADMIN_KEY),
+                Some(s) => req = req.bearer_auth(jwt(s, tok.patient)),
+            }
+            let status = req.send().await.unwrap().status().as_u16();
+            if status != 401 {
+                wrong.push(format!("{:<44} {path} got {status}, want 401", tok.name));
+            }
+        }
+    }
+    server.stop().await;
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
