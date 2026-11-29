@@ -24,9 +24,25 @@ OUT = os.path.join(HERE, "us-core")
 ROOT_KEYS = ["resourceType", "id", "url", "version", "name", "status", "kind", "abstract", "type",
              "baseDefinition", "derivation", "fhirVersion"]
 ELEMENT_KEYS = ["id", "path", "sliceName", "min", "max", "type", "binding", "mustSupport", "slicing"]
+# What validation doesn't read, each dropped knowingly. A key in neither list
+# stops the generation: a new kind of constraint (minValue, maxLength...) must
+# be decided, not dropped unseen.
+DROPPED = {
+    # text for people
+    "short", "definition", "comment", "requirements", "alias", "meaningWhenMissing", "orderMeaning", "example",
+    "mapping", "extension",
+    # what the base definition says, already applied in the snapshot
+    "base", "isModifier", "isModifierReason", "isSummary", "representation", "contentReference",
+    # FHIRPath invariants (us-core-6...): sazare doesn't evaluate FHIRPath
+    # invariants (README, Limitations); `condition` names them
+    "constraint", "condition",
+}
 
 
 def trim_element(e):
+    unknown = [k for k in e if k not in ELEMENT_KEYS and k not in DROPPED and not k.startswith(("fixed", "pattern"))]
+    if unknown:
+        sys.exit(f"{e.get('id')}: {unknown}: neither kept nor dropped knowingly — decide (generate.py)")
     out = {k: e[k] for k in ELEMENT_KEYS if k in e}
     for k, v in e.items():
         if k.startswith(("fixed", "pattern")):

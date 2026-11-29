@@ -14,6 +14,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   unchecked. They are now the package's snapshots (`sazare-core/profiles/generate.py`,
   from `hl7.fhir.us.core` 8.0.0), so data breaking those constraints is refused on
   write where it was stored.
+- **More of a declared profile is checked**, each found by the profile comparison first
+  (all accepted before, all refused by both after, nothing refused by sazare alone):
+  a required slice told apart by a pattern on the entry (`$this`: a US Core
+  Observation's own `category`, 91 copies), and a choice the profile narrows
+  (`value[x]` to CodeableConcept, `effective[x]` to dateTime or Period, 26).
+- **A reference whose `type` contradicts its URL** (`{"reference": "Basic/1", "type":
+  "Practitioner"}`) is refused, as the HL7 validator does (an R4 check; 182 copies in
+  the R4 comparison). Pointing a reference at a type a profile's `targetProfile` doesn't
+  allow is still accepted: the validator accepts it too, unable to resolve the
+  reference (475 copies, accepted by both).
 - **A profile declared with its version** (`…/us-core-patient|8.0.0`, as US Core's own
   examples do) was not found, so not checked (a warning). It is now, when the version
   is the one built in; another version is still not found (a warning).
@@ -25,7 +35,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   given twice (6), codes outside its value sets. On that corpus sazare refuses nothing
   the validator accepts and accepts no broken copy it refuses, but one listed with why
   (`KNOWN_MISSED`: a US Core value set drawing on an R4 code system sazare doesn't hold
-  yet). It found both changes above: before them, it accepted all 405 + 6.
+  yet). It found the changes above: before them, it accepted all 405 + 6. Also broken:
+  required slices, narrowed choices, patterns (23), forbidden elements (1), reference
+  target types (accepted by both). The profiles' FHIRPath invariants (us-core-6...)
+  are not evaluated (README, Limitations).
+- `sazare-core/profiles/generate.py` stops on an element key it neither keeps nor drops
+  knowingly, so a new kind of constraint (`minValue`, `maxLength`...) isn't dropped
+  unseen.
 
 ## 0.21.0 — 2026-11-29
 

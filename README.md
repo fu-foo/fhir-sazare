@@ -20,7 +20,7 @@
 - **Search** — Parameter-based search, chain search (`subject:Patient.name=...`), reverse chain (`_has:Observation:subject:code=...`), `_include`, `_revinclude`, `_sort`, full text (`_content`, `_text` — Japanese included)
 - **Conditional operations** — Conditional create (`If-None-Exist`), update, and delete
 - **Resource filtering** — `_summary` (5 modes) and `_elements` support
-- **Validation** — Every write against the R4 definitions (elements, JSON types, required elements, primitive formats, one type per choice, no empty values) and declared profiles (US Core built in). CI compares it with the HL7 FHIR validator on the R4 examples, on copies broken 28 ways and on every pair of narrative elements, through all ten write paths: on that corpus it refuses nothing the validator accepts, and every broken copy the validator refuses ([`ci/validator_compare.py`](ci/validator_compare.py); with the pinned validator release, and monthly with the newest). Declared profiles likewise, on the US Core 8.0.0 examples and copies broken where US Core is stricter than R4 — an element it requires left out, one it limits to one given twice, a code outside its value sets ([`ci/profile_compare.py`](ci/profile_compare.py))
+- **Validation** — Every write against the R4 definitions (elements, JSON types, required elements, primitive formats, one type per choice, no empty values) and declared profiles (US Core built in). CI compares it with the HL7 FHIR validator on the R4 examples, on copies broken 28 ways and on every pair of narrative elements, through all ten write paths: on that corpus it refuses nothing the validator accepts, and every broken copy the validator refuses ([`ci/validator_compare.py`](ci/validator_compare.py); with the pinned validator release, and monthly with the newest). Declared profiles likewise, on the US Core 8.0.0 examples and copies broken where US Core is stricter than R4 — an element it requires left out, one it limits to one given twice, a code outside its value sets, a required slice left empty, a narrowed choice given another type, a pattern unmet, a forbidden element given, a reference pointed at a type it doesn't allow (accepted by both) ([`ci/profile_compare.py`](ci/profile_compare.py))
 - **Any implementation guide** — Load an IG's package (profiles, search parameters, code systems) at startup with one script; tested in CI with JP Core (all 76 package examples validate, all 8 search parameters work) — see [`examples/ig/`](examples/ig/README.md)
 - **US Core conformance** — Tested with US Core v7 and v8: passes their Inferno FHIR API test suites (`examples/us-core-seed.json` for v7, `examples/us-core-v8-seed.json` for v8; the TLS test requires an HTTPS deployment)
 - **Custom search parameters** — Drop FHIR `SearchParameter` resources into a `searchparameters/` directory; their FHIRPath `expression` is compiled by a bounded evaluator (unsupported expressions are rejected at load, never mis-evaluated)
@@ -76,8 +76,14 @@ Know these before you rely on sazare:
   `extension()`, `where(a = 'x' and ...)`, `resolve() is`, `[n]`); others are rejected at load.
 - **Validation** checks every write against the R4 definitions — known elements, JSON
   types, lists, required elements, primitive formats (dates that exist, integer ranges, the
-  R4 regexes), one type per choice, no empty values — and declared (or default) profiles —
-  cardinality, types, fixed values, extensions, required bindings to complete code systems.
+  R4 regexes), one type per choice, no empty values, a reference's `type` agreeing with its
+  URL — and declared (or default) profiles, with what each inherits — cardinality, the
+  types a choice is narrowed to, fixed values and patterns, required slices (by value or
+  pattern), forbidden elements, extensions, required bindings to complete code systems.
+  Not checked for a profile: its FHIRPath invariants (us-core-6, …), and the types a
+  reference may point to (`targetProfile`; the HL7 validator doesn't judge them either
+  without resolving the reference). A profile declared but not built in or loaded — another
+  version, an unknown URL — is not checked, as the HL7 validator doesn't (a warning).
   Of the FHIRPath invariants, ele-1 (no empty values), ext-1 (an extension has a value or
   extensions, not both), txt-1 and txt-2 (a narrative's `<div>` is parsed as XML: one
   XHTML `<div>`, well-formed, with content, only the elements and attributes txt-1 allows —
