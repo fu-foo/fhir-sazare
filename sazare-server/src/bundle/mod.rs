@@ -41,6 +41,11 @@ pub(crate) struct BundleEntry {
     /// A batch entry whose body can't be stored (`write::prepare` refused
     /// it): its response entry.
     pub refused: Option<Value>,
+    /// A DELETE of a resource that isn't there for the caller (another
+    /// patient's, for a patient-scoped token): nothing is deleted and it
+    /// answers as a DELETE of nothing does (204), so it can't tell the id
+    /// exists.
+    pub nothing_to_delete: bool,
 }
 
 /// The version an ETag names: `W/"3"`, `"3"` or `3` → `3`.
@@ -161,6 +166,7 @@ fn parse_entries(bundle: &Value) -> Result<Vec<BundleEntry>, OperationOutcome> {
             if_none_exist,
             if_match,
             refused: None,
+            nothing_to_delete: false,
         });
     }
     Ok(parsed)
@@ -232,7 +238,7 @@ fn authorize_scopes(state: &AppState, user: &AuthUser, entries: &[BundleEntry]) 
 /// (and the patient-token restrictions), then the patient compartment for the
 /// entry's body (as `write::prepare` made it) and for the existing resource
 /// it reads, replaces or deletes.
-fn authorize_entries(state: &AppState, user: &AuthUser, entries: &[BundleEntry], transaction: bool) -> Result<(), OperationOutcome> {
+fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEntry], transaction: bool) -> Result<(), OperationOutcome> {
     use crate::auth::patient_scope_may;
     use crate::compartment_check::check_compartment_write;
 
@@ -254,7 +260,7 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &[BundleEntry],
             }
         })
         .collect();
-    for (i, e) in entries.iter().enumerate().filter(|(_, e)| e.refused.is_none()) {
+    for (i, e) in entries.iter_mut().enumerate().filter(|(_, e)| e.refused.is_none()) {
         // `Type?query` (conditional/search URLs) authorizes as `Type`.
         let rt = e.resource_type.split('?').next().unwrap_or("");
         let perm = entry_permission(e);
@@ -293,9 +299,14 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &[BundleEntry],
             && let Ok(existing) = serde_json::from_slice::<Value>(&data)
         {
             // A read of another patient's resource isn't refused here (that
-            // would tell it exists): the entry answers 404 as for none.
-            if writes {
-                check_compartment_write(Some(user), &state.compartment_def, rt, &existing, perm).map_err(to_resp)?;
+            // would tell it exists): the entry answers 404 as for none. A
+            // delete of it deletes nothing, as of none (204).
+            if writes && let Err(refused) = check_compartment_write(Some(user), &state.compartment_def, rt, &existing, perm) {
+                if e.method == "DELETE" {
+                    e.nothing_to_delete = true;
+                } else {
+                    return Err(to_resp(refused));
+                }
             }
         }
     }
@@ -413,7 +424,7 @@ pub async fn process_bundle(
     // Every entry is authorized up front, exactly like the equivalent direct
     // request; one refused entry refuses the whole Bundle.
     if let Some(user) = auth_user.as_ref()
-        && let Err(outcome) = authorize_entries(&state, user, &entries, bundle_type == "transaction")
+        && let Err(outcome) = authorize_entries(&state, user, &mut entries, bundle_type == "transaction")
     {
         return (StatusCode::FORBIDDEN, Json(json!(outcome))).into_response();
     }

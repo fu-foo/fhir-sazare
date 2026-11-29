@@ -294,8 +294,13 @@ async fn bundles_accept_api_credentials_and_authorize_each_entry() {
     assert!(b["entry"][1].get("resource").is_none());
     assert_eq!(ok(bundle("transaction", vec![post_obs("Patient/p1")])).await, 200);
     assert_eq!(ok(bundle("transaction", vec![post_obs("Patient/p2")])).await, 403);
+    // Deleting another patient's resource deletes nothing and answers as a
+    // delete of an id that isn't there (204), so it can't tell one exists.
     let del = json!({"request": {"method": "DELETE", "url": "Observation/o-p2"}});
-    assert_eq!(ok(bundle("batch", vec![del])).await, 403);
+    let (s, b) = c.send(reqwest::Method::POST, "/", &t, Some(bundle("batch", vec![del]))).await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(b["entry"][0]["response"]["status"], "204 No Content", "{b}");
+    assert_eq!(c.get("/Observation/o-p2", ADMIN_KEY).await.0, 200, "still there");
     let sub = json!({"resource": subscription("https://example.org/h"), "request": {"method": "POST", "url": "Subscription"}});
     assert_eq!(ok(bundle("transaction", vec![sub])).await, 403);
     // Scopes apply per entry too.

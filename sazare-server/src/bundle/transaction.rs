@@ -190,7 +190,8 @@ pub(super) async fn process_transaction(
             // `ifMatch`: the version the entry expects (checked in the
             // transaction, so nothing changes in between).
             if let Some(want) = &entry.if_match {
-                let current = ops.get(resource_type, id)?.as_deref().and_then(super::stored_version);
+                // Nothing there for the caller: no version to match.
+                let current = if entry.nothing_to_delete { None } else { ops.get(resource_type, id)?.as_deref().and_then(super::stored_version) };
                 if current.as_deref() != Some(want.as_str()) {
                     return Err(sazare_store::StoreError::Other(format!(
                         "{}: entry[{i}] {resource_type}/{id} expects version {want}, the current one is {}",
@@ -277,8 +278,12 @@ pub(super) async fn process_transaction(
                     }));
                 }
                 "DELETE" => {
-                    let _existed = ops.delete(resource_type, id)?;
-                    deleted_for_index.push((resource_type.clone(), id.clone()));
+                    // Another patient's, for a patient-scoped token: nothing
+                    // to delete, as for an id that isn't there.
+                    if !entry.nothing_to_delete {
+                        let _existed = ops.delete(resource_type, id)?;
+                        deleted_for_index.push((resource_type.clone(), id.clone()));
+                    }
                     response_entries.push(json!({
                         "response": { "status": "204 No Content" }
                     }));

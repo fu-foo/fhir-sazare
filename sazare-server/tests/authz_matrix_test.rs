@@ -14,7 +14,9 @@
 //!     (403, whatever the target);
 //!   - compartment types: the patient's own resources. Another patient's is
 //!     not there for the token — reading or changing it answers the 404 a
-//!     missing id does, so no answer tells which ids exist. Sending a body
+//!     missing id does, deleting it the 204 a delete of nothing does (R4:
+//!     200 or 204 when the resource doesn't exist) and deletes nothing, so
+//!     no answer tells which ids exist. Sending a body
 //!     for another patient (a create, an update moving a resource) is
 //!     forbidden (403), as is a PUT on an id that was another patient's
 //!     (deleted): a PUT creates where nothing is, so it can't hide that.
@@ -213,6 +215,11 @@ fn expected(tok: &Token, case: &Case) -> Option<u16> {
     if !write {
         return if now_other { Some(404) } else { None };
     }
+    if case.perm == 'd' {
+        // Whatever is there, the answer of a delete (of nothing, for
+        // another patient's: see `deleted_nothing`).
+        return None;
+    }
     if after_other {
         Some(403)
     } else if now_other && case.live {
@@ -361,13 +368,25 @@ async fn send(base: &str, tok: &Token, case: &Case) -> u16 {
     req.send().await.unwrap().status().as_u16()
 }
 
-/// One request on fresh, seeded data.
-async fn answer(tok: &Token, case: &Case) -> u16 {
+/// One request on fresh, seeded data; and whether the target is still
+/// stored after it (an operator's read).
+async fn answer(tok: &Token, case: &Case) -> (u16, bool) {
     let server = start().await;
     seed(&server.base).await;
     let status = send(&server.base, tok, case).await;
+    let target = case.path.trim_end_matches('/');
+    let still = reqwest::Client::new().get(format!("{}{target}", server.base)).bearer_auth(ADMIN_KEY)
+        .send().await.unwrap().status().as_u16() == 200;
     server.stop().await;
-    status
+    (status, still)
+}
+
+/// A delete the policy leaves nothing to: another patient's resource, for a
+/// grant from patient/ scopes.
+fn deleted_nothing(tok: &Token, case: &Case) -> bool {
+    case.perm == 'd'
+        && tok.scopes.is_some_and(|s| !s.is_empty() && reach(s, case.rt, 'd') == Some(Reach::Patient))
+        && case.owner.is_some_and(|o| Some(o) != tok.patient)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -375,15 +394,18 @@ async fn every_token_interaction_and_target_answers_as_the_policy_says() {
     let cases = cases();
     let mut operator: HashMap<String, u16> = HashMap::new();
     for case in &cases {
-        operator.insert(case.what.clone(), answer(&OPERATOR, case).await);
+        operator.insert(case.what.clone(), answer(&OPERATOR, case).await.0);
     }
     let mut wrong = Vec::new();
     let mut checked = 0;
     for tok in TOKENS {
         for case in &cases {
             let want = expected(tok, case).unwrap_or(operator[&case.what]);
-            let got = answer(tok, case).await;
+            let (got, still) = answer(tok, case).await;
             checked += 1;
+            if deleted_nothing(tok, case) && case.live && !still {
+                wrong.push(format!("{:<44} {:<44} deleted another patient's resource", tok.name, case.what));
+            }
             if got != want {
                 let why = if expected(tok, case).is_some() { "refused by the policy" } else { "allowed: an operator's answer" };
                 wrong.push(format!("{:<44} {:<44} got {got}, want {want} ({why})", tok.name, case.what));
@@ -391,4 +413,294 @@ async fn every_token_interaction_and_target_answers_as_the_policy_says() {
         }
     }
     assert!(wrong.is_empty(), "{} of {checked} answers differ from the policy:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+// ---- searches and what comes with them ---------------------------------------
+
+/// Whose a seeded resource is (None: outside the compartment).
+fn owner_of(key: &str) -> Option<&'static str> {
+    match key {
+        "Patient/p1" | "Observation/o-p1" => Some("p1"),
+        "Patient/p2" | "Observation/o-p2" => Some("p2"),
+        _ => None,
+    }
+}
+
+/// Whether the token sees `key` (Type/id), with `perm` on its type: 's' for
+/// what a search matched, 'r' for what comes with it (_include, $everything).
+fn sees(tok: &Token, key: &str, perm: char) -> bool {
+    let Some(scopes) = tok.scopes else { return false };
+    if scopes.is_empty() {
+        return true;
+    }
+    let rt = key.split('/').next().unwrap();
+    match reach(scopes, rt, perm) {
+        None => false,
+        Some(Reach::All) => true,
+        Some(Reach::Patient) => match (tok.patient, owner_of(key)) {
+            (None, _) => false,
+            (Some(_), None) => !in_compartment(rt),
+            (Some(p), Some(o)) => p == o,
+        },
+    }
+}
+
+struct Search {
+    what: &'static str,
+    method: reqwest::Method,
+    path: &'static str,
+    body: Option<Value>,
+    /// The type and permission the request needs.
+    rt: &'static str,
+    perm: char,
+    /// For a read of one patient's data ($everything): whose.
+    of: Option<&'static str>,
+}
+
+fn searches() -> Vec<Search> {
+    let get = |what, path, rt| Search { what, method: reqwest::Method::GET, path, body: None, rt, perm: 's', of: None };
+    vec![
+        get("all Observations", "/Observation", "Observation"),
+        get("all Patients", "/Patient", "Patient"),
+        get("all Practitioners", "/Practitioner", "Practitioner"),
+        get("Observations of p2 by subject", "/Observation?subject=Patient/p2", "Observation"),
+        get("Observations of p2 by patient", "/Observation?patient=p2", "Observation"),
+        get("Observation by _id of p2's", "/Observation?_id=o-p2", "Observation"),
+        get("with _include subject", "/Observation?_include=Observation:subject", "Observation"),
+        get("with _revinclude Observation", "/Patient?_revinclude=Observation:subject", "Patient"),
+        get("chain to p2's name", "/Observation?subject:Patient._id=p2", "Observation"),
+        get("_has an Observation", "/Patient?_has:Observation:subject:status=final", "Patient"),
+        Search { what: "POST _search", method: reqwest::Method::POST, path: "/Observation/_search", body: None, rt: "Observation", perm: 's', of: None },
+        Search { what: "$everything p1", method: reqwest::Method::GET, path: "/Patient/p1/$everything", body: None, rt: "Patient", perm: 'r', of: Some("p1") },
+        Search { what: "$everything p2", method: reqwest::Method::GET, path: "/Patient/p2/$everything", body: None, rt: "Patient", perm: 'r', of: Some("p2") },
+    ]
+}
+
+/// The entries of a Bundle, as Type/id, with their search mode.
+fn entries(b: &Value) -> Vec<(String, String)> {
+    b["entry"].as_array().map(|es| {
+        es.iter().filter_map(|e| {
+            let r = &e["resource"];
+            let key = format!("{}/{}", r["resourceType"].as_str()?, r["id"].as_str()?);
+            Some((key, e["search"]["mode"].as_str().unwrap_or("match").to_string()))
+        }).collect()
+    }).unwrap_or_default()
+}
+
+async fn search(base: &str, tok: &Token, s: &Search) -> (u16, Value) {
+    let c = reqwest::Client::new();
+    let mut req = c.request(s.method.clone(), format!("{base}{}", s.path));
+    match tok.scopes {
+        None => {}
+        Some("") => req = req.bearer_auth(ADMIN_KEY),
+        Some(sc) => req = req.bearer_auth(jwt(sc, tok.patient)),
+    }
+    if s.method == reqwest::Method::POST {
+        req = req.header("Content-Type", "application/x-www-form-urlencoded").body(s.body.as_ref().map(|b| b.to_string()).unwrap_or_default());
+    }
+    let r = req.send().await.unwrap();
+    let status = r.status().as_u16();
+    (status, r.json().await.unwrap_or(Value::Null))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_search_shows_what_the_policy_lets_the_token_see() {
+    let server = start().await;
+    seed(&server.base).await;
+    // Controls: the comparison below is only as good as these hold — the
+    // operator sees both patients' data, a patient token its own.
+    let all_obs = &searches()[0];
+    let keys = |b: &Value| { let mut k: Vec<String> = entries(b).into_iter().map(|(k, _)| k).collect(); k.sort(); k };
+    assert_eq!(keys(&search(&server.base, &OPERATOR, all_obs).await.1), ["Observation/o-p1", "Observation/o-p2"]);
+    assert_eq!(keys(&search(&server.base, &TOKENS[6], all_obs).await.1), ["Observation/o-p1"], "{}", TOKENS[6].name);
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for s in searches() {
+        let (status, all) = search(&server.base, &OPERATOR, &s).await;
+        assert_eq!(status, 200, "{}: {all}", s.what);
+        let everything = entries(&all);
+        for tok in TOKENS {
+            checked += 1;
+            let (status, got) = search(&server.base, tok, &s).await;
+            // The request itself: credentials, then the type's scope, then a
+            // patient for patient-only grants, then (for one patient's data)
+            // whether that patient is the token's.
+            let refused = match tok.scopes {
+                None => Some(401),
+                Some("") => None,
+                Some(sc) => match reach(sc, s.rt, s.perm) {
+                    None => Some(403),
+                    Some(Reach::All) => None,
+                    Some(Reach::Patient) => match (tok.patient, s.of) {
+                        (None, _) => Some(403),
+                        (Some(p), Some(of)) if p != of => Some(404),
+                        _ => None,
+                    },
+                },
+            };
+            if let Some(want) = refused {
+                if status != want {
+                    wrong.push(format!("{:<44} {:<32} got {status}, want {want}", tok.name, s.what));
+                }
+                continue;
+            }
+            if status != 200 {
+                wrong.push(format!("{:<44} {:<32} got {status}, want 200: {got}", tok.name, s.what));
+                continue;
+            }
+            let want: Vec<&(String, String)> = everything
+                .iter()
+                .filter(|(k, mode)| sees(tok, k, if mode == "match" && s.of.is_none() { 's' } else { 'r' }))
+                .collect();
+            let mut want: Vec<&String> = want.iter().map(|(k, _)| k).collect();
+            let got_entries = entries(&got);
+            let mut got_keys: Vec<&String> = got_entries.iter().map(|(k, _)| k).collect();
+            want.sort();
+            got_keys.sort();
+            if want != got_keys {
+                wrong.push(format!("{:<44} {:<32} got {got_keys:?}, want {want:?}", tok.name, s.what));
+            }
+            // A total counts what the token may see, not more.
+            if let Some(total) = got["total"].as_u64()
+                && s.of.is_none()
+                && total as usize != got_entries.iter().filter(|(_, m)| m == "match").count()
+            {
+                wrong.push(format!("{:<44} {:<32} total {total} for {} matches shown", tok.name, s.what,
+                    got_entries.iter().filter(|(_, m)| m == "match").count()));
+            }
+        }
+    }
+    server.stop().await;
+    assert!(wrong.is_empty(), "{} of {checked} searches differ from the policy:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+// ---- Bundles and odd paths ----------------------------------------------------
+
+/// A Bundle entry answers as the same request on its own does (for the
+/// entry's status), so a Bundle tells no more than the requests would.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_bundle_entry_answers_as_the_request_alone() {
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    let p1_tokens: Vec<&Token> = TOKENS.iter().filter(|t| t.scopes.is_some_and(|s| !s.is_empty())).collect();
+    let requests: &[(&str, &str)] = &[
+        ("GET", "Observation/o-p1"),
+        ("GET", "Observation/o-p2"),
+        ("GET", "Observation/gone-p2"),
+        ("GET", "Observation/missing"),
+        ("GET", "Practitioner/pr1"),
+        ("DELETE", "Observation/o-p1"),
+        ("DELETE", "Observation/o-p2"),
+        ("DELETE", "Observation/gone-p2"),
+        ("DELETE", "Observation/missing"),
+        ("DELETE", "Practitioner/pr1"),
+        ("DELETE", "Practitioner/missing"),
+    ];
+    for tok in p1_tokens {
+        for &(method, url) in requests {
+            for kind in ["batch", "transaction"] {
+                if kind == "transaction" && method == "GET" {
+                    continue; // a transaction takes POST, PUT and DELETE (400 for GET, for anyone)
+                }
+                checked += 1;
+                // Alone.
+                let alone = {
+                    let server = start().await;
+                    seed(&server.base).await;
+                    let c = reqwest::Client::new();
+                    let m = reqwest::Method::from_bytes(method.as_bytes()).unwrap();
+                    let s = c.request(m, format!("{}/{url}", server.base)).bearer_auth(jwt(tok.scopes.unwrap(), tok.patient))
+                        .send().await.unwrap().status().as_u16();
+                    server.stop().await;
+                    s
+                };
+                // In a Bundle.
+                let server = start().await;
+                seed(&server.base).await;
+                let bundle = json!({"resourceType": "Bundle", "type": kind,
+                                    "entry": [{"request": {"method": method, "url": url}}]});
+                let r = reqwest::Client::new().post(&server.base).bearer_auth(jwt(tok.scopes.unwrap(), tok.patient))
+                    .header("Content-Type", "application/fhir+json").body(bundle.to_string()).send().await.unwrap();
+                let status = r.status().as_u16();
+                let b: Value = r.json().await.unwrap_or(Value::Null);
+                server.stop().await;
+                // The entry's status, or the Bundle's own when it was refused
+                // whole (a transaction is all or nothing).
+                let entry = b["entry"][0]["response"]["status"].as_str().and_then(|s| s.split(' ').next()?.parse::<u16>().ok());
+                let got = if status == 200 { entry.unwrap_or(0) } else { status };
+                if got != alone {
+                    wrong.push(format!("{:<44} {kind:<11} {method} {url:<24} got {got}, alone {alone}", tok.name));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {checked} Bundle entries answer otherwise than alone:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The same request written otherwise — slashes, case, percent-encoding, dot
+/// segments, HEAD, a query — is never let through where the plain one isn't,
+/// and never shows what the plain one hides.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_path_written_otherwise_is_no_way_around() {
+    let server = start().await;
+    seed(&server.base).await;
+    let base = server.base.clone();
+    // Sent as written: reqwest would tidy some of these, so a raw request.
+    async fn raw(base: &str, method: &str, path: &str, auth: Option<String>) -> (u16, String) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let addr = base.trim_start_matches("http://");
+        let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let auth = auth.map(|a| format!("Authorization: Bearer {a}\r\n")).unwrap_or_default();
+        s.write_all(format!("{method} {path} HTTP/1.1\r\nHost: x\r\n{auth}Connection: close\r\n\r\n").as_bytes()).await.unwrap();
+        let mut out = Vec::new();
+        s.read_to_end(&mut out).await.unwrap();
+        let text = String::from_utf8_lossy(&out).to_string();
+        let status = text.split(' ').nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+        (status, text)
+    }
+    let targets = [("Observation", "o-p2"), ("Observation", "o-p1"), ("Patient", "p2"), ("Practitioner", "pr1")];
+    // Control: the raw request reaches the server and reads what it shows.
+    let (s, text) = raw(&base, "GET", "/Observation/o-p2", Some(ADMIN_KEY.to_string())).await;
+    assert!(s == 200 && text.contains("\"id\":\"o-p2\""), "{s} {text}");
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for tok in TOKENS {
+        let auth = match tok.scopes {
+            None => None,
+            Some("") => Some(ADMIN_KEY.to_string()),
+            Some(s) => Some(jwt(s, tok.patient)),
+        };
+        for (rt, id) in targets {
+            let (plain, _) = raw(&base, "GET", &format!("/{rt}/{id}"), auth.clone()).await;
+            let enc_type = format!("%{:02X}{}", rt.as_bytes()[0], &rt[1..]);
+            let enc_id = id.replace('-', "%2D");
+            let variants = [
+                ("GET", format!("/{rt}/{id}/")),
+                ("GET", format!("//{rt}/{id}")),
+                ("GET", format!("/{rt}//{id}")),
+                ("GET", format!("/{}/{id}", rt.to_lowercase())),
+                ("GET", format!("/{enc_type}/{id}")),
+                ("GET", format!("/{rt}/{enc_id}")),
+                ("GET", format!("/{rt}/./{id}")),
+                ("GET", format!("/{rt}/x/../{id}")),
+                ("GET", format!("/{rt}/{id}?_format=json")),
+                ("GET", format!("/{rt}/{id}#x")),
+                ("HEAD", format!("/{rt}/{id}")),
+            ];
+            for (method, path) in variants {
+                checked += 1;
+                let (status, text) = raw(&base, method, &path, auth.clone()).await;
+                let shows = text.contains(&format!("\"id\":\"{id}\""));
+                if (200..300).contains(&plain) {
+                    continue; // allowed plainly: any answer is no way around
+                }
+                if (200..300).contains(&status) || shows {
+                    wrong.push(format!("{:<44} {method} {path:<32} got {status}{}, plain GET {plain}",
+                        tok.name, if shows { " with the resource" } else { "" }));
+                }
+            }
+        }
+    }
+    server.stop().await;
+    assert!(wrong.is_empty(), "{} of {checked} paths get round the plain one:\n{}", wrong.len(), wrong.join("\n"));
 }

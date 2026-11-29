@@ -309,13 +309,17 @@ async fn process_batch_entry(
             };
 
             if let Some(want) = &entry.if_match {
-                let current = state.store.get(&entry.resource_type, &id).ok().flatten();
+                // Nothing there for the caller: no version to match.
+                let current = if entry.nothing_to_delete { None } else { state.store.get(&entry.resource_type, &id).ok().flatten() };
                 if current.as_deref().and_then(super::stored_version).as_deref() != Some(want.as_str()) {
                     return error_entry(
                         "412 Precondition Failed",
                         &format!("entry[{index}]: {}/{id} is not at version {want}", entry.resource_type),
                     );
                 }
+            }
+            if entry.nothing_to_delete {
+                return json!({"response": { "status": "204 No Content" }});
             }
             match state.store.delete(&entry.resource_type, &id) {
                 Ok(_) => {
@@ -355,9 +359,16 @@ async fn process_batch_entry(
                         "response": { "status": "200 OK" }
                     })
                 }
-                Ok(None) => json!({
-                    "response": { "status": "404 Not Found" }
-                }),
+                // Deleted: 410, as a read of it answers — when it was the
+                // caller's to read (another patient's: as if there were none).
+                Ok(None) => match crate::handlers::crud::deleted_content(state, &entry.resource_type, &id) {
+                    Some(was)
+                        if crate::compartment_check::check_compartment_access(auth_user, &state.compartment_def, &entry.resource_type, &was).is_ok() =>
+                    {
+                        json!({"response": { "status": "410 Gone" }})
+                    }
+                    _ => json!({"response": { "status": "404 Not Found" }}),
+                },
                 Err(e) => error_entry("500 Internal Server Error", &e.to_string()),
             }
         }

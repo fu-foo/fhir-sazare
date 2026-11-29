@@ -706,11 +706,15 @@ pub async fn delete_resource(
     let audit_ctx = AuditContext::from_request(&request);
     let auth_user = request.extensions().get::<AuthUser>().cloned();
 
-    // Compartment check: load existing resource first
+    // Another patient's resource is not there for a patient-scoped token:
+    // nothing is deleted, and the answer is a delete of nothing's.
     if let Ok(Some(data)) = state.store.get(&resource_type, &id)
         && let Ok(resource) = serde_json::from_slice::<Value>(&data)
     {
-        check_compartment_target(auth_user.as_ref(), &state.compartment_def, &resource_type, &resource, 'd')?;
+        match check_compartment_target(auth_user.as_ref(), &state.compartment_def, &resource_type, &resource, 'd') {
+            Err((StatusCode::NOT_FOUND, _)) => return Ok(StatusCode::NO_CONTENT),
+            other => other?,
+        }
     }
 
     match state.store.delete(&resource_type, &id) {
@@ -723,10 +727,9 @@ pub async fn delete_resource(
             audit::log_operation_success(&audit_ctx, "DELETE", &resource_type, &id, &state.audit);
             Ok(StatusCode::NO_CONTENT)
         }
-        Ok(false) => Err((
-            StatusCode::NOT_FOUND,
-            Json(json!(OperationOutcome::not_found(&resource_type, &id))),
-        )),
+        // Nothing there (never was, or already deleted): R4 answers a delete
+        // of it as a successful one, 200 or 204 (http.html#delete).
+        Ok(false) => Ok(StatusCode::NO_CONTENT),
         Err(e) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!(OperationOutcome::storage_error(e.to_string()))),
