@@ -796,6 +796,9 @@ async fn operator_and_bulk_operations_take_the_credentials_they_say() {
     assert!(wrong.is_empty(), "{} of {checked} operation requests differ:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// (what, method, path, If-None-Exist, body)
+type ConditionalRequest = (String, reqwest::Method, String, Option<String>, Option<Value>);
+
 /// A conditional interaction searches as the token: another patient's
 /// resource is no match — it answers as for a criterion nothing meets, and
 /// is left as it was.
@@ -812,7 +815,7 @@ async fn a_conditional_interaction_matches_only_what_the_token_sees() {
     for tok in patient_writers {
         let bearer = jwt(tok.scopes.unwrap(), tok.patient);
         // (what, method, path, If-None-Exist, body)
-        let reqs = |criterion: &str| -> Vec<(String, reqwest::Method, String, Option<String>, Option<Value>)> {
+        let reqs = |criterion: &str| -> Vec<ConditionalRequest> {
             vec![
                 ("conditional delete".into(), reqwest::Method::DELETE, format!("/Observation?{criterion}"), None, None),
                 ("conditional update".into(), reqwest::Method::PUT, format!("/Observation?{criterion}"), None, Some(obs(None, "p1"))),
