@@ -22,7 +22,10 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   answers 404, as on another patient's id (create with POST). It created (201), so
   the answer told which ids were someone's — and ids a client chooses (a hospital's
   patient numbers) can be guessed. A patient-scoped token without the `c` permission
-  could also create that way. `user/` and `system/` scopes keep update-as-create.
+  could also create that way. A conditional update matching nothing doesn't create for
+  it either (it created, with the body's id if it had one). `user/` and `system/`
+  scopes keep update-as-create. Each such refusal is in the audit log ("a
+  patient-scoped token can't create by PUT").
 - What the token isn't told is in the audit log: every refusal of another patient's
   resource (reads, writes, history, `$everything`, Bundle entries) is an error entry
   with who, from where and on what, and what was tried (a Bundle entry's own: a PUT in

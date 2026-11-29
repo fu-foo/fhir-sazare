@@ -136,7 +136,15 @@ pub async fn conditional_update(
     }
 
     if is_create {
-        // 0 matches → create
+        // 0 matches → create: not for a patient-scoped token, whatever id the
+        // body names (404, as a plain PUT on an id with nothing stored).
+        crate::compartment_check::check_put_creates(
+            auth_user.as_ref(),
+            &state.compartment_def,
+            &resource_type,
+            resource.id.as_deref().unwrap_or(""),
+            None,
+        )?;
         let id = resource
             .id
             .clone()

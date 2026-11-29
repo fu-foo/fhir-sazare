@@ -469,7 +469,7 @@ A grant from `patient/` scopes reaches the token's patient only:
   (the 404s and the delete of nothing above, in a Bundle too) is an error in the audit
   log, with who, from where and on what.
 - **A PUT updates, never creates**: on an id with nothing stored it answers 404, as on
-  another patient's id; create with POST. (Clients choose PUT ids — a hospital's patient
+  another patient's id — a conditional update matching nothing too; create with POST. (Clients choose PUT ids — a hospital's patient
   numbers among them — so a create there would tell which ids are someone's.) `user/` and
   `system/` scopes keep update-as-create.
 

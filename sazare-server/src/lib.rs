@@ -512,7 +512,7 @@ async fn audit_refusals(
             operation,
             &r.resource_type,
             Some(&r.id),
-            "refused: outside the token's patient compartment",
+            r.reason,
             &state.audit,
         );
     }

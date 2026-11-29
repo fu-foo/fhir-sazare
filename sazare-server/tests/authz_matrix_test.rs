@@ -155,6 +155,14 @@ const TOKENS: &[Token] = &[
     Token { name: "patient/*.cruds, no patient", scopes: Some("patient/*.cruds"), patient: None },
     Token { name: "patient/Observation.rs?category= p1", scopes: Some("patient/Observation.rs?category=laboratory"), patient: Some("p1") },
     Token { name: "patient/*.cruds + user/Practitioner.rs p1", scopes: Some("patient/*.cruds user/Practitioner.rs"), patient: Some("p1") },
+    // One SMART v2 letter each: a permission taken for another shows here.
+    Token { name: "patient/*.c p1", scopes: Some("patient/*.c"), patient: Some("p1") },
+    Token { name: "patient/*.r p1", scopes: Some("patient/*.r"), patient: Some("p1") },
+    Token { name: "patient/*.u p1", scopes: Some("patient/*.u"), patient: Some("p1") },
+    Token { name: "patient/*.d p1", scopes: Some("patient/*.d"), patient: Some("p1") },
+    Token { name: "patient/*.s p1", scopes: Some("patient/*.s"), patient: Some("p1") },
+    Token { name: "system/*.s", scopes: Some("system/*.s"), patient: None },
+    Token { name: "system/*.u", scopes: Some("system/*.u"), patient: None },
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -874,12 +882,19 @@ async fn a_conditional_interaction_matches_only_what_the_token_sees() {
                     let status = req.send().await.unwrap().status().as_u16();
                     let after: Value = reqwest::Client::new().get(format!("{}/Observation/o-p2", server.base)).bearer_auth(ADMIN_KEY)
                         .send().await.unwrap().json().await.unwrap();
+                    let count: Value = reqwest::Client::new().get(format!("{}/Observation?_summary=count", server.base)).bearer_auth(ADMIN_KEY)
+                        .send().await.unwrap().json().await.unwrap();
                     server.stop().await;
-                    (status, after)
+                    (status, after, count["total"].as_u64().unwrap_or(0))
                 }
             };
-            let (got, after) = run(method, path, ine, body).await;
-            let (want, _) = run(none_method, none_path, none_ine, none_body).await;
+            let (got, after, count) = run(method, path, ine, body).await;
+            let (want, _, none_count) = run(none_method, none_path, none_ine, none_body).await;
+            // A conditional update matching nothing doesn't create for a
+            // patient-scoped token (a PUT never does): two Observations stay.
+            if what == "conditional update" && (count != 2 || none_count != 2) {
+                wrong.push(format!("{:<44} {what:<20} created: {count} / {none_count} Observations, want 2", tok.name));
+            }
             assert_eq!(what, none_what);
             if got != want {
                 wrong.push(format!("{:<44} {what:<20} on another patient's: got {got}, as for no match {want}", tok.name));
@@ -915,6 +930,22 @@ async fn refusals_hidden_from_the_token_are_in_the_audit_log() {
             .send().await.unwrap().status().as_u16(),
     ];
     assert_eq!(statuses, [404, 404, 404, 204, 200], "what the token is told");
+    // A PUT that would create, refused for a patient-scoped token: alone, in
+    // a batch, in a transaction, and a conditional update matching nothing.
+    let put_entry = |id: &str| json!({"request": {"method": "PUT", "url": format!("Observation/{id}")}, "resource": obs(Some(id), "p1")});
+    let creates = vec![
+        c.put(format!("{base}/Observation/new-alone")).bearer_auth(&t).header("Content-Type", fhir)
+            .body(obs(Some("new-alone"), "p1").to_string()).send().await.unwrap().status().as_u16(),
+        c.post(base.to_string()).bearer_auth(&t).header("Content-Type", fhir)
+            .body(json!({"resourceType": "Bundle", "type": "batch", "entry": [put_entry("new-batch")]}).to_string())
+            .send().await.unwrap().status().as_u16(),
+        c.post(base.to_string()).bearer_auth(&t).header("Content-Type", fhir)
+            .body(json!({"resourceType": "Bundle", "type": "transaction", "entry": [put_entry("new-tx")]}).to_string())
+            .send().await.unwrap().status().as_u16(),
+        c.put(format!("{base}/Observation?_id=nothing-matches")).bearer_auth(&t).header("Content-Type", fhir)
+            .body(obs(Some("new-cond"), "p1").to_string()).send().await.unwrap().status().as_u16(),
+    ];
+    assert_eq!(creates, [404, 200, 404, 404], "a patient-scoped PUT creates nothing");
     // A search leaving another patient's resources out of what comes with it
     // is answering, not refusing: no audit entry (one _revinclude could
     // otherwise log hundreds). Searches run on an index reader, off the
@@ -944,6 +975,19 @@ async fn refusals_hidden_from_the_token_are_in_the_audit_log() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     tokio::time::sleep(std::time::Duration::from_millis(300)).await; // background audit writes
+    // Each refused create is in the audit log, with its own reason, and none
+    // was stored.
+    let db = rusqlite::Connection::open(server.dir.path().join("a.sqlite")).unwrap();
+    for id in ["new-alone", "new-batch", "new-tx", "new-cond"] {
+        let rows: Vec<(String, String)> = db
+            .prepare("SELECT operation, error_message FROM audit_log WHERE resource_id = ?1 AND result != 'success'").unwrap()
+            .query_map([id], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default()))).unwrap()
+            .map(|r| r.unwrap()).collect();
+        assert_eq!(rows.len(), 1, "{id}: {rows:?}");
+        assert_eq!(rows[0].1, "refused: a patient-scoped token can't create by PUT", "{id}");
+        let stored = c.get(format!("{base}/Observation/{id}")).bearer_auth(ADMIN_KEY).send().await.unwrap().status().as_u16();
+        assert_eq!(stored, 404, "{id} was created");
+    }
     let audit = AuditLog::open(server.dir.path().join("a.sqlite")).unwrap();
     let searched_out = audit.recent_entries(100).unwrap().iter()
         .filter(|(_, _, _, id, result)| id.as_deref() == Some("perf-p2") && result != "success").count();

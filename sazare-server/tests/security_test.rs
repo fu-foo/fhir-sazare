@@ -181,11 +181,13 @@ async fn writes_cannot_target_another_patients_compartment() {
         .map(|r| (r.status().as_u16(), ()))
         .unwrap();
     assert_eq!(s, 403);
-    // Conditional update whose match is p2's resource.
+    // Conditional update whose match is p2's resource: no match for this
+    // token, and a patient-scoped PUT doesn't create — 404 (it was 403, which
+    // told the body's id exists).
     let (s, _) = c
         .send(reqwest::Method::PUT, "/Observation?_id=o-p2", &t, Some(obs("o-p2", "Patient/p1")))
         .await;
-    assert_eq!(s, 403);
+    assert_eq!(s, 404);
     // p2's data is unchanged.
     let (_, o) = c.get("/Observation/o-p2", ADMIN_KEY).await;
     assert_eq!(o["subject"]["reference"], "Patient/p2");

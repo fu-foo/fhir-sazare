@@ -19,7 +19,14 @@ pub struct Refusal {
     pub resource_type: String,
     pub id: String,
     pub perm: char,
+    /// Why, for the operator reading the audit log.
+    pub reason: &'static str,
 }
+
+/// Another patient's resource, or a type the grant can't change.
+pub const OUTSIDE_COMPARTMENT: &str = "refused: outside the token's patient compartment";
+/// A PUT that would create, with a patient-scoped token.
+pub const NO_PUT_CREATE: &str = "refused: a patient-scoped token can't create by PUT";
 
 /// Run a request's handling, collecting the compartment refusals it meets.
 pub async fn recording<F: std::future::Future>(f: F) -> (F::Output, Vec<Refusal>) {
@@ -34,8 +41,14 @@ pub async fn recording<F: std::future::Future>(f: F) -> (F::Output, Vec<Refusal>
 /// Note a refusal for the request's audit entry (outside [`recording`],
 /// nothing to note it in).
 fn refused(resource_type: &str, resource: &Value, perm: char) {
-    let id = resource.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let _ = REFUSED.try_with(|r| r.borrow_mut().push(Refusal { resource_type: resource_type.to_string(), id, perm }));
+    let id = resource.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    note(resource_type, id, perm, OUTSIDE_COMPARTMENT);
+}
+
+fn note(resource_type: &str, id: &str, perm: char, reason: &'static str) {
+    let _ = REFUSED.try_with(|r| {
+        r.borrow_mut().push(Refusal { resource_type: resource_type.to_string(), id: id.to_string(), perm, reason })
+    });
 }
 
 /// Check if a single resource is accessible under compartment rules.
@@ -181,6 +194,7 @@ pub fn check_put_creates(
     if let Some(was) = deleted {
         check_compartment_target(auth_user, compartment, resource_type, was, 'u')?;
     }
+    note(resource_type, id, 'c', NO_PUT_CREATE);
     Err((StatusCode::NOT_FOUND, Json(json!(OperationOutcome::not_found(resource_type, id)))))
 }
 
