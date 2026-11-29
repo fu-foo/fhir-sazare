@@ -65,8 +65,19 @@ impl ProfileRegistry {
     }
 
     /// Get a profile by URL
+    /// The profile a canonical names: `url` or `url|version`. A version is
+    /// that profile's only when it is the one loaded (another version is not
+    /// this profile: not found).
     pub fn get_profile(&self, url: &str) -> Option<&Value> {
-        self.profiles.get(url)
+        let (url, version) = match url.split_once('|') {
+            Some((u, v)) => (u, Some(v)),
+            None => (url, None),
+        };
+        let profile = self.profiles.get(url)?;
+        match version {
+            Some(v) if profile.get("version").and_then(|x| x.as_str()) != Some(v) => None,
+            _ => Some(profile),
+        }
     }
 
     /// Canonical URLs of every loaded profile constraining `resource_type`,
@@ -87,33 +98,6 @@ impl ProfileRegistry {
     pub fn load_profiles(&mut self, profiles: Vec<Value>) {
         for profile in profiles {
             self.add_profile(profile);
-        }
-    }
-
-    /// Get required elements from a profile
-    pub fn get_required_elements(&self, profile_url: &str) -> Vec<String> {
-        if let Some(profile) = self.get_profile(profile_url) {
-            let mut required = Vec::new();
-
-            if let Some(elements) = profile
-                .get("differential")
-                .or_else(|| profile.get("snapshot"))
-                .and_then(|d| d.get("element"))
-                .and_then(|e| e.as_array())
-            {
-                for element in elements {
-                    if let Some(min) = element.get("min").and_then(|v| v.as_i64())
-                        && min > 0
-                        && let Some(path) = element.get("path").and_then(|v| v.as_str())
-                    {
-                        required.push(path.to_string());
-                    }
-                }
-            }
-
-            required
-        } else {
-            Vec::new()
         }
     }
 }

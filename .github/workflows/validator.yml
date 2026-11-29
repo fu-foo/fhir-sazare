@@ -56,6 +56,21 @@ jobs:
           set -o pipefail
           COMPARE_JSON=validator-compare.json python3 ci/validator_compare.py compare "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/validator.json" \
             http://127.0.0.1:18080 ci/validator_baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Declared profiles (US Core 8.0.0)
+        # The US Core examples and copies broken where US Core is stricter
+        # than R4 (ci/profile_compare.py), against the validator with the
+        # US Core package — the profiles sazare has built in.
+        run: |
+          mkdir -p "$RUNNER_TEMP/uscore"
+          curl -sfL --retry 3 -o "$RUNNER_TEMP/uscore.tgz" https://packages.fhir.org/hl7.fhir.us.core/8.0.0
+          tar -xzf "$RUNNER_TEMP/uscore.tgz" -C "$RUNNER_TEMP/uscore"
+          python3 ci/profile_compare.py corpus "$RUNNER_TEMP/uscore/package" "$RUNNER_TEMP/profile-corpus"
+          java -Xmx8g -jar "$RUNNER_TEMP/validator_cli.jar" "$RUNNER_TEMP/profile-corpus" -version 4.0.1 \
+            -ig hl7.fhir.us.core#8.0.0 -tx n/a -locale en -output "$RUNNER_TEMP/profile-validator.json" \
+            > "$RUNNER_TEMP/profile-validator.log" 2>&1 || (tail -40 "$RUNNER_TEMP/profile-validator.log"; exit 1)
+          set -o pipefail
+          python3 ci/profile_compare.py compare "$RUNNER_TEMP/profile-corpus" "$RUNNER_TEMP/profile-validator.json" \
+            http://127.0.0.1:18080 ci/profile_baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           # For the conformance page on sazare.dev (the pinned version's run).

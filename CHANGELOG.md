@@ -4,6 +4,29 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Behavior changes
+- **A declared profile is checked with what it inherits.** The built-in US Core profiles
+  were differentials, which state only what a profile changes from the one it builds
+  on: what the vital signs inherit from us-core-vital-signs, or the lab Observation
+  from us-core-observation-clinical-result (`subject` required, among others), went
+  unchecked. They are now the package's snapshots (`sazare-core/profiles/generate.py`,
+  from `hl7.fhir.us.core` 8.0.0), so data breaking those constraints is refused on
+  write where it was stored.
+- **A profile declared with its version** (`…/us-core-patient|8.0.0`, as US Core's own
+  examples do) was not found, so not checked (a warning). It is now, when the version
+  is the one built in; another version is still not found (a warning).
+
+### Added
+- CI compares the checks of declared profiles with the HL7 validator
+  (`ci/profile_compare.py`): the US Core 8.0.0 examples, and copies broken where US Core
+  is stricter than R4 — required elements left out (405), elements limited to one
+  given twice (6), codes outside its value sets. On that corpus sazare refuses nothing
+  the validator accepts and accepts no broken copy it refuses, but one listed with why
+  (`KNOWN_MISSED`: a US Core value set drawing on an R4 code system sazare doesn't hold
+  yet). It found both changes above: before them, it accepted all 405 + 6.
+
 ## 0.21.0 — 2026-11-29
 
 ### Security

@@ -55,6 +55,10 @@ rule is in the change that taught it (CHANGELOG, the PR named).
   that goes away, a write at the same time. A test puts it in each one that applies.
   (Writes run apart from their connections so a client leaving no longer cut them
   short; that alone made a stop cut them short silently instead.)
+- Declared profiles (`ci/profile_compare.py`, in the same CI job): the US Core examples
+  and copies broken where US Core is stricter than R4, against the validator with the
+  US Core package. The built-in profiles are generated from the package's snapshots
+  (`sazare-core/profiles/generate.py`), never edited by hand.
 - After a rebase, look for conflict markers before committing.
 
 ## Releases and compatibility

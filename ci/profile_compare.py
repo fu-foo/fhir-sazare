@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Compare sazare's checks of declared profiles with the HL7 FHIR validator:
+the US Core examples, and copies broken where US Core is stricter than R4.
+
+  python3 ci/profile_compare.py corpus <us-core package dir> <dir>
+      every example (definitional resources left out), and for each, copies
+      with one thing broken that its declared profile forbids and R4 allows
+  java -jar validator_cli.jar <dir> -version 4.0.1 -ig hl7.fhir.us.core#8.0.0 -tx n/a -output validator.json
+  python3 ci/profile_compare.py compare <dir> validator.json <sazare base URL> [baseline.json]
+      send every file to sazare by all ten write paths; compare; report; exit
+      1 when sazare refuses what the validator accepts, accepts a broken copy
+      the validator refuses, its write paths disagree, or the validator alone
+      refuses more files than the baseline (a ratchet).
+
+Where and how to break comes from the profiles' snapshots compared with the
+R4 base definitions they constrain (each element's `base` min and max), read
+here — not from sazare's own reading of the profiles:
+
+  required      an element the profile makes required (min ≥ 1, R4 min 0), left out
+  max-one       an element the profile limits to one (max 1, R4 max *), given twice
+  fixed         a code, uri or string the profile fixes (fixed / pattern), changed
+  not-in-vs     a code bound `required` to one of US Core's value sets, given a code not in it
+
+Only elements the profile constrains without slicing (ids without ':') are
+broken: a slice is matched by its content, and changing the content can move
+an element out of one slice into another, which is not one thing broken.
+"""
+import collections
+import copy
+import glob
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import validator_compare as vc  # noqa: E402  (the write paths, the validator's results)
+
+# What isn't a resource for storing, as in the R4 comparison; and bundles of
+# examples (Bundle is not a US Core profile).
+LEFT_OUT = vc.CONFORMANCE | {"Library", "Questionnaire", "Bundle", "CapabilityStatement", "ImplementationGuide",
+                             "OperationDefinition"}
+
+# Broken copies sazare is known to accept although the validator refuses
+# them, each with why — to be fixed, not to stay. (A miss not listed fails.)
+KNOWN_MISSED = {
+    "CarePlan-colonoscopy~not-in-vs-1.json":
+        "us-core-narrative-status draws its codes from R4's narrative-status code system, whose codes sazare "
+        "doesn't hold yet: R4's required bindings are to be generated from the R4 definitions",
+}
+
+BROKEN = "zz-broken"
+US_CORE_VS = "http://hl7.org/fhir/us/core/ValueSet/"
+
+
+def load_profiles(package):
+    """url → {element path: ElementDefinition} (unsliced, snapshot)."""
+    out = {}
+    for f in glob.glob(os.path.join(package, "StructureDefinition-*.json")):
+        sd = json.load(open(f))
+        if sd.get("kind") != "resource" or sd.get("derivation") != "constraint":
+            continue
+        out[sd["url"]] = {e["path"]: e for e in sd["snapshot"]["element"] if ":" not in e["id"]}
+    return out
+
+
+def choice_key(path_in_profile, key):
+    """`value[x]` in a profile path for a JSON key `valueQuantity`."""
+    return path_in_profile
+
+
+def locate(obj, path):
+    """Every (holder, key) under `obj` (a resource) at the profile path
+    `Type.a.b` — `x[x]` matching any `xSomething` key."""
+    parts = path.split(".")[1:]
+    holders = [obj]
+    for depth, part in enumerate(parts):
+        last = depth == len(parts) - 1
+        found = []
+        for h in holders:
+            if not isinstance(h, dict):
+                continue
+            keys = [k for k in h if (k == part or (part.endswith("[x]") and k.startswith(part[:-3]) and k[len(part) - 3:][:1].isupper()))]
+            for k in keys:
+                if last:
+                    found.append((h, k))
+                else:
+                    v = h[k]
+                    found.extend(v if isinstance(v, list) else [v])
+        if last:
+            return found
+        holders = found
+    return []
+
+
+def mutations(resource, profile):
+    """(kind, broken copy) for each rule of `profile` the resource can break."""
+    out = []
+    for path, e in profile.items():
+        if path.count(".") == 0:
+            continue
+        base = e.get("base", {})
+        spots = locate(resource, path)
+        if not spots:
+            continue
+        # required: made required here, optional in R4.
+        if e.get("min", 0) >= 1 and base.get("min", 0) == 0:
+            r = copy.deepcopy(resource)
+            for h, k in locate(r, path):
+                del h[k]
+            out.append(("required", r))
+        # max-one: limited to one here, many in R4.
+        if e.get("max") == "1" and base.get("max") == "*":
+            r = copy.deepcopy(resource)
+            for h, k in locate(r, path):
+                v = h[k]
+                one = v[0] if isinstance(v, list) and v else v
+                h[k] = [one, copy.deepcopy(one)]
+            out.append(("max-one", r))
+        # fixed: a fixed or pattern primitive.
+        fixed = [k for k in e if k.startswith(("fixed", "pattern"))]
+        if fixed and any(isinstance(e[k], str) for k in fixed):
+            r = copy.deepcopy(resource)
+            changed = False
+            for h, k in locate(r, path):
+                if isinstance(h[k], str):
+                    h[k] = BROKEN
+                    changed = True
+            if changed:
+                out.append(("fixed", r))
+        # not-in-vs: a code bound `required`.
+        binding = e.get("binding", {})
+        types = [t["code"] for t in e.get("type", [])]
+        # Only the profile's own value sets: a required binding the profile
+        # inherits from R4 (Device.status, Address.use...) is R4's, broken by
+        # the R4 comparison.
+        own_vs = binding.get("valueSet", "").startswith(US_CORE_VS)
+        if binding.get("strength") == "required" and own_vs and types == ["code"]:
+            r = copy.deepcopy(resource)
+            changed = False
+            for h, k in locate(r, path):
+                if isinstance(h[k], str):
+                    h[k] = BROKEN
+                    changed = True
+            if changed:
+                out.append(("not-in-vs", r))
+    return out
+
+
+def corpus(package, dst):
+    profiles = load_profiles(package)
+    os.makedirs(dst, exist_ok=True)
+    n = m = 0
+    for f in sorted(glob.glob(os.path.join(package, "example", "*.json"))):
+        res = json.load(open(f))
+        if res["resourceType"] in LEFT_OUT:
+            continue
+        name = os.path.basename(f)[:-5].replace("~", "-")
+        json.dump(res, open(os.path.join(dst, f"{name}.json"), "w"))
+        n += 1
+        declared = [p.split("|")[0] for p in res.get("meta", {}).get("profile", [])]
+        seen = collections.Counter()
+        for p in declared:
+            for kind, broken in mutations(res, profiles.get(p, {})):
+                seen[kind] += 1
+                broken["id"] = f"{name[:40]}-{kind}-{seen[kind]}".replace(".", "-")
+                json.dump(broken, open(os.path.join(dst, f"{name}~{kind}-{seen[kind]}.json"), "w"))
+                m += 1
+    print(f"{n} examples, {m} broken copies in {dst}")
+
+
+def compare(dirname, vpath, base, baseline_path=None):
+    v = vc.validator_results(vpath)
+    tally = collections.Counter()
+    sazare_only, missed, disagree, gaps, gap_text = [], [], [], collections.Counter(), {}
+    accepted = {}
+    for name in sorted(os.listdir(dirname)):
+        if not name.endswith(".json") or name not in v:
+            continue
+        broken = "~" in name
+        original = name.split("~")[0] + ".json"
+        if broken and original not in accepted:
+            continue  # refused already as it was: nothing to learn from breaking it
+        resource = json.load(open(os.path.join(dirname, name)))
+        paths = vc.write_paths(base, resource, accepted.get(original, resource), name[:-5].replace("~", "-"))
+        verdicts = {ok for ok, _ in paths.values()}
+        if len(verdicts) > 1:
+            disagree.append(f"{name}: " + "; ".join(f"{p} {'stored' if ok else 'refused ' + m}" for p, (ok, m) in paths.items()))
+            continue
+        s_ok, v_ok = verdicts.pop(), not v[name]
+        refusal = next((m for ok, m in paths.values() if not ok), "")
+        if not broken and s_ok and v_ok:
+            accepted[name] = resource
+        kind = name.split("~")[1][:-5].rsplit("-", 1)[0] if broken else "example"
+        tally[(kind, s_ok, v_ok)] += 1
+        if v_ok and not s_ok:
+            sazare_only.append(f"{name}: {refusal}")
+        elif s_ok and not v_ok:
+            if broken and name not in KNOWN_MISSED:
+                missed.append(f"{name}: validator: {v[name][0]}")
+            else:
+                for text in v[name]:
+                    gaps[vc.bucket(text)] += 1
+                    gap_text.setdefault(vc.bucket(text), vc.shorten(text))
+    print("| kind | both accept | both refuse | only sazare refuses | only the validator refuses |")
+    print("|---|---:|---:|---:|---:|")
+    for kind in sorted({k for k, _, _ in tally}, key=lambda k: (k != "example", k)):
+        row = [tally[(kind, True, True)], tally[(kind, False, False)], tally[(kind, False, True)], tally[(kind, True, False)]]
+        print(f"| {kind} | " + " | ".join(map(str, row)) + " |")
+    only_validator = sum(n for (k, s, val), n in tally.items() if s and not val and k == "example")
+    failed = bool(sazare_only or missed or disagree)
+    if baseline_path:
+        baseline = json.load(open(baseline_path))["only_validator_examples"]
+        if only_validator > baseline:
+            print(f"\nThe validator alone refuses {only_validator} examples, more than the baseline {baseline}.")
+            failed = True
+        elif only_validator < baseline:
+            print(f"\nThe validator alone refuses {only_validator} examples, fewer than the baseline {baseline}: lower it.")
+    if gaps:
+        print("\nExamples only the validator refuses, by message:\n")
+        for m, n in gaps.most_common(25):
+            print(f"- {n} × {gap_text[m]}")
+    for title, items in (("sazare refuses what the validator accepts", sazare_only),
+                         ("Broken copies sazare accepts", missed),
+                         ("The write paths disagree", disagree)):
+        if items:
+            print(f"\n{title} ({len(items)}):\n")
+            print("\n".join(f"- {x}" for x in items[:300]))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["corpus"] and len(sys.argv) == 4:
+        corpus(sys.argv[2], sys.argv[3])
+    elif sys.argv[1:2] == ["compare"] and len(sys.argv) in (5, 6):
+        sys.exit(compare(sys.argv[2], sys.argv[3], sys.argv[4].rstrip("/"), sys.argv[5] if len(sys.argv) == 6 else None))
+    else:
+        sys.exit(__doc__)
