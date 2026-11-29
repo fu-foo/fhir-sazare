@@ -2912,3 +2912,38 @@ async fn test_conditional_references_on_every_write_path() {
     assert_eq!(r.status(), 200);
     assert_eq!(subject("i1").await, "Patient/m1");
 }
+
+/// A line `$import` refuses gets the issues a POST of it answers — the same
+/// code and expression, every one of them — each said to be of its line.
+#[tokio::test]
+async fn test_import_refusals_match_a_post() {
+    let (base_url, _dir) = start_test_server().await;
+    let client = reqwest::Client::new();
+    let bad = json!({"resourceType": "Patient", "foo": 1, "birthDate": "bad"});
+
+    let post: Value = client.post(format!("{base_url}/Patient")).json(&bad).send().await.unwrap().json().await.unwrap();
+    let posted: Vec<(Value, Value)> = post["issue"].as_array().unwrap().iter().map(|i| (i["code"].clone(), i["expression"].clone())).collect();
+    assert!(posted.len() >= 2, "{post}");
+
+    let ndjson = format!("{}\n{}\n", json!({"resourceType": "Patient"}), bad);
+    let out: Value = client
+        .post(format!("{base_url}/$import"))
+        .header("Content-Type", "application/fhir+ndjson")
+        .body(ndjson)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let line2: Vec<&Value> = out["issue"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["diagnostics"].as_str().is_some_and(|d| d.starts_with("line 2 ")))
+        .collect();
+    let imported: Vec<(Value, Value)> = line2.iter().map(|i| (i["code"].clone(), i["expression"].clone())).collect();
+    assert_eq!(imported, posted, "{out}");
+    // Still one line not imported, however many issues it has.
+    assert_eq!(out["extension"][0]["extension"][1]["valueInteger"], 1, "{out}");
+}

@@ -27,8 +27,10 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   error in the audit log, and its `errors` count includes the lines it didn't reach, so
   `created` + `errors` is every line holding a resource (the `import-result` definition
   says "lines not imported"). The lines a stop left are one issue of code `transient`,
-  listed first (send them again as they are); each refused line stays an issue of code
-  `processing` (fix it first).
+  listed first (send them again as they are). A refused line gets the issues a POST of
+  it answers — their codes (`structure`, `required`, `value`, …) and expressions, every
+  one, each said to be of its line — where it used to get one issue of code `processing`
+  with the first message only; any code but `transient` means fix it first.
 - The upgrade check fails when `check` can't read the old store (exit 1 also means some
   resources don't meet the rules, so the exit code alone didn't tell).
 

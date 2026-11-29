@@ -63,6 +63,7 @@ pub async fn import(
             Err(e) => {
                 errors.push(json!({
                     "line": line_num + 1,
+                    "code": "invalid",
                     "error": format!("Invalid JSON: {}", e)
                 }));
                 continue;
@@ -75,6 +76,7 @@ pub async fn import(
             let what = if resource.is_array() { "a JSON array" } else { "not a JSON object" };
             errors.push(json!({
                 "line": line_num + 1,
+                "code": "invalid",
                 "error": format!("{what}; NDJSON has one resource (a JSON object) per line")
             }));
             continue;
@@ -86,7 +88,9 @@ pub async fn import(
             None => {
                 errors.push(json!({
                     "line": line_num + 1,
-                    "error": "Missing resourceType"
+                    "code": "required",
+                    "expression": ["resourceType"],
+                    "error": "Missing required field: resourceType"
                 }));
                 continue;
             }
@@ -95,11 +99,12 @@ pub async fn import(
         // Conditional references resolved, then validated — as on every
         // write path.
         if let Err(r) = crate::write::prepare(&state, auth_user.as_ref(), &mut resource).await {
-            let diag = r.outcome.issue.first().and_then(|i| i.diagnostics.clone()).unwrap_or_else(|| "Validation failed".into());
+            // The issues a POST of the line would answer, each kept: the same
+            // body gets the same verdict on every path.
             errors.push(json!({
                 "line": line_num + 1,
                 "resourceType": resource_type,
-                "error": diag
+                "issues": serde_json::to_value(&r.outcome.issue).unwrap_or_default(),
             }));
             continue;
         }
@@ -131,7 +136,7 @@ pub async fn import(
                 Ok(v) => v,
                 Err(e) => {
                     errors.push(json!({"line": line_num + 1, "resourceType": resource_type, "id": id,
-                                       "error": format!("Storage error: {}", e)}));
+                                       "code": "exception", "error": format!("Storage error: {}", e)}));
                     continue;
                 }
             },
@@ -151,6 +156,7 @@ pub async fn import(
                     "line": line_num + 1,
                     "resourceType": resource_type,
                     "id": id,
+                    "code": "exception",
                     "error": format!("Serialization error: {}", e)
                 }));
                 continue;
@@ -248,16 +254,28 @@ pub async fn import(
             (Some(t), None) => format!(" ({t})"),
             _ => String::new(),
         };
-        let diag = format!(
-            "line {}{what}: {}",
-            err.get("line").and_then(|v| v.as_u64()).unwrap_or(0),
-            err.get("error").and_then(|v| v.as_str()).unwrap_or("import error")
-        );
-        issues.push(json!({
-            "severity": "error",
-            "code": "processing",
-            "diagnostics": diag,
-        }));
+        let line = err.get("line").and_then(|v| v.as_u64()).unwrap_or(0);
+        // A refused resource: the issues a POST of it answers, as they are
+        // (code, expression), each said to be of this line. Other lines: one.
+        let line_issues: Vec<Value> = match err.get("issues").and_then(|v| v.as_array()) {
+            Some(list) => list.clone(),
+            None => vec![json!({
+                "severity": "error",
+                "code": err.get("code").cloned().unwrap_or(json!("processing")),
+                "expression": err.get("expression").cloned(),
+                "diagnostics": err.get("error").and_then(|v| v.as_str()).unwrap_or("import error"),
+            })],
+        };
+        for mut issue in line_issues {
+            if let Some(o) = issue.as_object_mut() {
+                let d = o.get("diagnostics").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                o.insert("diagnostics".into(), json!(format!("line {line}{what}: {d}")));
+                if o.get("expression").is_some_and(|v| v.is_null()) {
+                    o.remove("expression");
+                }
+            }
+            issues.push(issue);
+        }
     }
     if errors.len() > LISTED {
         issues.push(json!({
@@ -325,6 +343,7 @@ async fn flush(state: &Arc<AppState>, staged: &mut Vec<Staged>, created: &mut us
                 "line": s.line,
                 "resourceType": s.resource_type,
                 "id": s.id,
+                "code": "exception",
                 "error": format!("Storage error: {e}")
             })),
         }

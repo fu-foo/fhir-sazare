@@ -737,9 +737,10 @@ received, an import runs to its end even when the client goes away (the log then
 answer had no one to go to); a body cut short is refused, nothing imported. A stop of the
 server gives it the same 30 s as other requests, then ends it at a batch's end and logs
 the line it got to. In the answer, `errors` counts every line not imported (`created` +
-`errors` is every line holding a resource): an issue of code `processing` for each refused
-line (fix it, then send it again), one of code `transient` for the lines a stop left
-(send them again as they are). `max_request_mb` caps one request's body; a larger file goes in parts.
+`errors` is every line holding a resource). A refused line gets the issues a POST of it
+would answer (the same codes and expressions), each said to be of its line: fix it, then
+send it again. The lines a stop left are one issue of code `transient`: send them again
+as they are. `max_request_mb` caps one request's body; a larger file goes in parts.
 
 ```bash
 # Import from NDJSON

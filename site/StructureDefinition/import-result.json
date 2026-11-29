@@ -82,7 +82,7 @@
         "path": "Extension.extension",
         "sliceName": "errors",
         "short": "Lines not imported",
-        "definition": "How many lines of the $import were not imported: refused, or not reached because the server stopped. With created, every line holding a resource. Each refused line is an issue of code processing (to fix, then send again); the lines a stop left, one issue of code transient (to send again as they are). The first refused lines are listed.",
+        "definition": "How many lines of the $import were not imported: refused, or not reached because the server stopped. With created, every line holding a resource. A refused line gets the issues a POST of it would answer, each said to be of its line (to fix, then send again); the lines a stop left, one issue of code transient (to send again as they are). The first 100 refused lines are listed.",
         "min": 1,
         "max": "1"
       },
