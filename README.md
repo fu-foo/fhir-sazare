@@ -154,12 +154,12 @@ Each release also has `SHA256SUMS` (check a download with `sha256sum -c SHA256SU
 
 ```bash
 docker run -p 8080:8080 -v sazare-data:/data --log-opt max-size=50m --log-opt max-file=2 \
-  ghcr.io/fu-foo/fhir-sazare:0.20
+  ghcr.io/fu-foo/fhir-sazare:0.21
 ```
 
 (The `--log-opt`s cap the log Docker keeps; `docker-compose.yml` sets the same.)
 
-Tags: `latest` is the newest release, `0.20` the newest 0.20.x, `0.20.0` exactly that
+Tags: `latest` is the newest release, `0.21` the newest 0.21.x, `0.21.0` exactly that
 release, and `edge` the newest `main` (unreleased).
 
 `start` runs the server in the background and returns once it is up;

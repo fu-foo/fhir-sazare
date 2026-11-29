@@ -48,6 +48,19 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.21.0
+
+- **Nothing on disk changes**: replace the binary and restart.
+- **Clients with patient-scoped tokens**: another patient's resource is not there for
+  them however they ask — reads, updates and patches 404, a delete deletes nothing and
+  answers 204 — and a PUT never creates (404 on an id with nothing stored: create with
+  POST). Each such refusal is in the audit log.
+- **Any client**: a DELETE of an id that isn't there answers 204 (it was 404), as R4
+  says; a PUT that creates needs `c` as well as `u`; a conditional interaction needs `s`
+  (it matches by searching); a conditional update no longer replaces a resource its
+  criteria didn't match (409), nor one other than its match (400). See the CHANGELOG and
+  README, Authorization.
+
 ### To 0.20.0
 
 - **Nothing on disk changes**: replace the binary and restart.
