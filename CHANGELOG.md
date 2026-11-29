@@ -4,6 +4,19 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Fixed
+- A write runs to its end when its client goes away. A request was dropped where it
+  waited when the connection closed: an `$import` interrupted by its client (curl stopped
+  with Ctrl+C) stopped at the batch it was in, the rest of the file not imported and
+  nothing logged; and any write could stop between its store and search index writes, a
+  resource stored that searches didn't find until the next restart. Writes (POST, PUT,
+  PATCH, DELETE) now run apart from the connection; an answer no one is left to receive
+  is logged as a warning ("the client left before the answer").
+- The upgrade check fails when `check` can't read the old store (exit 1 also means some
+  resources don't meet the rules, so the exit code alone didn't tell).
+
 ## 0.19.0 — 2026-11-29
 
 ### Added

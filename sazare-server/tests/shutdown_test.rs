@@ -155,3 +155,64 @@ async fn stop_does_not_wait_for_a_request_forever() {
     assert!(stop.join().unwrap().status.success());
     drop(slow);
 }
+
+/// A client that goes away mid-request doesn't cut the write short: an
+/// `$import` whose `curl` is killed while it runs still stores, and indexes,
+/// every line. It used to stop at the batch it was in (here at about 63,000
+/// of 200,000), the rest silently not imported; and any write could stop
+/// between its store and index writes. The log says the answer had no one to
+/// go to.
+#[tokio::test]
+async fn a_write_runs_to_its_end_when_the_client_leaves() {
+    let dir = tempfile::tempdir().unwrap();
+    let log_path = dir.path().join("server.log");
+    let (_server, port, _cfg) = start_server(dir.path(), &log_path).await;
+    let base = format!("http://127.0.0.1:{port}");
+
+    const N: usize = 200_000;
+    let ndjson: String = (0..N)
+        .map(|i| json!({"resourceType": "Patient", "name": [{"family": format!("Left{i}")}]}).to_string() + "\n")
+        .collect();
+    // A real client killed mid-import, and an import large enough that the
+    // server notices before it is done (a small one finishes first).
+    let file = dir.path().join("left.ndjson");
+    std::fs::write(&file, &ndjson).unwrap();
+    let Ok(mut curl) = Command::new("curl")
+        .args(["-s", "-o", "/dev/null", "-X", "POST", &format!("{base}/$import"), "-H", "Content-Type: application/fhir+ndjson", "--data-binary"])
+        .arg(format!("@{}", file.display()))
+        .spawn()
+    else {
+        eprintln!("skipped: no curl");
+        return;
+    };
+    // Killed once the import is under way (its first batches searchable).
+    let client = reqwest::Client::new();
+    for _ in 0..600 {
+        let r: Value = client.get(format!("{base}/Patient?_summary=count")).send().await.unwrap().json().await.unwrap();
+        if r["total"].as_u64().unwrap_or(0) > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    curl.kill().unwrap();
+    curl.wait().unwrap();
+
+    let mut total = 0;
+    for _ in 0..3000 {
+        let r: Value = client.get(format!("{base}/Patient?_summary=count")).send().await.unwrap().json().await.unwrap();
+        total = r["total"].as_u64().unwrap_or(0) as usize;
+        let log = std::fs::read_to_string(&log_path).unwrap_or_default()
+            + &std::fs::read_to_string(dir.path().join("data/logs/sazare.log")).unwrap_or_default();
+        if total == N && log.contains("the client left before the answer") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(total, N, "the import stopped when its client left");
+    // Searchable too, not only stored.
+    let r: Value = client.get(format!("{base}/Patient?family=Left199999")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r["total"], 1, "{r}");
+    let log = std::fs::read_to_string(&log_path).unwrap_or_default()
+        + &std::fs::read_to_string(dir.path().join("data/logs/sazare.log")).unwrap_or_default();
+    assert!(log.contains("POST /$import: the client left before the answer"), "no log line for the lost answer:\n{log}");
+}

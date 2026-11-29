@@ -458,6 +458,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .layer(axum::middleware::from_fn(known_resource_type))
         .layer(axum::middleware::from_fn(json_only))
         .layer(tower_http::catch_panic::CatchPanicLayer::custom(panic_response))
+        .layer(axum::middleware::from_fn(detach_writes))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             auth::auth_middleware,
@@ -475,6 +476,31 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+/// A request that may write runs to its end even when its client goes away.
+/// A handler is otherwise dropped where it waits when the connection closes:
+/// an `$import` stopped at the batch it was in (the rest silently not
+/// imported), and any write could stop between its store and index writes,
+/// a resource stored that searches don't find. Run apart from the
+/// connection, the write finishes; an answer no one is left to receive is
+/// logged.
+async fn detach_writes(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    use axum::http::Method;
+    if !matches!(*req.method(), Method::POST | Method::PUT | Method::PATCH | Method::DELETE) {
+        return next.run(req).await;
+    }
+    let what = format!("{} {}", req.method(), req.uri().path());
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let resp = next.run(req).await;
+        if let Err(resp) = tx.send(resp) {
+            tracing::warn!("{what}: the client left before the answer; the request ran to its end (status {})", resp.status());
+        }
+    });
+    // The panic layer runs inside the task, so a panic is answered there; one
+    // ending without an answer otherwise (the runtime shutting down) is a 500.
+    rx.await.unwrap_or_else(|_| panic_response(Box::new(())))
 }
 
 /// The 500 for a handler that panicked: an OperationOutcome, the details in

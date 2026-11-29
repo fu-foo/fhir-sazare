@@ -21,6 +21,7 @@ import atexit
 import json
 import sqlite3
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -182,6 +183,10 @@ checked = subprocess.run([NEW_BIN, "check", "--config", cfg], capture_output=Tru
 print(f"check on the old store: exit {checked.returncode}; {checked.stderr.strip().splitlines()[-1:]}")
 if store_schema() != schema_before:
     sys.exit(f"check moved the store schema: {schema_before} -> {store_schema()}")
+# Exit 1 also means "some resources don't meet the rules", which old data may
+# hold: that it read the whole store is told by its summary line.
+if not re.search(r"meets? the R4 rules|don't meet the R4 rules", checked.stderr):
+    sys.exit(f"check could not read the old store (exit {checked.returncode}):\n{checked.stderr}")
 
 new = start(NEW_BIN, cfg, log)
 state = get("health").get("index", {}).get("state")

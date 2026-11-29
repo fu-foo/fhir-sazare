@@ -729,7 +729,10 @@ Supports `_type`, `_since`, and `_outputFormat` (NDJSON).
 
 `$import` takes the NDJSON itself as the body (sazare's own operation, not the draft Bulk
 Data Import IG's, which names files to fetch); each line is validated and stored, and the
-answer is an OperationOutcome with the counts and the first 100 errors.
+answer is an OperationOutcome with the counts and the first 100 errors. It is not all or
+nothing: the lines that pass are stored, those that don't are listed. An import runs to
+its end even when the client goes away (the log then says the answer had no one to go
+to). `max_request_mb` caps one request's body; a larger file goes in parts.
 
 ```bash
 # Import from NDJSON
