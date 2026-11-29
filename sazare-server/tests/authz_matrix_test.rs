@@ -18,8 +18,9 @@
 //!     200 or 204 when the resource doesn't exist) and deletes nothing, so
 //!     no answer tells which ids exist. Sending a body
 //!     for another patient (a create, an update moving a resource) is
-//!     forbidden (403), as is a PUT on an id that was another patient's
-//!     (deleted): a PUT creates where nothing is, so it can't hide that.
+//!     forbidden (403). A PUT updates, never creates: on an id with nothing
+//!     stored it answers 404 too (clients choose PUT ids, a hospital's
+//!     patient numbers among them: a create would tell them apart).
 //! - No credentials: 401.
 //!
 //! When the policy allows a request, the answer must be what an operator gets
@@ -222,10 +223,10 @@ fn expected(tok: &Token, case: &Case) -> Option<u16> {
     }
     if after_other {
         Some(403)
-    } else if now_other && case.live {
+    } else if (case.method == reqwest::Method::PUT && !case.live) || (now_other && case.live) {
+        // A PUT doesn't create for a patient-scoped grant; another patient's
+        // resource isn't there for it.
         Some(404)
-    } else if now_other && case.method == reqwest::Method::PUT {
-        Some(403)
     } else {
         None
     }
@@ -914,6 +915,22 @@ async fn refusals_hidden_from_the_token_are_in_the_audit_log() {
             .send().await.unwrap().status().as_u16(),
     ];
     assert_eq!(statuses, [404, 404, 404, 204, 200], "what the token is told");
+    // A search leaving another patient's resources out of what comes with it
+    // is answering, not refusing: no audit entry (one _revinclude could
+    // otherwise log hundreds). Searches run on an index reader, off the
+    // request's task, so this holds today however the filter notes; the
+    // filter's own unit test (compartment_check) holds it if that changes.
+    for p in ["p1", "p2"] {
+        let mut o = obs(Some(&format!("perf-{p}")), p);
+        o["performer"] = json!([{"reference": "Practitioner/pr1"}]);
+        let s = c.put(format!("{base}/Observation/perf-{p}")).bearer_auth(ADMIN_KEY).header("Content-Type", fhir)
+            .body(o.to_string()).send().await.unwrap().status();
+        assert!(s.is_success());
+    }
+    let b: Value = c.get(format!("{base}/Practitioner?_revinclude=Observation:performer")).bearer_auth(&t)
+        .send().await.unwrap().json().await.unwrap();
+    let ids: Vec<&str> = b["entry"].as_array().unwrap().iter().filter_map(|e| e["resource"]["id"].as_str()).collect();
+    assert!(ids.contains(&"perf-p1") && !ids.contains(&"perf-p2"), "{ids:?}");
     // Audit entries are written in the background.
     let mut refused = 0;
     for _ in 0..100 {
@@ -926,8 +943,13 @@ async fn refusals_hidden_from_the_token_are_in_the_audit_log() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await; // background audit writes
+    let audit = AuditLog::open(server.dir.path().join("a.sqlite")).unwrap();
+    let searched_out = audit.recent_entries(100).unwrap().iter()
+        .filter(|(_, _, _, id, result)| id.as_deref() == Some("perf-p2") && result != "success").count();
     server.stop().await;
     assert_eq!(refused, 5, "one audit error per refused request on another patient's resource");
+    assert_eq!(searched_out, 0, "a search's leaving out is not a refusal");
 }
 
 /// The dashboard's paths take a Basic user only (the browser's login

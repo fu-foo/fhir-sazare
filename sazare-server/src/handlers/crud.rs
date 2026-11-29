@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crate::audit::{self, AuditContext};
 use crate::auth::AuthUser;
-use crate::compartment_check::{check_compartment_access, check_compartment_target, check_compartment_write};
+use crate::compartment_check::{check_compartment_access, check_compartment_target, check_compartment_write, check_put_creates};
 use crate::subscription::SubscriptionManager;
 use crate::{AppState, ConditionalResult};
 use super::{
@@ -375,9 +375,13 @@ pub async fn update(
                 ((current_ver + 1).to_string(), false, Some(current_ver_str))
             }
             Ok(None) => {
+                let was = deleted_content(&state, &resource_type, &id);
+                // A patient-scoped token doesn't create by PUT (404, as for
+                // another patient's id).
+                check_put_creates(auth_user.as_ref(), &state.compartment_def, &resource_type, &id, was.as_ref())?;
                 // Created again under a deleted resource's id: the one it was
                 // must have been the caller's to write.
-                if let Some(was) = deleted_content(&state, &resource_type, &id) {
+                if let Some(was) = was {
                     check_compartment_write(auth_user.as_ref(), &state.compartment_def, &resource_type, &was, 'u')?;
                 }
                 // If-Match supplied but nothing to match → precondition failed.

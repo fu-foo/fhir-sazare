@@ -310,6 +310,19 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEnt
         // the record of what it was.
         let live = e.id.as_ref().and_then(|id| state.store.get(rt, id).ok().flatten());
         let current = live.clone().or_else(|| e.id.as_ref().and_then(|id| state.store.latest_version(rt, id).ok().flatten()));
+        // A PUT that would create: not for a patient-scoped token, as alone
+        // (404: a batch entry, or the whole transaction).
+        if e.method == "PUT" && live.is_none() {
+            let id = e.id.clone().unwrap_or_default();
+            let was = current.as_deref().and_then(|d| serde_json::from_slice::<Value>(d).ok());
+            if let Err((_, Json(outcome))) = crate::compartment_check::check_put_creates(Some(user), &state.compartment_def, rt, &id, was.as_ref()) {
+                if transaction {
+                    return Err(NotThere(serde_json::from_value(outcome).unwrap_or_else(|_| OperationOutcome::not_found(rt, &id))));
+                }
+                e.refused = Some(json!({"response": {"status": "404 Not Found", "outcome": outcome}}));
+                continue;
+            }
+        }
         if let Some(data) = current
             && let Ok(existing) = serde_json::from_slice::<Value>(&data)
         {

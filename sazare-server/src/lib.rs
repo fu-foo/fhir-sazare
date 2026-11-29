@@ -496,19 +496,22 @@ async fn audit_refusals(
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     let ctx = audit::AuditContext::from_request(&req);
-    let operation = match *req.method() {
-        axum::http::Method::GET | axum::http::Method::HEAD => "READ",
-        axum::http::Method::DELETE => "DELETE",
-        axum::http::Method::PUT | axum::http::Method::PATCH => "UPDATE",
-        _ => "CREATE",
-    };
     let (response, refused) = compartment_check::recording(next.run(req)).await;
-    for (resource_type, id) in refused {
+    for r in refused {
+        // What was tried, from the permission it needed (in a Bundle, the
+        // entry's, not the Bundle's POST).
+        let operation = match r.perm {
+            'r' => "READ",
+            's' => "SEARCH",
+            'u' => "UPDATE",
+            'd' => "DELETE",
+            _ => "CREATE",
+        };
         audit::log_operation_error(
             &ctx,
             operation,
-            &resource_type,
-            Some(&id),
+            &r.resource_type,
+            Some(&r.id),
             "refused: outside the token's patient compartment",
             &state.audit,
         );

@@ -10,12 +10,19 @@ tokio::task_local! {
     /// The compartment refusals of the request being handled (see
     /// [`recording`]): what the caller is told stays as it is (a 404, a
     /// delete of nothing), the operator's audit log says what was refused.
-    static REFUSED: std::cell::RefCell<Vec<(String, String)>>;
+    static REFUSED: std::cell::RefCell<Vec<Refusal>>;
 }
 
-/// Run a request's handling, collecting the compartment refusals it meets
-/// (as `(resource type, id)`).
-pub async fn recording<F: std::future::Future>(f: F) -> (F::Output, Vec<(String, String)>) {
+/// A refused attempt: the type, the id, and the SMART permission it needed
+/// (r, u, d, c: what it tried — a Bundle entry's own, not the Bundle's POST).
+pub struct Refusal {
+    pub resource_type: String,
+    pub id: String,
+    pub perm: char,
+}
+
+/// Run a request's handling, collecting the compartment refusals it meets.
+pub async fn recording<F: std::future::Future>(f: F) -> (F::Output, Vec<Refusal>) {
     REFUSED
         .scope(std::cell::RefCell::new(Vec::new()), async {
             let out = f.await;
@@ -26,9 +33,9 @@ pub async fn recording<F: std::future::Future>(f: F) -> (F::Output, Vec<(String,
 
 /// Note a refusal for the request's audit entry (outside [`recording`],
 /// nothing to note it in).
-fn refused(resource_type: &str, resource: &Value) {
+fn refused(resource_type: &str, resource: &Value, perm: char) {
     let id = resource.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let _ = REFUSED.try_with(|r| r.borrow_mut().push((resource_type.to_string(), id)));
+    let _ = REFUSED.try_with(|r| r.borrow_mut().push(Refusal { resource_type: resource_type.to_string(), id, perm }));
 }
 
 /// Check if a single resource is accessible under compartment rules.
@@ -68,7 +75,7 @@ pub fn check_compartment_access_for(
     }
 
     let Some(ref patient_id) = user.patient_id else {
-        refused(resource_type, resource);
+        refused(resource_type, resource, perm);
         return Err((
             StatusCode::FORBIDDEN,
             Json(json!(OperationOutcome::forbidden(
@@ -86,7 +93,7 @@ pub fn check_compartment_access_for(
     if compartment.resource_belongs_to_patient(resource_type, resource, patient_id) {
         return Ok(());
     }
-    refused(resource_type, resource);
+    refused(resource_type, resource, perm);
     if perm == 'r' {
         // Another patient's resource is not there for this token: the same
         // 404 as a resource that doesn't exist, so a read can't tell which
@@ -118,7 +125,7 @@ pub fn check_compartment_write(
         && user.compartment_restricted(resource_type, perm)
         && !compartment.is_in_compartment(resource_type)
     {
-        refused(resource_type, resource);
+        refused(resource_type, resource, perm);
         return Err((
             StatusCode::FORBIDDEN,
             Json(json!(OperationOutcome::forbidden(format!(
@@ -147,11 +154,34 @@ pub fn check_compartment_target(
         && let Some(patient_id) = &user.patient_id
         && !compartment.resource_belongs_to_patient(resource_type, existing, patient_id)
     {
-        refused(resource_type, existing);
+        refused(resource_type, existing, perm);
         let id = existing.get("id").and_then(|v| v.as_str()).unwrap_or("");
         return Err((StatusCode::NOT_FOUND, Json(json!(OperationOutcome::not_found(resource_type, id)))));
     }
     check_compartment_write(auth_user, compartment, resource_type, existing, perm)
+}
+
+/// A PUT that would create (no resource stored under the id): a grant from
+/// `patient/` scopes updates the patient's resources, never creates by PUT —
+/// a client may choose ids (a hospital's patient numbers), so a PUT that
+/// created where nothing is would tell those ids from another patient's.
+/// Not there for the token: 404, as for another patient's (create with POST).
+/// When the id was another patient's (deleted), the refusal is noted.
+pub fn check_put_creates(
+    auth_user: Option<&AuthUser>,
+    compartment: &CompartmentDef,
+    resource_type: &str,
+    id: &str,
+    deleted: Option<&Value>,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let Some(user) = auth_user else { return Ok(()) };
+    if !user.compartment_restricted(resource_type, 'u') {
+        return Ok(());
+    }
+    if let Some(was) = deleted {
+        check_compartment_target(auth_user, compartment, resource_type, was, 'u')?;
+    }
+    Err((StatusCode::NOT_FOUND, Json(json!(OperationOutcome::not_found(resource_type, id)))))
 }
 
 /// Filter a list of resources by compartment membership.
@@ -196,20 +226,50 @@ pub fn filter_mixed_by_compartment(
     compartment: &CompartmentDef,
     resources: Vec<Value>,
 ) -> Vec<Value> {
-    resources
-        .into_iter()
-        .filter(|r| {
-            let rt = r.get("resourceType").and_then(|v| v.as_str()).unwrap_or("");
-            // The user's scopes must allow reading the included type at all.
-            auth_user.is_none_or(|u| u.grant(rt, 'r').is_some())
-                && check_compartment_access(auth_user, compartment, rt, r).is_ok()
-        })
-        .collect()
+    // Leaving another patient's resources out of what comes with a search
+    // is the search answering, not a refusal: not in the audit log (one
+    // `_revinclude` could otherwise log hundreds), as for the matches.
+    without_recording(|| {
+        resources
+            .into_iter()
+            .filter(|r| {
+                let rt = r.get("resourceType").and_then(|v| v.as_str()).unwrap_or("");
+                // The user's scopes must allow reading the included type at all.
+                auth_user.is_none_or(|u| u.grant(rt, 'r').is_some())
+                    && check_compartment_access(auth_user, compartment, rt, r).is_ok()
+            })
+            .collect()
+    })
+}
+
+/// Run `f` with the refusals it notes dropped, the request's kept.
+fn without_recording<T>(f: impl FnOnce() -> T) -> T {
+    let before = REFUSED.try_with(|r| r.take()).ok();
+    let out = f();
+    if let Some(before) = before {
+        let _ = REFUSED.try_with(|r| r.replace(before));
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Leaving another patient's resource out of what comes with a search
+    /// notes no refusal; refusing a read of it does (the control).
+    #[tokio::test]
+    async fn leaving_out_is_not_a_refusal() {
+        let comp = CompartmentDef::patient_compartment();
+        let user = patient_scoped_user("p1");
+        let other = json!({"resourceType": "Observation", "id": "o2", "subject": {"reference": "Patient/p2"}});
+        let (kept, noted) = recording(async { filter_mixed_by_compartment(Some(&user), &comp, vec![other.clone()]) }).await;
+        assert!(kept.is_empty());
+        assert!(noted.is_empty(), "a search's leaving out was noted as a refusal");
+        let (_, noted) = recording(async { check_compartment_access(Some(&user), &comp, "Observation", &other).is_err() }).await;
+        assert_eq!(noted.len(), 1);
+        assert_eq!((noted[0].resource_type.as_str(), noted[0].id.as_str(), noted[0].perm), ("Observation", "o2", 'r'));
+    }
     use crate::auth::AuthType;
     use serde_json::json;
 

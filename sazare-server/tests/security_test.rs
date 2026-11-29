@@ -757,10 +757,13 @@ async fn another_patients_deleted_resource_stays_theirs() {
     assert_eq!(c.send(reqwest::Method::DELETE, "/Observation/o-p2", ADMIN_KEY, None).await.0, 204);
     assert_eq!(c.get("/Observation/o-p2", &t).await.0, 404);
     let obs = json!({"resourceType": "Observation", "id": "o-p2", "status": "final", "code": {"text": "x"}, "subject": {"reference": "Patient/p1"}});
-    assert_eq!(c.put("/Observation/o-p2", &t, obs.clone()).await, 403);
+    // A patient-scoped PUT doesn't create: 404, alone and as a batch entry.
+    assert_eq!(c.put("/Observation/o-p2", &t, obs.clone()).await, 404);
     let bundle = json!({"resourceType": "Bundle", "type": "batch", "entry": [{"request": {"method": "PUT", "url": "Observation/o-p2"}, "resource": obs}]});
-    let (s, _) = c.send(reqwest::Method::POST, "/", &t, Some(bundle)).await;
-    assert_eq!(s, 403);
+    let (s, b) = c.send(reqwest::Method::POST, "/", &t, Some(bundle)).await;
+    assert_eq!(s, 200, "{b}");
+    assert_eq!(b["entry"][0]["response"]["status"], "404 Not Found", "{b}");
+    assert_eq!(c.get("/Observation/o-p2", ADMIN_KEY).await.0, 410, "not created again");
     // One's own deleted resource: 410 as before.
     assert_eq!(c.send(reqwest::Method::DELETE, "/Observation/o-p1", ADMIN_KEY, None).await.0, 204);
     assert_eq!(c.get("/Observation/o-p1", &t).await.0, 410);

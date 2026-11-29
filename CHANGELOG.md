@@ -18,9 +18,18 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
     now 404, as reading it does — in a Bundle too (a batch entry 404, a transaction
     404; it was 403 there). Deleting it answered 403 (in a Bundle, even when it had
     been deleted): it now deletes nothing and answers 204, as a delete of nothing.
+- A PUT with a patient-scoped token no longer creates: on an id with nothing stored it
+  answers 404, as on another patient's id (create with POST). It created (201), so
+  the answer told which ids were someone's — and ids a client chooses (a hospital's
+  patient numbers) can be guessed. A patient-scoped token without the `c` permission
+  could also create that way. `user/` and `system/` scopes keep update-as-create.
 - What the token isn't told is in the audit log: every refusal of another patient's
   resource (reads, writes, history, `$everything`, Bundle entries) is an error entry
-  with who, from where and on what. They weren't recorded before.
+  with who, from where and on what, and what was tried (a Bundle entry's own: a PUT in
+  a batch is an update). They weren't recorded before. Leaving another patient's
+  resources out of what a search returns is the search answering, not recorded.
+- A storage error says SQLite's extended result code ("disk I/O error" alone doesn't
+  say which I/O failed).
 
 ### Behavior changes
 - A DELETE of an id that isn't there (never was, or deleted) answers 204, as R4 says
