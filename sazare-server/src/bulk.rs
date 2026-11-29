@@ -164,7 +164,8 @@ pub async fn import(
             write_gate = None;
             // The server is stopping and its grace is over: stop here, at a
             // batch's end, and say how far the file got.
-            if state.detached.stopping() {
+            // (Only when lines are left: a file ending with this batch is done.)
+            if state.detached.stopping() && body.lines().skip(line_num + 1).any(|l| !l.trim().is_empty()) {
                 stopped_at = Some(line_num + 1);
                 break;
             }
