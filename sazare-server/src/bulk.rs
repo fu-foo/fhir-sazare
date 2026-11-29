@@ -296,10 +296,15 @@ pub async fn import(
         }]
     });
 
-    let status = if error_count > 0 && created == 0 {
-        StatusCode::BAD_REQUEST
-    } else {
+    // 200 when anything was imported; nothing imported: 400 when a line was
+    // refused (the request needs fixing), 503 when only a stop left lines
+    // (nothing to fix: send it again).
+    let status = if created > 0 || error_count == 0 {
         StatusCode::OK
+    } else if errors.is_empty() {
+        StatusCode::SERVICE_UNAVAILABLE
+    } else {
+        StatusCode::BAD_REQUEST
     };
 
     (status, axum::Json(response)).into_response()

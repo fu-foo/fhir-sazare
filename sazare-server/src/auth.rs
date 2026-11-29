@@ -845,9 +845,12 @@ fn extract_resource_action(method: &Method, path: &str) -> Option<(String, char)
     ) {
         return None;
     }
-    // Operation-level bulk export on a resource type, e.g. Patient/$export or
-    // Group/{id}/$export.
-    if segments.last() == Some(&"$export") {
+    // Operation-level bulk export on a resource type: exactly the routes there
+    // are (GET Patient/$export, GET Group/{id}/$export; `export_routes_match`
+    // checks them against the router). Not any path ending in $export: GET or
+    // DELETE Observation/$export is a read or delete of the resource with
+    // that id, scope-checked like any other.
+    if is_type_level_export(method, &segments) {
         return None;
     }
     // The WebSocket channel delivers Subscription notifications.
@@ -876,6 +879,19 @@ fn extract_resource_action(method: &Method, path: &str) -> Option<(String, char)
         _ => return None,
     };
     Some((first.to_string(), perm))
+}
+
+/// The bulk export routes under a resource type, authorized by the operation
+/// (token and system scope) instead of per-resource scopes.
+pub(crate) const TYPE_LEVEL_EXPORT_ROUTES: [&str; 2] = ["/Patient/$export", "/Group/{id}/$export"];
+
+fn is_type_level_export(method: &Method, segments: &[&str]) -> bool {
+    *method == Method::GET
+        && TYPE_LEVEL_EXPORT_ROUTES.iter().any(|route| {
+            let pattern: Vec<&str> = route.split('/').filter(|s| !s.is_empty()).collect();
+            pattern.len() == segments.len()
+                && pattern.iter().zip(segments).all(|(p, s)| p.starts_with('{') || p == s)
+        })
 }
 
 /// Constant-time byte comparison for secrets, to avoid leaking how many leading
@@ -1192,6 +1208,17 @@ mod tests {
         assert_eq!(act(Method::GET, "/ws"), Some(("Subscription".to_string(), 'r')));
         assert!(act(Method::GET, "/metadata").is_none());
         assert!(act(Method::GET, "/health").is_none());
+        // The type-level export routes are the operation's to authorize...
+        assert!(act(Method::GET, "/Patient/$export").is_none());
+        assert!(act(Method::GET, "/Group/g1/$export").is_none());
+        // ...and nothing else ending in $export: a resource with that id
+        // (writable before 0.18) is read and deleted under its type's scopes.
+        let ob = |c| Some(("Observation".to_string(), c));
+        assert_eq!(act(Method::GET, "/Observation/$export"), ob('r'));
+        assert_eq!(act(Method::DELETE, "/Observation/$export"), ob('d'));
+        assert_eq!(act(Method::PUT, "/Observation/$export"), ob('u'));
+        assert_eq!(act(Method::DELETE, "/Patient/$export"), pa('d'));
+        assert_eq!(act(Method::GET, "/Group/g1/_history/$export"), Some(("Group".to_string(), 'r')));
     }
 
     // --- is_patient_scoped tests ---

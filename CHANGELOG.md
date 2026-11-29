@@ -6,6 +6,15 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Security
+- A path ending in `$export` skipped the per-resource scope check whatever its type and
+  method: `GET` or `DELETE /Observation/$export` read or deleted a resource with that id
+  (which releases before 0.18 accepted) with a token without any Observation scope. Only
+  the export routes there are (`GET /Patient/$export`, `GET /Group/{id}/$export`, from the
+  same list the router is built from) are now left to the operation's own check. A
+  system token reaching such a path was also refused as "Patient-scoped token without
+  patient context"; it is refused for its scopes now. (Found by an external review.)
+
 ### Added
 - [sazare.dev/conformance](https://sazare.dev/conformance/): the validator comparison,
   the Inferno US Core results and the upgrades tested, generated from the last successful
@@ -30,7 +39,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   listed first (send them again as they are). A refused line gets the issues a POST of
   it answers — their codes (`structure`, `required`, `value`, …) and expressions, every
   one, each said to be of its line — where it used to get one issue of code `processing`
-  with the first message only; any code but `transient` means fix it first.
+  with the first message only; any code but `transient` means fix it first. Nothing imported and only lines a stop left: 503, not 400.
 - The upgrade check fails when `check` can't read the old store (exit 1 also means some
   resources don't meet the rules, so the exit code alone didn't tell).
 

@@ -830,3 +830,39 @@ async fn bundle_scopes_come_before_bodies() {
         assert_eq!(s, 403, "{b}");
     }
 }
+
+/// Only the routes there are skip per-resource scopes as bulk export: a
+/// resource whose id is `$export` (writable before 0.18) is read and deleted
+/// under its type's scopes like any other. It used to be reached by any path
+/// ending in $export, by any method: read and deleted with a token that had
+/// no Observation scope at all.
+#[tokio::test]
+async fn a_path_ending_in_export_is_not_exempt_from_scopes() {
+    let (base, dir) = start(secured_config()).await;
+    let c = Client { http: reqwest::Client::new(), base };
+    assert_eq!(c.put("/Patient/p2", ADMIN_KEY, json!({"resourceType": "Patient", "id": "p2"})).await, 201);
+    // As an old release could have stored it (an id with `$` is refused now).
+    let old = json!({"resourceType": "Observation", "id": "$export", "status": "final",
+                     "code": {"text": "x"}, "subject": {"reference": "Patient/p2"}});
+    SqliteStore::open(dir.path().join("r.sqlite"))
+        .unwrap()
+        .put_with_version("Observation", "$export", "1", old.to_string().as_bytes(), "POST")
+        .unwrap();
+
+    let patient_token = jwt("patient/Patient.read", Some("p2"));
+    let (status, body) = c.get("/Observation/$export", &patient_token).await;
+    assert_eq!(status, 403, "{body}");
+    assert_eq!(c.get("/Observation/abc", &patient_token).await.0, 403, "the control: no Observation scope");
+    let (status, body) = c.send(reqwest::Method::DELETE, "/Observation/$export", &patient_token, None).await;
+    assert_eq!(status, 403, "{body}");
+
+    // A system token without Observation scopes: refused for its scopes, not
+    // as a patient-scoped token without a patient.
+    let (status, body) = c.get("/Observation/$export", &jwt("system/Patient.read", None)).await;
+    assert_eq!(status, 403, "{body}");
+    assert!(!body.to_string().contains("without patient context"), "{body}");
+
+    // Still there, and the export routes still answer.
+    assert_eq!(c.get("/Observation/$export", ADMIN_KEY).await.0, 200);
+    assert_ne!(c.get("/Patient/$export", &jwt("system/*.read", None)).await.0, 403);
+}

@@ -740,7 +740,8 @@ the line it got to. In the answer, `errors` counts every line not imported (`cre
 `errors` is every line holding a resource). A refused line gets the issues a POST of it
 would answer (the same codes and expressions), each said to be of its line: fix it, then
 send it again. The lines a stop left are one issue of code `transient`: send them again
-as they are. `max_request_mb` caps one request's body; a larger file goes in parts.
+as they are. The status is 200 when anything was imported; with nothing imported, 400 if a
+line was refused, 503 if only a stop left lines. `max_request_mb` caps one request's body; a larger file goes in parts.
 
 ```bash
 # Import from NDJSON

@@ -414,8 +414,9 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/$apps", get(apps::list_apps))
         // Bulk operations — async Bulk Data IG export (with sync fallback) + import
         .route("/$export", get(bulk_export::export))
-        .route("/Patient/$export", get(bulk_export::patient_export))
-        .route("/Group/{id}/$export", get(bulk_export::group_export))
+        // The paths the authorization exempts from per-resource scopes: one list.
+        .route(auth::TYPE_LEVEL_EXPORT_ROUTES[0], get(bulk_export::patient_export))
+        .route(auth::TYPE_LEVEL_EXPORT_ROUTES[1], get(bulk_export::group_export))
         .route(
             "/$export-status/{job_id}",
             get(bulk_export::export_status).delete(bulk_export::export_delete),
