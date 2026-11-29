@@ -48,6 +48,17 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.20.0
+
+- **Nothing on disk changes**: replace the binary and restart.
+- **A resource whose id is `$export`** (accepted before 0.18) was reachable without its
+  type's scopes (see the CHANGELOG, Security). `sazare-server check` lists such ids as not
+  valid.
+- **A client reading `$import`'s answer**: a refused line's issues now have the codes a
+  POST of it answers (`structure`, `required`, …) instead of `processing`; the lines a
+  stop of the server left are one `transient` issue (send them again); and with nothing
+  imported, a stop-only failure is 503, not 400.
+
 ### To 0.19.0
 
 - **From 0.18.x the search index is not rebuilt**: its format is unchanged, so the server

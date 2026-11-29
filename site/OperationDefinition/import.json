@@ -12,7 +12,7 @@
   "status": "active",
   "kind": "operation",
   "publisher": "sazare",
-  "description": "Store the resources of an NDJSON body (Content-Type: application/fhir+ndjson), one per line, each checked as any write is; the ids in the lines are kept. Lines that can't be stored are reported, the others stored. The answer is an OperationOutcome with the counts (the import-result extension) and the first refused lines as issues; 400 when none was stored.",
+  "description": "Store the resources of an NDJSON body (Content-Type: application/fhir+ndjson), one per line, each checked as any write is; the ids in the lines are kept. Lines that can't be stored are reported, the others stored. The answer is an OperationOutcome with the counts (the import-result extension) and the first refused lines as issues; when none was stored, 400 if a line was refused, 503 if only a stop of the server left lines.",
   "affectsState": true,
   "code": "import",
   "system": true,

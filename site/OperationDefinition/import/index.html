@@ -35,7 +35,8 @@ its id. A line that can't be stored is reported; the others are stored.</p>
 <h2>Response</h2>
 <p>An OperationOutcome: a summary issue, the first refused lines as issues (each with its line
 number), and the counts in the <a href="/StructureDefinition/import-result/">import-result</a>
-extension. 200 when something was stored, 400 when nothing was. Operators only when auth is on
+extension. 200 when something was stored; when nothing was, 400 if a line was refused, 503
+if only a stop of the server left lines. Operators only when auth is on
 (a system-level write scope).</p>
 
 <footer><a href="/">sazare.dev</a> · <a href="https://github.com/fu-foo/fhir-sazare">github.com/fu-foo/fhir-sazare</a></footer>

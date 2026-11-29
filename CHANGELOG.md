@@ -4,7 +4,7 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
-## Unreleased
+## 0.20.0 — 2026-11-29
 
 ### Security
 - A path ending in `$export` skipped the per-resource scope check whatever its type and
@@ -14,6 +14,20 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   same list the router is built from) are now left to the operation's own check. A
   system token reaching such a path was also refused as "Patient-scoped token without
   patient context"; it is refused for its scopes now. (Found by an external review.)
+
+### Behavior changes
+- **`$import`'s answer**, the shape to keep for 1.0:
+  - A refused line gets the issues a POST of it answers — their codes (`structure`,
+    `required`, `value`, …) and expressions, every one, each said to be of its line —
+    where it got one issue of code `processing` with the first message only. Invalid
+    JSON is `invalid`, a missing resourceType `required`, a storage error `exception`.
+  - The lines a stop of the server left are one issue of code `transient`, listed first:
+    send them again as they are. Any other code: fix the line first.
+  - `errors` counts every line not imported, those a stop left too, so `created` +
+    `errors` is every line holding a resource (the `import-result` definition says
+    "lines not imported").
+  - With nothing imported: 400 if a line was refused, 503 if only a stop left lines (it
+    was 400 for both).
 
 ### Added
 - [sazare.dev/conformance](https://sazare.dev/conformance/): the validator comparison,
@@ -33,13 +47,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   stop waits for these writes too, within the same 30 s grace; then an `$import` stops at
   a batch's end and logs the line it got to and how many it imported, and the stop says
   "Server shut down gracefully" only when nothing was cut short. Such an import is an
-  error in the audit log, and its `errors` count includes the lines it didn't reach, so
-  `created` + `errors` is every line holding a resource (the `import-result` definition
-  says "lines not imported"). The lines a stop left are one issue of code `transient`,
-  listed first (send them again as they are). A refused line gets the issues a POST of
-  it answers — their codes (`structure`, `required`, `value`, …) and expressions, every
-  one, each said to be of its line — where it used to get one issue of code `processing`
-  with the first message only; any code but `transient` means fix it first. Nothing imported and only lines a stop left: 503, not 400.
+  error in the audit log.
 - The upgrade check fails when `check` can't read the old store (exit 1 also means some
   resources don't meet the rules, so the exit code alone didn't tell).
 
