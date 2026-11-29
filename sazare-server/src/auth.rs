@@ -850,7 +850,7 @@ fn extract_resource_action(method: &Method, path: &str) -> Option<(String, char)
     // checks them against the router). Not any path ending in $export: GET or
     // DELETE Observation/$export is a read or delete of the resource with
     // that id, scope-checked like any other.
-    if is_type_level_export(method, &segments) {
+    if is_type_level_export(method, path) {
         return None;
     }
     // The WebSocket channel delivers Subscription notifications.
@@ -885,12 +885,16 @@ fn extract_resource_action(method: &Method, path: &str) -> Option<(String, char)
 /// (token and system scope) instead of per-resource scopes.
 pub(crate) const TYPE_LEVEL_EXPORT_ROUTES: [&str; 2] = ["/Patient/$export", "/Group/{id}/$export"];
 
-fn is_type_level_export(method: &Method, segments: &[&str]) -> bool {
+/// Matched on the path as written, empty segments too: `/Patient//$export` or
+/// `/Patient/$export/` is not the route (the router finds nothing there
+/// today; a layer that tidied paths later must not make them exempt).
+fn is_type_level_export(method: &Method, path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').collect();
     *method == Method::GET
         && TYPE_LEVEL_EXPORT_ROUTES.iter().any(|route| {
-            let pattern: Vec<&str> = route.split('/').filter(|s| !s.is_empty()).collect();
+            let pattern: Vec<&str> = route.split('/').collect();
             pattern.len() == segments.len()
-                && pattern.iter().zip(segments).all(|(p, s)| p.starts_with('{') || p == s)
+                && pattern.iter().zip(&segments).all(|(p, s)| if p.starts_with('{') { !s.is_empty() } else { p == s })
         })
 }
 
@@ -1211,6 +1215,10 @@ mod tests {
         // The type-level export routes are the operation's to authorize...
         assert!(act(Method::GET, "/Patient/$export").is_none());
         assert!(act(Method::GET, "/Group/g1/$export").is_none());
+        // As written: an extra or trailing slash, or an empty id, isn't the route.
+        for odd in ["/Patient//$export", "/Patient/$export/", "//Patient/$export", "/Group//$export", "/Group/g1/$export/"] {
+            assert!(act(Method::GET, odd).is_some(), "{odd} exempt");
+        }
         // ...and nothing else ending in $export: a resource with that id
         // (writable before 0.18) is read and deleted under its type's scopes.
         let ob = |c| Some(("Observation".to_string(), c));

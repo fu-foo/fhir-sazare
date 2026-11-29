@@ -13,7 +13,10 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   the export routes there are (`GET /Patient/$export`, `GET /Group/{id}/$export`, from the
   same list the router is built from) are now left to the operation's own check. A
   system token reaching such a path was also refused as "Patient-scoped token without
-  patient context"; it is refused for its scopes now. (Found by an external review.)
+  patient context"; it is refused for its scopes now. The route is matched on the path
+  as written (`/Patient//$export` or a trailing slash isn't it). It matters only to a
+  store holding such an id, written before 0.18: `sazare-server check` lists them as not
+  valid ids. (Found by an external review.)
 
 ### Behavior changes
 - **`$import`'s answer**, the shape to keep for 1.0:
