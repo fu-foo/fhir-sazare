@@ -42,6 +42,13 @@ jobs:
           java -Xmx8g -jar "$RUNNER_TEMP/validator_cli.jar" "$RUNNER_TEMP/corpus" -version 4.0.1 -tx n/a -locale en \
             -output "$RUNNER_TEMP/validator.json" > "$RUNNER_TEMP/validator.log" 2>&1 || (tail -40 "$RUNNER_TEMP/validator.log"; exit 1)
           tail -1 "$RUNNER_TEMP/validator.log"
+      - name: sazare.dev definitions
+        # The canonical URLs' definitions published from site/: valid R4.
+        run: |
+          java -jar "$RUNNER_TEMP/validator_cli.jar" site/StructureDefinition/import-result.json site/OperationDefinition/import.json \
+            -version 4.0.1 -tx n/a -locale en > "$RUNNER_TEMP/site.log" 2>&1 || (cat "$RUNNER_TEMP/site.log"; exit 1)
+          grep -E "^(Success|\*FAILURE\*|  (Error|Warning))" "$RUNNER_TEMP/site.log" || true
+          if grep -q "^\*FAILURE\*" "$RUNNER_TEMP/site.log"; then cat "$RUNNER_TEMP/site.log"; exit 1; fi
       - name: Compare with sazare
         run: |
           printf 'server:\n  port: 18080\nauth:\n  enabled: false\nstorage:\n  data_dir: "%s/data"\nlog:\n  level: "warn"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/config.yaml"

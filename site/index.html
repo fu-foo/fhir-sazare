@@ -3,10 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>sazare</title>
+<title>sazare — a FHIR R4 server in one binary</title>
 <meta name="description" content="A FHIR R4 server in one binary: SQLite inside, every write checked against the R4 definitions and compared with the HL7 validator in CI.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sazare.dev/">
+<meta property="og:title" content="sazare — a FHIR R4 server in one binary">
+<meta property="og:description" content="SQLite inside, nothing else to set up. Every write checked against the R4 definitions and compared with the HL7 validator in CI.">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono&family=Space+Grotesk:wght@600&display=swap">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -19,20 +22,71 @@
   </div>
 </header>
 
-<p>SQLite inside, nothing else to set up. Every write is checked against the R4 definitions,
-and CI compares those checks with the HL7 FHIR validator — on the R4 examples, on copies
-broken on purpose, through every write path. It passes the Inferno US Core v7 and v8 API suites.</p>
+<p>For learning FHIR, prototypes, local development and small deployments: where one
+binary with its database inside beats running a Java application server and a database
+server.</p>
 
-<h2>Start</h2>
-<p>macOS or Linux:</p>
+<dl class="claims">
+  <dt>One binary</dt>
+  <dd>SQLite inside, nothing else to set up: no Java, no database server. macOS, Linux,
+  Windows, or Docker. <a href="#start">Start</a></dd>
+  <dt>Checked writes</dt>
+  <dd>Every write is checked against the R4 definitions. CI compares those checks with the
+  HL7 FHIR validator on the R4 examples and on copies broken 28 ways, through all ten
+  write paths: sazare refuses nothing the validator accepts, and accepts no broken copy
+  it refuses. The validator is stricter on 203 of the examples (example URLs,
+  terminology, invariants sazare doesn't check). <a
+  href="https://github.com/fu-foo/fhir-sazare/blob/main/ci/validator_compare.py">How</a></dd>
+  <dt>US Core</dt>
+  <dd>Passes the Inferno US Core v7 and v8 FHIR API test suites, run in CI. Later versions
+  are not yet tested.</dd>
+</dl>
+
+<h2>What it does</h2>
+<ul>
+  <li>The R4 REST API for every resource type: create, read, update, delete, history,
+  conditional operations, JSON Patch, transaction and batch Bundles.</li>
+  <li>Search on every R4 parameter of type string, token, date, reference, number and
+  quantity; chains, <code>_has</code>, <code>_include</code>, <code>_sort</code>, full
+  text. What isn't supported is a 400, never silently ignored.</li>
+  <li>Profiles: US Core built in, and an implementation guide's package loaded at startup
+  (tested in CI with JP Core).</li>
+  <li>API keys, Basic auth, JWT and SMART on FHIR scopes; a patient-scoped token can't reach
+  another patient's data.</li>
+  <li>Bulk Data <code>$export</code> and NDJSON <code>$import</code>; Subscriptions by REST
+  hook and WebSocket.</li>
+  <li>A dashboard in the binary: browse resources, and a search builder that shows the FHIR
+  URL it makes.</li>
+</ul>
+
+<h2>What it doesn't</h2>
+<ul>
+  <li>FHIR versions other than R4 (4.0.1), and XML: R4 and JSON only.</li>
+  <li>Large production workloads or many concurrent writes: one SQLite file on one
+  machine.</li>
+  <li>Terminology services (<code>$expand</code>, <code>$validate-code</code>,
+  <code>$lookup</code>).</li>
+</ul>
+<p>For those, use a mature server such as <a href="https://hapifhir.io/">HAPI FHIR</a>.</p>
+
+<h2 id="start">Start</h2>
+<p>macOS or Linux, with Homebrew:</p>
 <pre><code>brew install fu-foo/tap/sazare
 sazare-server start --demo --open</code></pre>
-<p>Windows:</p>
+<p>Windows, with Scoop:</p>
 <pre><code>scoop bucket add fu-foo https://github.com/fu-foo/scoop-bucket
 scoop install sazare
 sazare-server start --demo --open</code></pre>
-<p>Docker: <code>ghcr.io/fu-foo/fhir-sazare</code>. Everything else — configuration, search,
-limits, upgrades — is in the <a href="https://github.com/fu-foo/fhir-sazare#readme">README</a>.</p>
+<p>Or the binary from the <a href="https://github.com/fu-foo/fhir-sazare/releases/latest">latest
+release</a> (macOS, Linux x86-64 and ARM64 with glibc 2.28 or newer, Windows):</p>
+<pre><code>tar xzf sazare-server-linux-amd64.tar.gz
+./sazare-server start --demo --open</code></pre>
+<p>Docker:</p>
+<pre><code>docker run -p 8080:8080 -v sazare-data:/data ghcr.io/fu-foo/fhir-sazare</code></pre>
+<p><code>--demo</code> loads sample patients; <code>--open</code> opens the dashboard.
+Configuration, search, limits and upgrades are in the
+<a href="https://github.com/fu-foo/fhir-sazare#readme">README</a>; what changed, in the
+<a href="https://github.com/fu-foo/fhir-sazare/blob/main/CHANGELOG.md">changelog</a>.</p>
 
 <h2>Definitions</h2>
 <p>The canonical URLs sazare uses resolve here.</p>
