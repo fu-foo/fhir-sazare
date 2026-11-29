@@ -461,7 +461,7 @@ def write_paths(base, resource, original, tag):
 def bucket(msg):
     """A validator message without its particulars (quoted values, URLs,
     numbers), for grouping messages the validator gives no id."""
-    return re.sub(r"'[^']*'|\"[^\"]*\"|\([^)]*\)|https?://\S+|\b\d[\d.:T+-]*\b", "…", msg)
+    return re.sub(r"(?<![A-Za-z])'[^']*'|\"[^\"]*\"|\([^)]*\)|https?://\S+|\b\d[\d.:T+-]*\b", "…", msg)
 
 
 def shorten(text, limit=160):
@@ -517,8 +517,8 @@ def compare(dirname, vpath, base, baseline_path=None):
                 for k, text in keys.items():
                     gaps[k] += 1
                     gap_text.setdefault(k, shorten(bucket(text)))
-    print("Each file was sent by all ten write paths (POST, PUT, conditional create and update, transaction and batch")
-    print("POST and PUT entries, PATCH, $import); they agreed on each verdict below.\n")
+    print(f"Each file was sent by each of {len(path_names)} write paths ({', '.join(path_names)}); "
+          + ("they agreed on each verdict below.\n" if not disagree else f"they disagreed on {len(disagree)} files.\n"))
     print("| kind | both accept | both refuse | only sazare refuses | only the validator refuses |")
     print("|---|---:|---:|---:|---:|")
     for kind in sorted({k for k, _, _ in tally}):

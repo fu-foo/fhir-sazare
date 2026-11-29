@@ -28,7 +28,9 @@
 <h2>Content</h2>
 <dl>
   <dt>created</dt><dd><code>valueInteger</code>, required — resources the <code>$import</code> stored.</dd>
-  <dt>errors</dt><dd><code>valueInteger</code>, required — lines not imported: refused, or not reached because the server stopped (with <code>created</code>, every line holding a resource). The first ones are listed as issues of the OperationOutcome, each with its line number.</dd>
+  <dt>errors</dt><dd><code>valueInteger</code>, required — lines not imported: refused, or not reached because the server stopped (with <code>created</code>, every line holding a resource). An issue of code
+  <code>processing</code> names each refused line (to fix, then send again); one of code
+  <code>transient</code>, the lines a stop left (to send again as they are). The first ones are listed as issues of the OperationOutcome, each with its line number.</dd>
 </dl>
 
 <h2>Example</h2>

@@ -179,6 +179,8 @@ pub async fn import(
     // Lines not reached because the server stopped: not imported, so counted
     // with the refused ones (created + errors is every line with a resource).
     let mut not_reached = 0usize;
+    // Listed first, apart from the refused lines (the first 100 of which are).
+    let mut stop_note: Option<String> = None;
     if let Some(line) = stopped_at {
         let lines = body.lines().count();
         not_reached = body.lines().skip(line).filter(|l| !l.trim().is_empty()).count();
@@ -186,15 +188,14 @@ pub async fn import(
             "$import stopped by the server's stop after line {line} of {lines}: {created} resources imported, \
              the {not_reached} after line {line} not imported"
         );
-        errors.push(json!({
-            "line": line + 1,
-            "error": format!("the server stopped: lines {} to {lines} ({not_reached} resources) were not imported", line + 1)
-        }));
+        stop_note = Some(format!(
+            "the server stopped: lines {} to {lines} ({not_reached} resources) were not imported",
+            line + 1
+        ));
     }
     // Storage errors are found when their batch is written: back in line order.
     errors.sort_by_key(|e| e.get("line").and_then(|v| v.as_u64()).unwrap_or(0));
-    // The note on the lines not reached stands for all of them.
-    let error_count = errors.len() + not_reached - usize::from(stopped_at.is_some());
+    let error_count = errors.len() + not_reached;
 
     if let Some(line) = stopped_at {
         audit::log_operation_error(
@@ -202,7 +203,11 @@ pub async fn import(
             "IMPORT",
             "Bundle",
             None,
-            &format!("stopped by the server's stop after line {line}: {created} created, {error_count} not imported"),
+            &format!(
+                "stopped by the server's stop after line {line}: {created} created, {error_count} not imported \
+                 ({} refused, {not_reached} not reached)",
+                error_count - not_reached
+            ),
             &state.audit,
         );
     } else {
@@ -219,7 +224,7 @@ pub async fn import(
     // issue per failed line (the previous root-level `details` element is not a
     // valid OperationOutcome field).
     let mut issues: Vec<Value> = vec![json!({
-        "severity": if errors.is_empty() { "information" } else { "warning" },
+        "severity": if error_count == 0 { "information" } else { "warning" },
         "code": "informational",
         "diagnostics": format!(
             "{created} resource{} imported, {} error{}",
@@ -228,6 +233,11 @@ pub async fn import(
             if error_count == 1 { "" } else { "s" }
         )
     })];
+    if let Some(note) = stop_note {
+        // `transient`: these lines need no fix, only sending again (the refused
+        // ones need a fix first).
+        issues.push(json!({"severity": "error", "code": "transient", "diagnostics": note}));
+    }
     // The first errors in full; a file with millions of bad lines would make a
     // response as large as the file. The count above is exact.
     const LISTED: usize = 100;
@@ -268,7 +278,7 @@ pub async fn import(
         }]
     });
 
-    let status = if !errors.is_empty() && created == 0 {
+    let status = if error_count > 0 && created == 0 {
         StatusCode::BAD_REQUEST
     } else {
         StatusCode::OK
