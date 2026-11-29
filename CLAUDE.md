@@ -49,6 +49,10 @@ rule is in the change that taught it (CHANGELOG, the PR named).
   examples and copies broken many ways, through all ten write paths, against the HL7
   validator. A new rule gets a breakage there; a ratchet (`ci/validator_baseline.json`)
   catches checking less.
+- A fix is checked with what it now meets, not only the case it fixes: a stop, a client
+  that goes away, a write at the same time. A test puts it in each one that applies.
+  (Writes run apart from their connections so a client leaving no longer cut them
+  short; that alone made a stop cut them short silently instead.)
 - After a rebase, look for conflict markers before committing.
 
 ## Releases and compatibility
