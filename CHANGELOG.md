@@ -41,7 +41,15 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   one, with a body id naming another resource, it replaced the match silently: now 400,
   as R4 says (http.html#cond-update). Found by Opus and Carbon.
 - A PUT that creates — an id with nothing stored, or a conditional update matching
-  nothing — needs the `c` permission as well as `u` (a token with `system/*.u` created).
+  nothing — needs the `c` permission as well as `u` (a token with `system/*.u` created),
+  both reaching every resource: a `c` from patient/ scopes only doesn't create by PUT
+  (404, as a patient grant's PUT). `user/Observation.u patient/Observation.c` created
+  for any patient (Carbon).
+- A conditional interaction needs the type's `s` permission: it matches by searching as
+  the caller. Without `s` it found nothing and created a duplicate of what existed — a
+  conditional create or update with `system/*.cu` made a second copy, silently (Opus).
+  Now 403, before matching: create with `If-None-Exist`, Bundle `ifNoneExist`, update,
+  delete and conditional references alike (one check, where they all match).
 - A DELETE of an id that isn't there (never was, or deleted) answers 204, as R4 says
   (http.html#delete: 200 or 204 "if the resource does not exist at all"); it was 404.
   A Bundle entry already did.

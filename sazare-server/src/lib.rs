@@ -124,6 +124,8 @@ pub enum ConditionalResult {
     Exists(Value),
     MultipleMatches,
     SearchError(String),
+    /// The caller may not search the type, so can't match on it (403).
+    NoSearch(String),
 }
 
 /// The HTTP client for outbound calls to configured services (JWKS, webhooks):
@@ -312,7 +314,17 @@ pub fn visible_upto(
     resource_type: &str,
     query: &sazare_core::SearchQuery,
     n: usize,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, MatchError> {
+    // Matching is a search, as the caller: without the type's `s` nothing
+    // would be found, and a conditional create or update would make a
+    // duplicate of what exists — the one thing it is used to prevent.
+    if let Some(user) = auth_user
+        && user.grant(resource_type, 's').is_none()
+    {
+        return Err(MatchError::NoSearch(format!(
+            "Insufficient scope: a conditional interaction searches {resource_type}, which needs the 's' permission"
+        )));
+    }
     let mut q = query.clone();
     q.count = Some(n);
     q.offset = None;
@@ -322,6 +334,29 @@ pub fn visible_upto(
         compartment_search(state, executor, index, auth_user, resource_type, &q).map(|(ids, _)| ids)
     } else {
         executor.search_with_total(resource_type, &q).map(|(ids, _)| ids)
+    }
+    .map_err(MatchError::Failed)
+}
+
+/// Why a conditional interaction's match couldn't be made.
+#[derive(Debug)]
+pub enum MatchError {
+    /// The caller may not search the type (403).
+    NoSearch(String),
+    /// The search failed.
+    Failed(String),
+}
+
+impl MatchError {
+    /// The answer to the request whose match it was.
+    pub fn into_error(self) -> (axum::http::StatusCode, axum::Json<serde_json::Value>) {
+        match self {
+            MatchError::NoSearch(e) => (axum::http::StatusCode::FORBIDDEN, axum::Json(serde_json::json!(sazare_core::OperationOutcome::forbidden(e)))),
+            MatchError::Failed(e) => (
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                axum::Json(serde_json::json!(sazare_core::OperationOutcome::storage_error(e))),
+            ),
+        }
     }
 }
 
@@ -342,7 +377,8 @@ pub async fn conditional_create_check(
 
     let ids = match visible_upto(state, &executor, &index, auth_user, resource_type, &query, 2) {
         Ok(ids) => ids,
-        Err(e) => return ConditionalResult::SearchError(e),
+        Err(MatchError::NoSearch(e)) => return ConditionalResult::NoSearch(e),
+        Err(MatchError::Failed(e)) => return ConditionalResult::SearchError(e),
     };
     match ids.len() {
         0 => ConditionalResult::NoMatch,

@@ -83,6 +83,9 @@ async fn resolve_conditional_references(state: &AppState, auth_user: Option<&Aut
             crate::ConditionalResult::SearchError(e) => {
                 return Err(Refused::new(StatusCode::BAD_REQUEST, IssueType::Invalid, format!("The conditional reference '{r}': {e}")));
             }
+            crate::ConditionalResult::NoSearch(e) => {
+                return Err(Refused::new(StatusCode::FORBIDDEN, IssueType::Forbidden, format!("The conditional reference '{r}': {e}")));
+            }
         };
         let Some(found) = found else {
             return Err(Refused::new(StatusCode::PRECONDITION_FAILED, IssueType::NotFound, format!("The conditional reference '{r}' matches no {t}")));

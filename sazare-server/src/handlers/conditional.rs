@@ -81,12 +81,7 @@ pub async fn conditional_update(
         let executor = SearchExecutor::new(&state.store, &index);
         // 0 / 1 / many: two matches decide.
         let ids = crate::visible_upto(&state, &executor, &index, auth_user.as_ref(), &resource_type, &query, 2)
-            .map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!(OperationOutcome::storage_error(e))),
-                )
-            })?;
+            .map_err(crate::MatchError::into_error)?;
 
         match ids.len() {
             0 => (None, true),
@@ -314,12 +309,7 @@ pub async fn conditional_delete(
         let executor = SearchExecutor::new(&state.store, &index);
         // 0 / 1 / many: two matches decide.
         let ids = crate::visible_upto(&state, &executor, &index, auth_user.as_ref(), &resource_type, &query, 2)
-            .map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!(OperationOutcome::storage_error(e))),
-                )
-            })?;
+            .map_err(crate::MatchError::into_error)?;
 
         // Load the resource for compartment check if exactly 1 match
         let resource = if ids.len() == 1 {

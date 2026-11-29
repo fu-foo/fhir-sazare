@@ -113,6 +113,10 @@ pub(super) async fn process_transaction(
                             );
                             return (StatusCode::BAD_REQUEST, Json(json!(outcome))).into_response();
                         }
+                        ConditionalResult::NoSearch(e) => {
+                            let outcome = OperationOutcome::error(IssueType::Forbidden, format!("entry[{i}]: {e}"));
+                            return (StatusCode::FORBIDDEN, Json(json!(outcome))).into_response();
+                        }
                         ConditionalResult::NoMatch => { /* proceed to create */ }
                     }
                 }

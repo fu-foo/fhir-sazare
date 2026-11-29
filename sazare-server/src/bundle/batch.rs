@@ -132,6 +132,9 @@ async fn process_batch_entry(
                             &format!("entry[{}]: ifNoneExist search failed: {}", index, e),
                         );
                     }
+                    ConditionalResult::NoSearch(e) => {
+                        return error_entry("403 Forbidden", &format!("entry[{}]: {}", index, e));
+                    }
                     ConditionalResult::NoMatch => { /* proceed to create */ }
                 }
             }

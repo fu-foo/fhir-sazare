@@ -189,7 +189,12 @@ pub fn check_put_creates(
     deleted: Option<&Value>,
 ) -> Result<(), (StatusCode, Json<Value>)> {
     let Some(user) = auth_user else { return Ok(()) };
-    if user.compartment_restricted(resource_type, 'u') {
+    // Creating by PUT takes a grant that reaches every resource, for `u` and
+    // for `c`: a `c` from patient/ scopes only (with `user/Type.u`, say)
+    // doesn't create by PUT either — it would create for any patient.
+    if user.compartment_restricted(resource_type, 'u')
+        || user.grant(resource_type, 'c') == Some(crate::auth::Grant::Patient)
+    {
         if let Some(was) = deleted {
             check_compartment_target(auth_user, compartment, resource_type, was, 'u')?;
         }

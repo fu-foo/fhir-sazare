@@ -165,6 +165,8 @@ const TOKENS: &[Token] = &[
     Token { name: "patient/*.s p1", scopes: Some("patient/*.s"), patient: Some("p1") },
     Token { name: "system/*.s", scopes: Some("system/*.s"), patient: None },
     Token { name: "system/*.u", scopes: Some("system/*.u"), patient: None },
+    // u reaching everything, c the patient's only: creating by PUT takes both.
+    Token { name: "user/Observation.u + patient/Observation.c p1", scopes: Some("user/Observation.u patient/Observation.c"), patient: Some("p1") },
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -213,9 +215,15 @@ fn expected(tok: &Token, case: &Case) -> Option<u16> {
     }
     let Some(r) = reach(scopes, case.rt, case.perm) else { return Some(403) };
     if r == Reach::All {
-        // A PUT where nothing is stored creates: that needs `c` as well.
+        // A PUT where nothing is stored creates: that needs a `c` reaching
+        // every resource too. One from patient/ scopes only: as a patient
+        // grant's PUT, 404; none: 403.
         let creates = case.method == reqwest::Method::PUT && !case.live;
-        return if creates && reach(scopes, case.rt, 'c').is_none() { Some(403) } else { None };
+        return match (creates, reach(scopes, case.rt, 'c')) {
+            (true, None) => Some(403),
+            (true, Some(Reach::Patient)) => Some(404),
+            _ => None,
+        };
     }
     let Some(patient) = tok.patient else { return Some(403) };
     let write = matches!(case.perm, 'c' | 'u' | 'd');
@@ -1044,6 +1052,7 @@ async fn a_conditional_update_replaces_only_what_its_criteria_match() {
         OPERATOR,
         Token { name: "system/*.cruds", scopes: Some("system/*.cruds"), patient: None },
         Token { name: "system/*.us (no c)", scopes: Some("system/*.us"), patient: None },
+        Token { name: "system/*.cu (no s)", scopes: Some("system/*.cu"), patient: None },
     ];
     // (criteria, what they match)
     let criteria = [("_id=nothing", "none"), ("_id=o-p1", "one"), ("status=final", "several")];
@@ -1052,9 +1061,13 @@ async fn a_conditional_update_replaces_only_what_its_criteria_match() {
     let mut wrong = Vec::new();
     for tok in &tokens {
         let may_create = tok.scopes.is_some_and(|s| s.is_empty() || reach(s, "Observation", 'c').is_some());
+        // Matching is a search: without `s` it would find nothing, and
+        // create a duplicate of what exists.
+        let may_search = tok.scopes.is_some_and(|s| s.is_empty() || reach(s, "Observation", 's').is_some());
         for (criterion, matches) in criteria {
             for (body_id, what) in ids {
                 let want = match (matches, what) {
+                    _ if !may_search => 403,
                     ("several", _) => 412,
                     ("one", "none" | "the match's") => 200,
                     ("one", _) => 400,
@@ -1093,6 +1106,64 @@ async fn a_conditional_update_replaces_only_what_its_criteria_match() {
                 if (fresh == 200) != (want == 201 && what == "unused") {
                     wrong.push(format!("{case} Observation/fresh is {fresh}"));
                 }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A conditional create never duplicates what exists. Every token, alone
+/// and as a batch and a transaction entry, asks to create an Observation
+/// unless `_id=o-p1` exists. Refused by its scopes (no `c`, no `s` — a
+/// match it couldn't search for would find nothing — or a patient grant
+/// without a patient) it is 401 / 403; otherwise it finds o-p1 and answers
+/// 200. Either way, no Observation is added.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_conditional_create_never_duplicates_what_exists() {
+    let mut wrong = Vec::new();
+    for tok in TOKENS {
+        let want = match tok.scopes {
+            None => 401,
+            Some("") => 200,
+            Some(sc) => match (reach(sc, "Observation", 'c'), reach(sc, "Observation", 's')) {
+                (None, _) | (_, None) => 403,
+                (Some(Reach::Patient), _) | (_, Some(Reach::Patient)) if tok.patient.is_none() => 403,
+                _ => 200,
+            },
+        };
+        for how in ["alone", "batch", "transaction"] {
+            let server = start().await;
+            seed(&server.base).await;
+            let c = reqwest::Client::new();
+            let mut req = match how {
+                "alone" => c.post(format!("{}/Observation", server.base)).header("If-None-Exist", "_id=o-p1")
+                    .body(obs(None, "p1").to_string()),
+                kind => c.post(server.base.clone()).body(json!({"resourceType": "Bundle", "type": kind, "entry": [
+                    {"request": {"method": "POST", "url": "Observation", "ifNoneExist": "_id=o-p1"}, "resource": obs(None, "p1")}
+                ]}).to_string()),
+            };
+            req = req.header("Content-Type", "application/fhir+json");
+            req = match tok.scopes {
+                None => req,
+                Some("") => req.bearer_auth(ADMIN_KEY),
+                Some(s) => req.bearer_auth(jwt(s, tok.patient)),
+            };
+            let r = req.send().await.unwrap();
+            let status = r.status().as_u16();
+            let b: Value = r.json().await.unwrap_or(Value::Null);
+            let got = if how != "alone" && status == 200 {
+                b["entry"][0]["response"]["status"].as_str().and_then(|s| s.split(' ').next()?.parse().ok()).unwrap_or(0)
+            } else {
+                status
+            };
+            let count: Value = c.get(format!("{}/Observation?_summary=count", server.base)).bearer_auth(ADMIN_KEY)
+                .send().await.unwrap().json().await.unwrap();
+            server.stop().await;
+            if got != want {
+                wrong.push(format!("{:<44} {how:<11} got {got}, want {want}", tok.name));
+            }
+            if count["total"] != 2 {
+                wrong.push(format!("{:<44} {how:<11} left {} Observations: a duplicate", tok.name, count["total"]));
             }
         }
     }

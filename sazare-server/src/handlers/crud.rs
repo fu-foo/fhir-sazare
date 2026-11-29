@@ -93,6 +93,9 @@ pub async fn create(
                     Json(json!(OperationOutcome::error(IssueType::Processing, e))),
                 ));
             }
+            ConditionalResult::NoSearch(e) => {
+                return Err((StatusCode::FORBIDDEN, Json(json!(OperationOutcome::forbidden(e)))));
+            }
             ConditionalResult::NoMatch => { /* proceed */ }
         }
     }
