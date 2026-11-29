@@ -22,6 +22,8 @@ here — not from sazare's own reading of the profiles:
   not-in-vs     a code bound `required` to one of US Core's value sets, given a code not in it
   slice-missing a required slice told apart by a pattern on the element ($this), its
                 entries changed to match it no longer
+  target-type   a reference to a type the element's targetProfile allows, pointed at one
+                it doesn't
 
 Only elements the profile constrains without slicing (ids without ':') are
 broken: a slice is matched by its content, and changing the content can move
@@ -64,10 +66,58 @@ def load_profiles(package):
             continue
         out[sd["url"]] = {e["path"]: e for e in sd["snapshot"]["element"] if ":" not in e["id"]}
         SLICES[sd["url"]] = sd["snapshot"]["element"]
+        TYPE_OF[sd["url"]] = sd["type"]
     return out
 
 
 SLICES = {}
+TYPE_OF = {}  # profile url → the resource type it constrains
+
+
+def allowed_targets(e):
+    """The resource types a Reference element may point to, from its
+    targetProfile (R4 definitions by name; profiles by the type they
+    constrain); None when any will do."""
+    out = set()
+    for t in e.get("type", []):
+        if t.get("code") != "Reference":
+            continue
+        for tp in t.get("targetProfile", []):
+            tp = tp.split("|")[0]
+            name = tp.rsplit("/", 1)[-1]
+            if tp.startswith("http://hl7.org/fhir/StructureDefinition/"):
+                if name == "Resource":
+                    return None
+                out.add(name)
+            elif tp in TYPE_OF:
+                out.add(TYPE_OF[tp])
+            else:
+                return None  # a profile not known here: can't say
+    return out or None
+
+
+def target_mutations(resource, profile):
+    """target-type: a reference an element makes to a type its targetProfile
+    allows, pointed at a type it doesn't (the id kept)."""
+    out = []
+    for path, e in profile.items():
+        allowed = allowed_targets(e)
+        if not allowed or path.count(".") == 0:
+            continue
+        r = copy.deepcopy(resource)
+        changed = False
+        for h, k in locate(r, path):
+            refs = h[k] if isinstance(h[k], list) else [h[k]]
+            for ref in refs:
+                lit = ref.get("reference", "") if isinstance(ref, dict) else ""
+                parts = lit.split("/")
+                if len(parts) == 2 and parts[0] in allowed and "?" not in lit:
+                    other = next(t for t in ("Basic", "Device", "Substance", "Practitioner", "Patient") if t not in allowed)
+                    ref["reference"] = f"{other}/{parts[1]}"
+                    changed = True
+        if changed:
+            out.append(("target-type", r))
+    return out
 
 
 def pattern_of(e):
@@ -218,7 +268,8 @@ def corpus(package, dst):
         declared = [p.split("|")[0] for p in res.get("meta", {}).get("profile", [])]
         seen = collections.Counter()
         for p in declared:
-            for kind, broken in mutations(res, profiles.get(p, {})) + slice_mutations(res, p):
+            for kind, broken in (mutations(res, profiles.get(p, {})) + slice_mutations(res, p)
+                                 + target_mutations(res, profiles.get(p, {}))):
                 seen[kind] += 1
                 broken["id"] = f"{name[:40]}-{kind}-{seen[kind]}".replace(".", "-")
                 json.dump(broken, open(os.path.join(dst, f"{name}~{kind}-{seen[kind]}.json"), "w"))

@@ -179,6 +179,11 @@ def mutations(resource):
           lambda h, k, i: put(h, k, i, 5000000000))
     apply("code-double-space", lambda v, p, t: t == "code" and s(v) and v,
           lambda h, k, i: put(h, k, i, get(h, k, i) + "  x"))
+    # A literal reference given a `type` other than the one its URL names.
+    apply("reference-type-mismatch",
+          lambda v, p, t: t == "Reference" and isinstance(v, dict) and "type" not in v
+          and re.fullmatch(r"[A-Z][A-Za-z]+/[A-Za-z0-9\-.]{1,64}", str(v.get("reference", ""))),
+          lambda h, k, i: get(h, k, i).update(type="Basic" if not get(h, k, i)["reference"].startswith("Basic/") else "Patient"))
     # A narrative's div: what txt-1 refuses, as written to slip past a
     # string search.
     for kind, inner in (("narrative-script", "<scriptx>a</scriptx><script>alert(1)</script>"),

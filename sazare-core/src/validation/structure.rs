@@ -281,6 +281,15 @@ fn check_value(value: &Value, path: &str, types: &[&'static str], loc: &str, dep
         issues.push((loc.to_string(), format!("'{loc}' is empty (leave the element out)")));
         return;
     }
+    // A Reference's `type` and the type its literal URL names must agree
+    // (`{"reference": "Basic/1", "type": "Practitioner"}` is one or the other).
+    if *ty == "Reference"
+        && let (Some(said), Some(url)) = (obj.get("type").and_then(|v| v.as_str()), obj.get("reference").and_then(|v| v.as_str()))
+        && let Some(named) = reference_type(url)
+        && said.rsplit('/').next() != Some(named)
+    {
+        issues.push((loc.to_string(), format!("'{loc}': the reference is to a {named}, but its type says {said}")));
+    }
     match *ty {
         // Its children are defined under its own path.
         "BackboneElement" | "Element" => check_object(obj, path, loc, false, depth + 1, issues),
@@ -297,6 +306,21 @@ fn check_value(value: &Value, path: &str, types: &[&'static str], loc: &str, dep
         t if DEFINED.contains(t) => check_object(obj, t, loc, false, depth + 1, issues),
         _ => {}
     }
+}
+
+/// The resource type a literal reference names — `Type/id`, with a
+/// `/_history/v` or a server's base before it — or None (contained `#…`,
+/// `urn:`, a conditional `Type?…`, nothing recognisable).
+fn reference_type(url: &str) -> Option<&str> {
+    if url.starts_with('#') || url.starts_with("urn:") || url.contains('?') {
+        return None;
+    }
+    let mut parts: Vec<&str> = url.trim_end_matches('/').split('/').collect();
+    if parts.len() >= 4 && parts[parts.len() - 2] == "_history" {
+        parts.truncate(parts.len() - 2);
+    }
+    let n = parts.len();
+    (n >= 2 && crate::r4_types::is_resource_type(parts[n - 2])).then(|| parts[n - 2])
 }
 
 /// A primitive value against its type: the R4 regex, and what a regex can't
