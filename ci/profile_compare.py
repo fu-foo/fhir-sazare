@@ -26,6 +26,9 @@ here — not from sazare's own reading of the profiles:
                 it doesn't
   choice-type   a choice the profile narrows (value[x] to CodeableConcept), given as a
                 type R4 allows and the profile doesn't
+  pattern       an element with a pattern that is no primitive (Observation.code's LOINC
+                code), changed to match it no longer
+  forbidden     an element the profile forbids (max 0) and R4 allows, given a value
 
 Only elements the profile constrains without slicing (ids without ':') are
 broken: a slice is matched by its content, and changing the content can move
@@ -92,6 +95,35 @@ def load_r4(path):
             continue
         for el in sd.get("snapshot", {}).get("element", []):
             R4_TYPES[el["path"]] = [t["code"] for t in el.get("type", [])]
+
+
+def pattern_mutations(resource, profile):
+    """pattern: an element the profile gives a pattern or fixed value that is
+    no primitive (a CodeableConcept's LOINC code, say), its codes changed so
+    it no longer matches. forbidden: an element the profile forbids (max 0)
+    and R4 allows, given a value of an R4 type."""
+    out = []
+    for path, e in profile.items():
+        if path.count(".") == 0:
+            continue
+        pattern = next((e[k] for k in e if k.startswith(("pattern", "fixed")) and isinstance(e[k], (dict, list))), None)
+        if pattern is not None:
+            spots = locate(resource, path)
+            if spots and all(any(matches(v, pattern) for v in (h[k] if isinstance(h[k], list) else [h[k]])) for h, k in spots):
+                r = copy.deepcopy(resource)
+                for h, k in locate(r, path):
+                    h[k] = unmatch(h[k])
+                out.append(("pattern", r))
+        if e.get("max") == "0" and e.get("base", {}).get("max") not in ("0", None) and path.count(".") == 1:
+            key = path.split(".")[1]
+            types = R4_TYPES.get(e.get("base", {}).get("path", path), [])
+            ty = next((t for t in types if t in SAMPLE), None)
+            if ty and not locate(resource, path):
+                r = copy.deepcopy(resource)
+                name = key[:-3] + ty[0].upper() + ty[1:] if key.endswith("[x]") else key
+                r[name] = copy.deepcopy(SAMPLE[ty])
+                out.append(("forbidden", r))
+    return out
 
 
 def choice_mutations(resource, profile):
@@ -314,7 +346,8 @@ def corpus(package, r4_resources, dst):
         seen = collections.Counter()
         for p in declared:
             for kind, broken in (mutations(res, profiles.get(p, {})) + slice_mutations(res, p)
-                                 + target_mutations(res, profiles.get(p, {})) + choice_mutations(res, profiles.get(p, {}))):
+                                 + target_mutations(res, profiles.get(p, {})) + choice_mutations(res, profiles.get(p, {}))
+                                 + pattern_mutations(res, profiles.get(p, {}))):
                 seen[kind] += 1
                 broken["id"] = f"{name[:40]}-{kind}-{seen[kind]}".replace(".", "-")
                 json.dump(broken, open(os.path.join(dst, f"{name}~{kind}-{seen[kind]}.json"), "w"))
