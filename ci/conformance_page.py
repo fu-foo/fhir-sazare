@@ -41,7 +41,8 @@ def run_line(run):
 def validator_section(art, run):
     path = one(os.path.join(art, "conformance-validator-*", "validator-compare.json"))
     v = json.load(open(path))
-    rows = v["rows"]
+    first = ["example", "element controls", "element pairs"]
+    rows = sorted(v["rows"], key=lambda r: (first.index(r["kind"]) if r["kind"] in first else len(first), r["kind"]))
     total = lambda key: sum(r[key] for r in rows)
     out = [f'<h2 id="validator">Writes and the HL7 FHIR validator</h2>',
            f'<p class="run">HL7 validator {e(v["validator"])}; {run_line(run)}.</p>',
@@ -59,9 +60,11 @@ def validator_section(art, run):
     out.append(f'<p>sazare refuses what the validator accepts: {v["sazare_only"]}. A broken copy or pair the validator '
                f'refuses that sazare accepts: {v["missed"]}. Write paths that disagree: {v["disagree"]}.</p>')
     n = v["only_validator_examples"]
+    messages = v["only_validator_by_message"]
     out.append(f"<p>The validator alone refuses {n} of the examples: what sazare doesn't check. CI fails if that "
-               "number grows. By message (one example can have several):</p>")
-    out.append('<ul class="messages">' + "".join(f"<li>{c} × {e(m)}</li>" for c, m in v["only_validator_by_message"]) + "</ul>")
+               f"number grows. The {min(25, len(messages))} most frequent of its {len(messages)} distinct messages about them, "
+               "with how many examples each is in:</p>")
+    out.append('<ul class="messages">' + "".join(f"<li>{c} × {e(m)}</li>" for c, m in messages[:25]) + "</ul>")
     out.append(f'<p>How: <a href="{REPO}/blob/main/ci/validator_compare.py"><code>ci/validator_compare.py</code></a>.</p>')
     return "\n".join(out)
 
