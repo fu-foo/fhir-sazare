@@ -186,7 +186,7 @@ if store_schema() != schema_before:
     sys.exit(f"check moved the store schema: {schema_before} -> {store_schema()}")
 # Exit 1 also means "some resources don't meet the rules", which old data may
 # hold: that it read the whole store is told by its summary line.
-if not re.search(r"meets? the R4 rules|don't meet the R4 rules", checked.stderr):
+if not re.search(r"meets? the checks writes make|don't meet the checks writes make", checked.stderr):
     sys.exit(f"check could not read the old store (exit {checked.returncode}):\n{checked.stderr}")
 
 new = start(NEW_BIN, cfg, log)
