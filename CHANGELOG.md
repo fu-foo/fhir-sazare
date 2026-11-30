@@ -28,21 +28,31 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   examples do) was not found, so not checked (a warning). It is now, when the version
   is the one built in; another version is still not found (a warning).
 - **A code outside the value set R4 binds `required` is refused** — `Address.use`,
-  `Narrative.status`, `Device.status`, a Condition's `clinicalStatus` (its coding's system
-  and code), 349 elements in all, generated from the R4 definitions
-  (`sazare-core/structure/r4-bindings.tsv`). Before, a hand-written list covered 22 of
-  them, a CodeableConcept by its code alone. Not checked: the bindings R4 doesn't
-  enumerate (MIME types, UCUM units, currencies). In the R4 comparison, a code (246
-  copies) and a CodeableConcept's codings (9) put outside: all refused by both, before
-  only by the validator. A declared profile's binding to an R4 value set is checked
-  against the same codes, so the US Core comparison has no known miss left.
+  `Narrative.status`, `Device.status`, a Condition's `clinicalStatus`, the value of a core
+  extension such as data-absent-reason: 366 elements and 30 extensions, generated from the
+  R4 definitions (`sazare-core/structure/r4-bindings.tsv`). Before, a hand-written list
+  covered 22 elements, and a CodeableConcept by its code alone. Now a CodeableConcept needs
+  a coding of the value set by system and code — text alone is no code — and a bound code
+  given no value (only `_status` with a data-absent-reason) is refused, as the HL7
+  validator refuses both. Where R4 doesn't enumerate the codes (MIME types, UCUM units,
+  currencies) a code is still required, which one isn't checked. In the R4 comparison,
+  copies put outside a required binding six ways: the validator refused 1,668 that sazare
+  stored; now none (one listed difference: a Subscription payload sazare can't send).
+- **A declared profile's required binding is checked by system and code**, against R4's
+  value sets and, built in now, the value sets the US Core profiles bind `required`
+  (`sazare-core/profiles/us-core-terminology.json`, generated from the package): a coding
+  of another system, or text alone, is refused; a value set known only by its systems (a
+  filter on LOINC) checks the system. Before, US Core's own value sets weren't there, and
+  a coding was matched by its code alone. The US Core comparison has no known miss left.
 - **A write's warnings are answered.** A body stored with warnings — a declared profile
   that isn't loaded (another version, an unknown URL), violations of a profile in `warn`
   mode — was stored silently: the warnings were dropped on every write path but
   `$validate`. `Prefer: return=OperationOutcome` now answers them after the
-  informational issue, a Bundle entry that succeeds carries them in
-  `response.outcome`, and a profile that isn't loaded is logged once. Still accepted, as
-  the HL7 validator accepts it ("has not been checked").
+  informational issue; a Bundle entry that succeeds carries them in
+  `response.outcome`; `$import` lists them by line (the first 100, then how many more);
+  a profile that isn't loaded is logged once. Only for what was stored: a conditional
+  create that found its match answers none. Still accepted, as the HL7 validator
+  accepts it ("has not been checked").
 
 ### Added
 - CI compares the checks of declared profiles with the HL7 validator

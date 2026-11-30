@@ -54,7 +54,7 @@ server such as [HAPI FHIR](https://hapifhir.io/).
 | Database | Embedded SQLite, nothing to set up | External RDBMS (e.g. PostgreSQL); H2 for development |
 | FHIR versions | R4 (4.0.1) | DSTU2 – R5 |
 | Search | Every R4 parameter of type string, token, date, reference, number and quantity for every R4 resource type; chain, `_has`, `_include`/`_revinclude`, custom SearchParameters (FHIRPath subset) | Full search, including full FHIRPath and more modifiers |
-| Validation | Every write against the R4 definitions (elements, types, required elements, primitive formats, choices, empty values, narratives, required bindings), compared with the HL7 validator in CI; declared profiles: cardinality, types, extensions, required bindings (R4's value sets, plus an IG's complete code systems from `terminology/`) | Full HL7 validator |
+| Validation | Every write against the R4 definitions (elements, types, required elements, primitive formats, choices, empty values, narratives, required bindings), compared with the HL7 validator in CI; declared profiles: cardinality, types, extensions, required bindings by system and code (R4's and US Core's value sets, plus an IG's complete code systems from `terminology/`) | Full HL7 validator |
 | Terminology | No `$expand` / `$validate-code` / `$lookup` | Terminology services |
 | Conformance check | Inferno US Core v7/v8 FHIR API suites pass, run in CI (later US Core versions not yet tested) | Widely used reference implementation |
 
@@ -78,8 +78,9 @@ Know these before you rely on sazare:
   types, lists, required elements, primitive formats (dates that exist, integer ranges, the
   R4 regexes), one type per choice, no empty values, a reference's `type` agreeing with its
   URL, a code in the value set R4 binds `required` (Address.use, Narrative.status, a
-  Condition's clinicalStatus…; all but MIME types, UCUM units and currencies, which R4
-  doesn't enumerate) — and declared (or default) profiles, with what each inherits — cardinality, the
+  Condition's clinicalStatus by system and code, a core extension's value…; for MIME types,
+  UCUM units and currencies, which R4 doesn't enumerate, only that a code is given) — and
+  declared (or default) profiles, with what each inherits — cardinality, the
   types a choice is narrowed to, fixed values and patterns, required slices (by value or
   pattern), forbidden elements, extensions, required bindings to complete code systems.
   Not checked for a profile: its FHIRPath invariants (us-core-6, …), and the types a
@@ -87,8 +88,8 @@ Know these before you rely on sazare:
   without resolving the reference). A profile declared but not built in or loaded — another
   version, an unknown URL — is not checked, as the HL7 validator doesn't, and the write
   is accepted, but not silently: `Prefer: return=OperationOutcome` answers a warning
-  that says so, a Bundle entry carries it in `response.outcome`, and the server logs
-  each such profile once.
+  that says so, a Bundle entry carries it in `response.outcome`, `$import` lists it by
+  line, and the server logs each such profile once.
   Of the FHIRPath invariants, ele-1 (no empty values), ext-1 (an extension has a value or
   extensions, not both), txt-1 and txt-2 (a narrative's `<div>` is parsed as XML: one
   XHTML `<div>`, well-formed, with content, only the elements and attributes txt-1 allows —

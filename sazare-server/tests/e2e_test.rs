@@ -2992,6 +2992,44 @@ async fn test_profile_not_loaded_is_said() {
             assert!(r["entry"][1]["response"].get("outcome").is_none(), "{kind}: {r}");
         }
     }
+    // $import: the warnings of the lines it stored, by line; not of a line
+    // it refused.
+    let url = "http://example.org/StructureDefinition/nowhere";
+    let ndjson = [
+        json!({"resourceType": "Patient", "id": "imp1", "meta": {"profile": [url]}}),
+        json!({"resourceType": "Patient", "id": "imp2"}),
+        json!({"resourceType": "Patient", "id": "imp3", "gender": "f", "meta": {"profile": [url]}}),
+    ].iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n");
+    let r = c.post(format!("{base}/$import")).header("Content-Type", "application/fhir+ndjson").body(ndjson).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let o: Value = r.json().await.unwrap();
+    let warnings: Vec<&str> = o["issue"].as_array().unwrap().iter()
+        .filter(|i| i["severity"] == "warning" && i["code"] != "informational")
+        .filter_map(|i| i["diagnostics"].as_str()).collect();
+    assert!(warnings.len() == 1 && warnings[0].starts_with("line 1 (Patient)") && warnings[0].contains("not checked"), "{o}");
+
+    // A conditional create that finds its match stores nothing: the body's
+    // warnings aren't answered (alone, and as a Bundle entry).
+    let url = "http://example.org/StructureDefinition/nowhere";
+    let p = json!({"resourceType": "Patient", "identifier": [{"system": "urn:x", "value": "cc1"}], "meta": {"profile": [url]}});
+    for expect_warning in [true, false] {
+        let r = c.post(format!("{base}/Patient")).header("Prefer", ooc).header("If-None-Exist", "identifier=urn:x|cc1")
+            .json(&p).send().await.unwrap();
+        assert_eq!(r.status(), if expect_warning { 201 } else { 200 });
+        let o: Value = r.json().await.unwrap();
+        assert_eq!(not_checked(&o, url), expect_warning, "{o}");
+    }
+    let b = json!({"resourceType": "Bundle", "type": "batch", "entry": [
+        {"resource": p, "request": {"method": "POST", "url": "Patient", "ifNoneExist": "identifier=urn:x|cc1"}}]});
+    let r: Value = c.post(&base).json(&b).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r["entry"][0]["response"]["status"], "200 OK", "{r}");
+    assert!(r["entry"][0]["response"].get("outcome").is_none(), "{r}");
+    // One warning per profile not loaded, not one per time the body was prepared.
+    let r = c.put(format!("{base}/Patient/once")).header("Prefer", ooc)
+        .json(&json!({"resourceType": "Patient", "id": "once", "meta": {"profile": [url]}})).send().await.unwrap();
+    let o: Value = r.json().await.unwrap();
+    assert_eq!(o["issue"].as_array().unwrap().iter().filter(|i| i["severity"] == "warning").count(), 1, "{o}");
+
     // Control: no profile, no warning.
     let r = c.post(format!("{base}/Patient")).header("Prefer", ooc).json(&json!({"resourceType": "Patient"})).send().await.unwrap();
     let o: Value = r.json().await.unwrap();

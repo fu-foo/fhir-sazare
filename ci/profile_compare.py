@@ -20,6 +20,9 @@ here — not from sazare's own reading of the profiles:
   max-one       an element the profile limits to one (max 1, R4 max *), given twice
   fixed         a code, uri or string the profile fixes (fixed / pattern), changed
   not-in-vs     a code bound `required` to one of US Core's value sets, given a code not in it
+  coding-not-in-vs, coding-other-system, text-only
+                the same for a CodeableConcept or Coding: codes outside, the codes
+                under another system, text instead of codings
   slice-missing a required slice told apart by a pattern on the element ($this), its
                 entries changed to match it no longer
   target-type   a reference to a type the element's targetProfile allows, pointed at one
@@ -323,6 +326,36 @@ def mutations(resource, profile):
                     changed = True
             if changed:
                 out.append(("not-in-vs", r))
+        # The same for a CodeableConcept or a Coding: its codes put outside,
+        # its codes kept under another system, and (a CodeableConcept) text
+        # in place of its codings — a required binding wants a coding of the
+        # value set, system and code.
+        if binding.get("strength") == "required" and own_vs and types in (["CodeableConcept"], ["Coding"]):
+            for kind in ("coding-not-in-vs", "coding-other-system", "text-only"):
+                if kind == "text-only" and types != ["CodeableConcept"]:
+                    continue
+                r = copy.deepcopy(resource)
+                changed = False
+                for h, k in locate(r, path):
+                    items = h[k] if isinstance(h[k], list) else [h[k]]
+                    for i, v in enumerate(items):
+                        if not isinstance(v, dict):
+                            continue
+                        codings = v.get("coding", []) if types == ["CodeableConcept"] else [v]
+                        if not codings:
+                            continue
+                        if kind == "text-only":
+                            items[i] = {"text": v.get("text") or codings[0].get("display") or "x"}
+                        for c in codings if kind != "text-only" else []:
+                            if kind == "coding-not-in-vs":
+                                c["code"] = BROKEN
+                            else:
+                                c["system"] = "urn:oid:1.2.3.4.5.6.7"
+                        changed = True
+                    if not isinstance(h[k], list):
+                        h[k] = items[0]
+                if changed:
+                    out.append((kind, r))
     return out
 
 

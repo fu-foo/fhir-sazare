@@ -119,6 +119,13 @@ pub struct TerminologyRegistry {
     whole_systems: HashMap<String, Vec<String>>,
     /// CodeSystem url → its codes (only `content: complete` systems).
     code_systems: HashMap<String, HashSet<String>>,
+    /// ValueSet url → its enumerated codings, system and code (the codes of
+    /// `value_sets` with their systems).
+    codings: HashMap<String, HashSet<(String, String)>>,
+    /// ValueSet url → every code system it draws on — also for a value set
+    /// whose codes can't be listed (a filter on LOINC): a coding of another
+    /// system is in none of them.
+    systems: HashMap<String, Vec<String>>,
 }
 
 /// Counts from [`TerminologyRegistry::load_resources`].
@@ -254,15 +261,26 @@ impl TerminologyRegistry {
             value_sets: HashMap::new(),
             whole_systems: HashMap::new(),
             code_systems: HashMap::new(),
+            codings: HashMap::new(),
+            systems: HashMap::new(),
         };
         let r4 = &*super::structure::R4_TERMINOLOGY;
         for (url, systems) in &r4.value_sets {
             let codes = systems.iter().flat_map(|(_, c)| c.iter().map(|c| c.to_string())).collect();
             registry.value_sets.insert(url.to_string(), codes);
+            let pairs = systems.iter().flat_map(|(s, c)| c.iter().map(|c| (s.to_string(), c.to_string()))).collect();
+            registry.codings.insert(url.to_string(), pairs);
+            registry.systems.insert(url.to_string(), systems.iter().map(|(s, _)| s.to_string()).collect());
         }
         for (url, codes) in &r4.code_systems {
             registry.code_systems.insert(url.to_string(), codes.iter().map(|c| c.to_string()).collect());
         }
+        // The value sets the built-in US Core profiles bind `required`, and
+        // the US Core code systems they include whole (profiles/generate.py).
+        let bundle: Value = serde_json::from_str(include_str!("../../profiles/us-core-terminology.json"))
+            .expect("the embedded US Core terminology");
+        let resources: Vec<Value> = bundle["entry"].as_array().into_iter().flatten().map(|e| e["resource"].clone()).collect();
+        registry.load_resources(&resources);
         registry
     }
 
@@ -325,49 +343,66 @@ impl TerminologyRegistry {
             return false;
         };
         let mut codes: HashSet<String> = HashSet::new();
+        let mut pairs: HashSet<(String, String)> = HashSet::new();
         let mut whole: Vec<String> = Vec::new();
+        let mut systems: Vec<String> = Vec::new();
 
         if let Some(compose) = vs.get("compose") {
+            // What it draws on, even where its codes can't be listed: every
+            // include names its system (none includes another value set).
+            let includes: Vec<&Value> = compose.get("include").and_then(|v| v.as_array()).into_iter().flatten().collect();
+            if includes.iter().all(|i| i.get("valueSet").is_none() && i.get("system").is_some()) {
+                let mut named: Vec<String> = includes.iter().filter_map(|i| i["system"].as_str().map(str::to_string)).collect();
+                named.dedup();
+                self.systems.insert(url.to_string(), named);
+            }
             if compose.get("exclude").is_some() {
                 return false;
             }
-            for inc in compose.get("include").and_then(|v| v.as_array()).into_iter().flatten() {
+            for inc in includes {
                 if inc.get("filter").is_some() || inc.get("valueSet").is_some() {
                     return false;
                 }
+                let Some(system) = inc.get("system").and_then(|v| v.as_str()) else { return false };
+                systems.push(system.to_string());
                 if let Some(concepts) = inc.get("concept").and_then(|v| v.as_array()) {
-                    codes.extend(
-                        concepts
-                            .iter()
-                            .filter_map(|c| c.get("code").and_then(|v| v.as_str()))
-                            .map(str::to_string),
-                    );
-                } else if let Some(system) = inc.get("system").and_then(|v| v.as_str()) {
+                    for code in concepts.iter().filter_map(|c| c.get("code").and_then(|v| v.as_str())) {
+                        codes.insert(code.to_string());
+                        pairs.insert((system.to_string(), code.to_string()));
+                    }
+                } else {
                     // Referenced, not copied: membership is checked against
                     // the code system itself.
                     if !self.code_systems.contains_key(system) {
                         return false;
                     }
                     whole.push(system.to_string());
-                } else {
-                    return false;
                 }
             }
         } else {
-            fn walk(contains: Option<&Value>, out: &mut HashSet<String>) {
+            fn walk(contains: Option<&Value>, codes: &mut HashSet<String>, pairs: &mut HashSet<(String, String)>, systems: &mut Vec<String>) {
                 for c in contains.and_then(|v| v.as_array()).into_iter().flatten() {
                     if let Some(code) = c.get("code").and_then(|v| v.as_str()) {
-                        out.insert(code.to_string());
+                        codes.insert(code.to_string());
+                        if let Some(system) = c.get("system").and_then(|v| v.as_str()) {
+                            pairs.insert((system.to_string(), code.to_string()));
+                            if !systems.iter().any(|s| s == system) {
+                                systems.push(system.to_string());
+                            }
+                        }
                     }
-                    walk(c.get("contains"), out);
+                    walk(c.get("contains"), codes, pairs, systems);
                 }
             }
-            walk(vs.get("expansion").and_then(|e| e.get("contains")), &mut codes);
+            walk(vs.get("expansion").and_then(|e| e.get("contains")), &mut codes, &mut pairs, &mut systems);
         }
 
         if codes.is_empty() && whole.is_empty() {
             return false;
         }
+        systems.dedup();
+        self.systems.insert(url.to_string(), systems);
+        self.codings.insert(url.to_string(), pairs);
         self.value_sets.insert(url.to_string(), codes);
         if !whole.is_empty() {
             self.whole_systems.insert(url.to_string(), whole);
@@ -397,6 +432,31 @@ impl TerminologyRegistry {
     /// system isn't loaded.
     pub fn code_system_contains(&self, system: &str, code: &str) -> Option<bool> {
         self.code_systems.get(system).map(|codes| codes.contains(code))
+    }
+
+    /// Whether a coding (its system and code) is in a value set bound
+    /// `required`: `None` when nothing is known of the value set. Its codes
+    /// listed: the pair must be one of them; only its systems known (a filter
+    /// on LOINC): the system must be one of them.
+    pub fn coding_in_value_set(&self, value_set_url: &str, system: Option<&str>, code: Option<&str>) -> Option<bool> {
+        if self.value_sets.contains_key(value_set_url) {
+            let Some(pairs) = self.codings.get(value_set_url) else {
+                // Added by code alone (add_value_set): by code alone.
+                return Some(code.is_some_and(|c| self.validate_code(value_set_url, c)));
+            };
+            let (Some(system), Some(code)) = (system, code) else { return Some(false) };
+            let listed = pairs.contains(&(system.to_string(), code.to_string()));
+            let whole = self.value_set_includes_whole_system(value_set_url, system)
+                && self.code_systems.get(system).is_some_and(|c| c.contains(code));
+            return Some(listed || whole);
+        }
+        let systems = self.systems.get(value_set_url)?;
+        Some(system.is_some_and(|s| systems.iter().any(|x| x == s)))
+    }
+
+    /// Whether anything is known of a value set: its codes, or its systems.
+    pub fn knows_value_set(&self, url: &str) -> bool {
+        self.value_sets.contains_key(url) || self.systems.contains_key(url)
     }
 
     /// Validate a code against a ValueSet

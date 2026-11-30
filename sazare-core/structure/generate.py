@@ -23,12 +23,13 @@ definitions (https://hl7.org/fhir/R4/definitions.json.zip), into r4-bindings.tsv
   python3 sazare-core/structure/generate.py --bindings <definitions dir> > sazare-core/structure/r4-bindings.tsv
 
 `bind <path> <value set>` for each element bound `required` (from the
-snapshots, so a path is as r4.tsv names it); `vs <value set> <system> <codes…>`
+snapshots, so a path is as r4.tsv names it); `ext <extension url> <value set>`
+for each core extension whose value is bound `required`; `vs <value set> <system> <codes…>`
 for each value set whose codes R4 itself enumerates; `cs <system> <codes…>` for
 each complete code system those draw on (a profile's value set may include it
 whole). A value set R4 can't enumerate — MIME types (BCP 13), UCUM, ISO 4217
-currencies, a filter — has no `vs` line: its bindings aren't checked, and are
-listed on stderr.
+currencies, a filter — has no `vs` line: its codes aren't checked (listed on
+stderr), only that a code is given.
 
 Source: HL7 FHIR R4 (4.0.1), CC0-1.0 (see NOTICE.md).
 """
@@ -140,14 +141,38 @@ def bindings(d):
                 if b.get("strength") != "required" or "valueSet" not in b or "." not in el["path"]:
                     continue
                 url = b["valueSet"].split("|")[0]
+                binds.append((el["path"], url))
                 expanded, why = expand(url)
                 if expanded is None:
                     unchecked.setdefault(why, []).append(el["path"])
                     continue
-                binds.append((el["path"], url))
                 sets[url] = expanded
+    # Extensions: a simple one's value bound `required` (data-absent-reason's
+    # valueCode), by the extension's url. One whose binding is on a part of a
+    # complex extension isn't checked (listed).
+    exts = []
+    for e in json.load(open(f"{d}/extension-definitions.json"))["entry"]:
+        sd = e["resource"]
+        if sd.get("resourceType") != "StructureDefinition":
+            continue
+        for el in sd["snapshot"]["element"]:
+            b = el.get("binding", {})
+            if b.get("strength") != "required" or "value[x]" not in el["path"] or "valueSet" not in b:
+                continue
+            url = b["valueSet"].split("|")[0]
+            if el["id"] != "Extension.value[x]":
+                unchecked.setdefault("a part of a complex extension", []).append(f"{sd['url']} {el['id']}")
+                continue
+            exts.append((sd["url"], url))
+            expanded, why = expand(url)
+            if expanded is None:
+                unchecked.setdefault(why, []).append(sd["url"])
+                continue
+            sets[url] = expanded
     for path, url in binds:
         print(f"bind\t{path}\t{url}")
+    for ext, url in exts:
+        print(f"ext\t{ext}\t{url}")
     for url in sorted(sets):
         for system, cs_codes in sets[url].items():
             print("\t".join(["vs", url, system] + cs_codes))
@@ -155,7 +180,7 @@ def bindings(d):
         if cs.get(system, {}).get("content") == "complete":
             print("\t".join(["cs", system] + codes(cs[system])))
     for why, paths in sorted(unchecked.items()):
-        print(f"not checked ({len(paths)}): {why}: {', '.join(paths)}", file=sys.stderr)
+        print(f"codes not checked ({len(paths)}): {why}: {', '.join(paths)}", file=sys.stderr)
 
 
 if sys.argv[1] == "--bindings":

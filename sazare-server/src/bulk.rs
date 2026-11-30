@@ -40,6 +40,8 @@ pub async fn import(
 
     let mut created: usize = 0;
     let mut errors: Vec<Value> = Vec::new();
+    // Lines stored with warnings: (line, resource type, warnings).
+    let mut warned: Vec<(usize, String, Vec<sazare_core::operation_outcome::OperationOutcomeIssue>)> = Vec::new();
     // Writes are batched: the store and the index each take one transaction
     // per BATCH resources instead of one per resource (a store commit waits
     // for the disk: one per resource held $import to ~170/s on an SSD).
@@ -98,15 +100,21 @@ pub async fn import(
 
         // Conditional references resolved, then validated — as on every
         // write path.
-        if let Err(r) = crate::write::prepare(&state, auth_user.as_ref(), &mut resource).await {
-            // The issues a POST of the line would answer, each kept: the same
-            // body gets the same verdict on every path.
-            errors.push(json!({
-                "line": line_num + 1,
-                "resourceType": resource_type,
-                "issues": serde_json::to_value(&r.outcome.issue).unwrap_or_default(),
-            }));
-            continue;
+        match crate::write::prepare(&state, auth_user.as_ref(), &mut resource).await {
+            // What a line is stored with (a profile not loaded, say) is
+            // answered too, as a POST's outcome would.
+            Ok(result) if !result.warnings.is_empty() => warned.push((line_num + 1, resource_type.clone(), result.warnings)),
+            Ok(_) => {}
+            Err(r) => {
+                // The issues a POST of the line would answer, each kept: the
+                // same body gets the same verdict on every path.
+                errors.push(json!({
+                    "line": line_num + 1,
+                    "resourceType": resource_type,
+                    "issues": serde_json::to_value(&r.outcome.issue).unwrap_or_default(),
+                }));
+                continue;
+            }
         }
 
         // Use existing id or assign new one
@@ -282,6 +290,27 @@ pub async fn import(
             "severity": "error",
             "code": "too-costly",
             "diagnostics": format!("{} more errors not listed (the first {LISTED} are)", errors.len() - LISTED),
+        }));
+    }
+    // The warnings of the lines stored (a line refused when its batch was
+    // written isn't), the first ones; then how many more.
+    let failed: std::collections::HashSet<u64> = errors.iter().filter_map(|e| e.get("line").and_then(|v| v.as_u64())).collect();
+    let stored_warnings: Vec<(usize, &String, &sazare_core::operation_outcome::OperationOutcomeIssue)> = warned
+        .iter()
+        .filter(|(line, _, _)| !failed.contains(&(*line as u64)))
+        .flat_map(|(line, rt, ws)| ws.iter().map(move |w| (*line, rt, w)))
+        .collect();
+    for (line, rt, w) in stored_warnings.iter().take(LISTED) {
+        let mut issue = json!(w);
+        let d = w.diagnostics.as_deref().unwrap_or("");
+        issue["diagnostics"] = json!(format!("line {line} ({rt}): {d}"));
+        issues.push(issue);
+    }
+    if stored_warnings.len() > LISTED {
+        issues.push(json!({
+            "severity": "warning",
+            "code": "too-costly",
+            "diagnostics": format!("{} more warnings not listed (the first {LISTED} are)", stored_warnings.len() - LISTED),
         }));
     }
     let response = json!({

@@ -1,0 +1,327 @@
+{
+ "resourceType": "Bundle",
+ "type": "collection",
+ "entry": [
+  {
+   "resource": {
+    "resourceType": "ValueSet",
+    "id": "us-core-clinical-result-observation-category",
+    "url": "http://hl7.org/fhir/us/core/ValueSet/us-core-clinical-result-observation-category",
+    "version": "8.0.0",
+    "compose": {
+     "include": [
+      {
+       "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+       "concept": [
+        {
+         "code": "laboratory",
+         "display": "Laboratory"
+        },
+        {
+         "code": "exam",
+         "display": "Exam"
+        },
+        {
+         "code": "therapy",
+         "display": "Therapy"
+        },
+        {
+         "code": "imaging",
+         "display": "Imaging"
+        },
+        {
+         "code": "procedure",
+         "display": "Procedure"
+        },
+        {
+         "code": "vital-signs",
+         "display": "Vital Signs"
+        },
+        {
+         "code": "activity",
+         "display": "Activity"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "ValueSet",
+    "id": "us-core-diagnosticreport-category",
+    "url": "http://hl7.org/fhir/us/core/ValueSet/us-core-diagnosticreport-category",
+    "version": "8.0.0",
+    "compose": {
+     "include": [
+      {
+       "system": "http://loinc.org",
+       "concept": [
+        {
+         "code": "LP29684-5",
+         "display": "Radiology"
+        },
+        {
+         "code": "LP29708-2",
+         "display": "Cardiology"
+        },
+        {
+         "code": "LP7839-6",
+         "display": "Pathology"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "ValueSet",
+    "id": "us-core-documentreference-category",
+    "url": "http://hl7.org/fhir/us/core/ValueSet/us-core-documentreference-category",
+    "version": "8.0.0",
+    "compose": {
+     "include": [
+      {
+       "system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-documentreference-category"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "ValueSet",
+    "id": "us-core-documentreference-type",
+    "url": "http://hl7.org/fhir/us/core/ValueSet/us-core-documentreference-type",
+    "version": "8.0.0",
+    "compose": {
+     "include": [
+      {
+       "system": "http://terminology.hl7.org/CodeSystem/v3-NullFlavor",
+       "concept": [
+        {
+         "code": "UNK",
+         "display": "unknown"
+        }
+       ]
+      },
+      {
+       "system": "http://loinc.org",
+       "filter": [
+        {
+         "property": "SCALE_TYP",
+         "op": "=",
+         "value": "LP32888-7"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "ValueSet",
+    "id": "us-core-narrative-status",
+    "url": "http://hl7.org/fhir/us/core/ValueSet/us-core-narrative-status",
+    "version": "8.0.0",
+    "compose": {
+     "include": [
+      {
+       "system": "http://hl7.org/fhir/narrative-status",
+       "concept": [
+        {
+         "code": "additional",
+         "display": "additional"
+        },
+        {
+         "code": "generated",
+         "display": "generated"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "ValueSet",
+    "id": "us-core-observation-smoking-status-status",
+    "url": "http://hl7.org/fhir/us/core/ValueSet/us-core-observation-smoking-status-status",
+    "version": "8.0.0",
+    "compose": {
+     "include": [
+      {
+       "system": "http://hl7.org/fhir/observation-status",
+       "concept": [
+        {
+         "code": "final"
+        },
+        {
+         "code": "entered-in-error"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "ValueSet",
+    "id": "us-core-problem-or-health-concern",
+    "url": "http://hl7.org/fhir/us/core/ValueSet/us-core-problem-or-health-concern",
+    "version": "8.0.0",
+    "compose": {
+     "include": [
+      {
+       "system": "http://terminology.hl7.org/CodeSystem/condition-category",
+       "concept": [
+        {
+         "code": "problem-list-item"
+        }
+       ]
+      },
+      {
+       "system": "http://hl7.org/fhir/us/core/CodeSystem/condition-category",
+       "concept": [
+        {
+         "code": "health-concern"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "ValueSet",
+    "id": "us-core-screening-assessment-observation-maximum-category",
+    "url": "http://hl7.org/fhir/us/core/ValueSet/us-core-screening-assessment-observation-maximum-category",
+    "version": "8.0.0",
+    "compose": {
+     "include": [
+      {
+       "system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-category"
+      },
+      {
+       "system": "http://terminology.hl7.org/CodeSystem/observation-category"
+      }
+     ],
+     "exclude": [
+      {
+       "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+       "concept": [
+        {
+         "code": "survey"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "ValueSet",
+    "id": "us-core-servicerequest-category",
+    "url": "http://hl7.org/fhir/us/core/ValueSet/us-core-servicerequest-category",
+    "version": "8.0.0",
+    "compose": {
+     "include": [
+      {
+       "system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-category"
+      },
+      {
+       "system": "http://snomed.info/sct",
+       "concept": [
+        {
+         "code": "386053000",
+         "display": "Evaluation procedure (procedure)"
+        },
+        {
+         "code": "410606002",
+         "display": "Social service procedure (procedure)"
+        }
+       ]
+      },
+      {
+       "valueSet": [
+        "http://hl7.org/fhir/ValueSet/servicerequest-category"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "ValueSet",
+    "id": "us-core-simple-observation-category",
+    "url": "http://hl7.org/fhir/us/core/ValueSet/us-core-simple-observation-category",
+    "version": "8.0.0",
+    "compose": {
+     "include": [
+      {
+       "system": "http://hl7.org/fhir/us/core/CodeSystem/us-core-category"
+      },
+      {
+       "system": "http://terminology.hl7.org/CodeSystem/observation-category"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "CodeSystem",
+    "id": "us-core-category",
+    "url": "http://hl7.org/fhir/us/core/CodeSystem/us-core-category",
+    "version": "8.0.0",
+    "content": "complete",
+    "concept": [
+     {
+      "code": "sdoh"
+     },
+     {
+      "code": "functional-status"
+     },
+     {
+      "code": "disability-status"
+     },
+     {
+      "code": "cognitive-status"
+     },
+     {
+      "code": "treatment-intervention-preference"
+     },
+     {
+      "code": "care-experience-preference"
+     },
+     {
+      "code": "observation-adi-documentation"
+     }
+    ]
+   }
+  },
+  {
+   "resource": {
+    "resourceType": "CodeSystem",
+    "id": "us-core-documentreference-category",
+    "url": "http://hl7.org/fhir/us/core/CodeSystem/us-core-documentreference-category",
+    "version": "8.0.0",
+    "content": "complete",
+    "concept": [
+     {
+      "code": "clinical-note"
+     }
+    ]
+   }
+  }
+ ]
+}

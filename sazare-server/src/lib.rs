@@ -680,6 +680,7 @@ async fn prefer_return(req: axum::extract::Request, next: axum::middleware::Next
     let Some(wants) = wants.filter(|w| (w == "minimal" || w == "OperationOutcome") && write && resource_path) else {
         return next.run(req).await;
     };
+    let method = req.method().clone();
     let (resp, warnings) = write::noting_warnings(next.run(req)).await;
     let status = resp.status();
     if status != StatusCode::OK && status != StatusCode::CREATED {
@@ -692,8 +693,12 @@ async fn prefer_return(req: axum::extract::Request, next: axum::middleware::Next
         let at = parts.headers.get(header::LOCATION).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
         let mut issue = vec![serde_json::json!({"severity": "information", "code": "informational",
                        "diagnostics": if at.is_empty() { what.to_string() } else { format!("{what}: {at}") }})];
-        // What the body was stored with: a profile not checked, say.
-        issue.extend(warnings.iter().map(|w| serde_json::json!(w)));
+        // What the body was stored with: a profile not checked, say. A POST
+        // answered 200 stored nothing (a conditional create that found its
+        // match): its body's warnings aren't the answer's.
+        if !(method == Method::POST && status == StatusCode::OK) {
+            issue.extend(warnings.iter().map(|w| serde_json::json!(w)));
+        }
         let outcome = serde_json::json!({"resourceType": "OperationOutcome", "issue": issue});
         parts.headers.insert(header::CONTENT_TYPE, header::HeaderValue::from_static("application/fhir+json"));
         axum::body::Body::from(outcome.to_string())

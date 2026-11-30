@@ -47,7 +47,8 @@ tokio::task_local! {
     static WARNINGS: std::cell::RefCell<Vec<OperationOutcomeIssue>>;
 }
 
-/// Run `f`, noting the warnings of the bodies `prepare` lets through.
+/// Run `f` (one write of one body), noting the warnings of the body
+/// `prepare` last let through.
 pub async fn noting_warnings<F: std::future::Future>(f: F) -> (F::Output, Vec<OperationOutcomeIssue>) {
     WARNINGS
         .scope(std::cell::RefCell::new(Vec::new()), async {
@@ -81,7 +82,9 @@ pub async fn prepare(state: &AppState, auth_user: Option<&AuthUser>, body: &mut 
         crate::subscription::validate_subscription(body, &state.search_param_registry)
             .map_err(|e| Refused::new(StatusCode::BAD_REQUEST, IssueType::Invalid, e))?;
     }
-    let _ = WARNINGS.try_with(|w| w.borrow_mut().extend(result.warnings.iter().cloned()));
+    // The body's warnings, not added up: a request writes one body, and a
+    // PATCH that retries after a concurrent write prepares it again.
+    let _ = WARNINGS.try_with(|w| *w.borrow_mut() = result.warnings.clone());
     Ok(result)
 }
 

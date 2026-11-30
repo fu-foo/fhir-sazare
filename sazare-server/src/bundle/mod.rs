@@ -57,7 +57,10 @@ pub(crate) struct BundleEntry {
 fn attach_warnings(entries: &[BundleEntry], responses: &mut [Value]) {
     for (e, r) in entries.iter().zip(responses.iter_mut()) {
         let Some(response) = r.get_mut("response").and_then(|v| v.as_object_mut()) else { continue };
-        let ok = response.get("status").and_then(|v| v.as_str()).is_some_and(|s| s.starts_with('2'));
+        // Stored: a 2xx — but a POST's 200 (its ifNoneExist found a match)
+        // stored nothing.
+        let status = response.get("status").and_then(|v| v.as_str()).unwrap_or("");
+        let ok = status.starts_with('2') && !(e.method == "POST" && status.starts_with("200"));
         if ok && !e.warnings.is_empty() && !response.contains_key("outcome") {
             response.insert("outcome".into(), json!({"resourceType": "OperationOutcome", "issue": e.warnings}));
         }

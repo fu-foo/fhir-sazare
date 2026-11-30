@@ -3,6 +3,7 @@
 on the R4 examples and on copies broken on purpose, through every write path.
 
   python3 ci/validator_compare.py corpus <r4-examples.ndjson> <profiles-resources.json> <profiles-types.json> <dir>
+      (extension-definitions.json is read from beside profiles-resources.json)
       write the corpus: every example once (definitional resources left out),
       and for every 2nd one up to 16 KB copies with one thing broken each
   java -jar validator_cli.jar <dir> -version 4.0.1 -tx n/a -locale en -output validator.json
@@ -49,6 +50,9 @@ CONFORMANCE = {"StructureDefinition", "CodeSystem", "ValueSet", "ConceptMap", "S
 # Not broken on purpose: a Parameters with a parameter left without its name
 # makes the validator (7.0.8) stop on a NullPointerException, ending the run.
 NOT_BROKEN = {"Parameters"}
+# Likewise a Bundle entry's request.method given no value (a
+# data-absent-reason instead): the validator stops (NullPointerException).
+NOT_BROKEN_AT = {"Bundle.entry.request.method"}
 # Broken copies are made of examples up to this size: the validator's time
 # goes with the bytes (the large examples, broken 13 ways, took an hour).
 BREAK_UP_TO = 16 * 1024
@@ -60,8 +64,20 @@ KNOWN_SAZARE_ONLY = {
     # notifications as application/fhir+json only, and refuses a payload it
     # can't send rather than store a Subscription that would never notify as
     # asked (CLAUDE.md, rule 5).
-    "00684~binding-code-outside.2.json": "a Subscription payload sazare can't send is refused, not stored unmet",
+    "Subscription.channel.payload": "a Subscription payload sazare can't send is refused, not stored unmet",
 }
+
+
+def known_sazare_only(name, resource_type, refusal):
+    """A listed difference: by the file's name, or by the element (`Type.path`)
+    its refusal names — the copies' numbering moves as breakages are added."""
+    if name in KNOWN_SAZARE_ONLY:
+        return True
+    for key in KNOWN_SAZARE_ONLY:
+        rt, _, path = key.partition(".")
+        if "~" not in key and rt == resource_type and refusal.startswith(f"400 {path} "):
+            return True
+    return False
 
 FHIR_TYPE = "http://hl7.org/fhir/StructureDefinition/structuredefinition-fhir-type"
 PRIMITIVE = {"boolean", "integer", "positiveInt", "unsignedInt", "decimal", "string", "code", "id", "uri", "url",
@@ -69,7 +85,7 @@ PRIMITIVE = {"boolean", "integer", "positiveInt", "unsignedInt", "decimal", "str
 
 T = {}  # path → (min, max, [types] or "@target")
 REQUIRED_BINDING = set()  # paths R4 binds `required` (whatever the value set)
-BINDINGS_TRIED = {}  # breakage kind → the bound paths broken so far
+REQUIRED_EXTENSION = set()  # core extensions whose value R4 binds `required`
 DEFINED = set()
 
 
@@ -190,31 +206,78 @@ def mutations(resource):
           lambda h, k, i: put(h, k, i, 5000000000))
     apply("code-double-space", lambda v, p, t: t == "code" and s(v) and v,
           lambda h, k, i: put(h, k, i, get(h, k, i) + "  x"))
-    # A code outside the value set R4 binds `required`: a code, and every
-    # coding of a CodeableConcept. Each at an element not broken so yet in
-    # the corpus (a copy each) — the first one found would be Narrative.status
-    # nearly every time — so every bound element the examples hold is tried.
-    for kind, ty in (("binding-code-outside", "code"), ("binding-coding-outside", "CodeableConcept")):
-        tried = BINDINGS_TRIED.setdefault(kind, set())
-        n = 0
-        while True:
+    # A value at an element R4 binds `required`, put outside the value set:
+    # a code changed, or given no value but a data-absent-reason; a
+    # CodeableConcept's codes changed, its codes kept under another system, or
+    # text in place of its codings. Every
+    # bound element of the example, a copy each — the first found would be
+    # Narrative.status nearly every time, and a corpus-wide "tried once" was
+    # spent on examples the validator refuses as they are.
+    dar = {"extension": [{"url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason", "valueCode": "unknown"}]}
+    kinds = (("binding-code-outside", "code"), ("binding-code-absent", "code"),
+             ("binding-coding-outside", "CodeableConcept"), ("binding-coding-other-system", "CodeableConcept"),
+             ("binding-text-only", "CodeableConcept"))
+    for kind, ty in kinds:
+        seen = set()
+        for n in range(1000):
             r = copy.deepcopy(resource)
             for holder, key, i, path, t in walk(r, r["resourceType"]):
                 v = get(holder, key, i)
-                if path not in REQUIRED_BINDING or path in tried or t != ty:
+                if path not in REQUIRED_BINDING or path in seen or t != ty or path in NOT_BROKEN_AT:
                     continue
-                if ty == "code" and s(v):
+                if kind == "binding-code-outside" and s(v):
                     put(holder, key, i, "not-a-code")
+                elif kind == "binding-code-absent" and s(v) and i is None:
+                    del holder[key]
+                    holder["_" + key] = copy.deepcopy(dar)
                 elif ty == "CodeableConcept" and isinstance(v, dict) and v.get("coding"):
-                    for c in v["coding"]:
-                        c["code"] = "not-a-code"
+                    if kind == "binding-coding-outside":
+                        for c in v["coding"]:
+                            c["code"] = "not-a-code"
+                    elif kind == "binding-coding-other-system":
+                        for c in v["coding"]:
+                            c["system"] = "urn:oid:1.2.3.4.5.6.7"
+                    else:
+                        put(holder, key, i, {"text": v.get("text") or "x"})
                 else:
                     continue
-                tried.add(path)
+                seen.add(path)
                 out.append((kind if n == 0 else f"{kind}.{n}", r))
-                n += 1
                 break
             else:
+                break
+    # A core extension whose value R4 binds `required`, its code put outside:
+    # each such extension of the example, a copy each.
+    seen = set()
+    for n in range(1000):
+        r = copy.deepcopy(resource)
+        for holder, key, i, path, t in walk(r, r["resourceType"]):
+            v = get(holder, key, i)
+            if t != "Extension" or not isinstance(v, dict) or v.get("url") not in REQUIRED_EXTENSION or v["url"] in seen:
+                continue
+            if s(v.get("valueCode")):
+                v["valueCode"] = "not-a-code"
+            elif isinstance(v.get("valueCodeableConcept"), dict) and v["valueCodeableConcept"].get("coding"):
+                for c in v["valueCodeableConcept"]["coding"]:
+                    c["code"] = "not-a-code"
+            else:
+                continue
+            seen.add(v["url"])
+            out.append(("binding-extension-outside" if n == 0 else f"binding-extension-outside.{n}", r))
+            break
+        else:
+            break
+    # Few small examples carry such an extension: a data-absent-reason put on
+    # the first primitive of the resource, with a code outside its value set,
+    # and as its control with "unknown" (which only the code then decides).
+    for kind, code in (("binding-extension-added", "not-a-code"), ("binding-extension-control", "unknown")):
+        r = copy.deepcopy(resource)
+        for key, value in r.items():
+            res = resolve(r["resourceType"], key) if key not in ("resourceType", "id") and not key.startswith("_") else None
+            if res and len(res[1]) == 1 and res[1][0] in PRIMITIVE and s(value) and "_" + key not in r:
+                r["_" + key] = {"extension": [{"url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason",
+                                               "valueCode": code}]}
+                out.append((kind, r))
                 break
     # A literal reference given a `type` other than the one its URL names.
     apply("reference-type-mismatch",
@@ -384,6 +447,14 @@ def element_pairs(dst, start):
 
 def corpus(src, resources, types, dst):
     load_definitions(resources, types)
+    # The core extensions whose value R4 binds `required`, from
+    # extension-definitions.json beside profiles-resources.json.
+    for entry in json.load(open(os.path.join(os.path.dirname(resources) or ".", "extension-definitions.json")))["entry"]:
+        sd = entry["resource"]
+        if sd.get("resourceType") == "StructureDefinition" and any(
+                el["id"] == "Extension.value[x]" and el.get("binding", {}).get("strength") == "required"
+                for el in sd["snapshot"]["element"]):
+            REQUIRED_EXTENSION.add(sd["url"])
     os.makedirs(dst, exist_ok=True)
     seen, n, m = set(), 0, 0
     for line in open(src):
@@ -546,7 +617,7 @@ def compare(dirname, vpath, base, baseline_path=None):
         kind = ("element pairs" if pair else "element controls" if control
                 else name.split("~")[1][:-5].split(".")[0] if broken else "example")
         tally[(kind, s_ok, v_ok)] += 1
-        if v_ok and not s_ok and name not in KNOWN_SAZARE_ONLY:
+        if v_ok and not s_ok and not known_sazare_only(name, resource["resourceType"], refusal):
             sazare_only.append(f"{name} ({resource['resourceType']}): {refusal}")
         elif not v_ok and s_ok:
             if broken or pair or control:

@@ -82,17 +82,22 @@ static PRIMITIVES: LazyLock<HashMap<&'static str, regex::Regex>> = LazyLock::new
 /// on. A binding R4 can't enumerate (MIME types, UCUM, currencies) isn't in it.
 pub(crate) struct R4Terminology {
     pub binds: HashMap<&'static str, &'static str>,
+    /// A core extension's url → the value set its value is bound to.
+    pub extensions: HashMap<&'static str, &'static str>,
     pub value_sets: HashMap<&'static str, Vec<(&'static str, std::collections::HashSet<&'static str>)>>,
     pub code_systems: HashMap<&'static str, std::collections::HashSet<&'static str>>,
 }
 
 pub(crate) static R4_TERMINOLOGY: LazyLock<R4Terminology> = LazyLock::new(|| {
-    let mut t = R4Terminology { binds: HashMap::new(), value_sets: HashMap::new(), code_systems: HashMap::new() };
+    let mut t = R4Terminology { binds: HashMap::new(), extensions: HashMap::new(), value_sets: HashMap::new(), code_systems: HashMap::new() };
     for line in include_str!("../../structure/r4-bindings.tsv").lines() {
         let mut cols = line.split('\t');
         match (cols.next(), cols.next(), cols.next()) {
             (Some("bind"), Some(path), Some(vs)) => {
                 t.binds.insert(path, vs);
+            }
+            (Some("ext"), Some(url), Some(vs)) => {
+                t.extensions.insert(url, vs);
             }
             (Some("vs"), Some(vs), Some(system)) => t.value_sets.entry(vs).or_default().push((system, cols.collect())),
             (Some("cs"), Some(system), Some(first)) => {
@@ -105,27 +110,43 @@ pub(crate) static R4_TERMINOLOGY: LazyLock<R4Terminology> = LazyLock::new(|| {
 });
 
 /// A value at an element R4 binds `required`: a code must be one of the value
-/// set's; a CodeableConcept with codings needs one of them (its system and
-/// code) in it.
+/// set's; a CodeableConcept needs one of its codings (its system and code) in
+/// it — text alone is no code.
 fn check_binding(value: &Value, path: &str, ty: &str, loc: &str, issues: &mut Vec<(String, String)>) {
+    if let Some(vs) = R4_TERMINOLOGY.binds.get(path) {
+        check_in_value_set(value, vs, ty, loc, issues);
+    }
+}
+
+fn check_in_value_set(value: &Value, vs: &str, ty: &str, loc: &str, issues: &mut Vec<(String, String)>) {
     let t = &*R4_TERMINOLOGY;
-    let Some(vs) = t.binds.get(path) else { return };
-    let Some(systems) = t.value_sets.get(vs) else { return };
+    // A value set R4 doesn't enumerate (MIME types): a code is needed, which
+    // one isn't checked.
+    let none: Vec<(&'static str, std::collections::HashSet<&'static str>)> = Vec::new();
+    let (listed, systems) = match t.value_sets.get(vs) {
+        Some(s) => (true, s),
+        None => (false, &none),
+    };
     match (ty, value) {
         ("code", Value::String(code)) => {
-            if !systems.iter().any(|(_, codes)| codes.contains(code.as_str())) {
+            if listed && !systems.iter().any(|(_, codes)| codes.contains(code.as_str())) {
                 issues.push((loc.to_string(), format!("'{loc}' is '{code}', not a code of the required value set {vs}")));
             }
         }
         ("CodeableConcept", Value::Object(cc)) => {
-            let Some(codings) = cc.get("coding").and_then(|c| c.as_array()).filter(|c| !c.is_empty()) else { return };
+            // Text alone (or only extensions) is no code, as the HL7 validator
+            // says: required wants a coding from the value set.
+            let Some(codings) = cc.get("coding").and_then(|c| c.as_array()).filter(|c| !c.is_empty()) else {
+                issues.push((loc.to_string(), format!("'{loc}' has no coding, and the required value set {vs} needs one")));
+                return;
+            };
             let known = |c: &Value| {
                 let (Some(system), Some(code)) = (c.get("system").and_then(|v| v.as_str()), c.get("code").and_then(|v| v.as_str())) else {
                     return false;
                 };
                 systems.iter().any(|(s, codes)| *s == system && codes.contains(code))
             };
-            if !codings.iter().any(known) {
+            if listed && !codings.iter().any(known) {
                 issues.push((loc.to_string(), format!("'{loc}': none of its codings is in the required value set {vs}")));
             }
         }
@@ -198,6 +219,15 @@ fn check_object(obj: &Map<String, Value>, base: &str, loc: &str, is_resource: bo
                 issues.push((here.clone(), format!("Unknown element '{here}'")));
                 continue;
             };
+            // At an element bound `required`, an id or extensions with no
+            // value (a data-absent-reason) is no code, as the HL7 validator says.
+            let bound = resolve(base, primitive).and_then(|(path, _, _)| R4_TERMINOLOGY.binds.get(path.as_str()).copied());
+            let at = format!("{loc}.{primitive}");
+            let no_code = |i: Option<usize>| match (obj.get(primitive), i) {
+                (None | Some(Value::Null), _) => true,
+                (Some(Value::Array(values)), Some(i)) => values.get(i).is_none_or(|v| v.is_null()),
+                _ => false,
+            };
             match (repeats, value) {
                 (true, Value::Array(items)) if items.is_empty() => {
                     issues.push((here.clone(), format!("'{here}' is an empty array (leave the element out)")));
@@ -205,11 +235,23 @@ fn check_object(obj: &Map<String, Value>, base: &str, loc: &str, is_resource: bo
                 (true, Value::Array(items)) => {
                     for (i, item) in items.iter().enumerate().filter(|(_, v)| !v.is_null()) {
                         check_value(item, "Element", &["Element"], &format!("{here}[{i}]"), depth, issues);
+                        if let Some(vs) = bound
+                            && no_code(Some(i))
+                        {
+                            issues.push((format!("{at}[{i}]"), format!("'{at}[{i}]' has no code, and the required value set {vs} needs one")));
+                        }
                     }
                 }
                 (true, _) => issues.push((here.clone(), format!("'{here}' repeats: its value is a JSON array"))),
                 (false, Value::Array(_)) => issues.push((here.clone(), format!("'{here}' has one value, not an array"))),
-                (false, v) => check_value(v, "Element", &["Element"], &here, depth, issues),
+                (false, v) => {
+                    check_value(v, "Element", &["Element"], &here, depth, issues);
+                    if let Some(vs) = bound
+                        && no_code(None)
+                    {
+                        issues.push((at.clone(), format!("'{at}' has no code, and the required value set {vs} needs one")));
+                    }
+                }
             }
             continue;
         }
@@ -243,6 +285,17 @@ fn check_object(obj: &Map<String, Value>, base: &str, loc: &str, is_resource: bo
         }
     }
     check_required(obj, base, loc, issues);
+    // A core extension whose value R4 binds `required` (data-absent-reason's
+    // valueCode, …): its value in that value set.
+    if base == "Extension"
+        && let Some(vs) = obj.get("url").and_then(|u| u.as_str()).and_then(|u| R4_TERMINOLOGY.extensions.get(u))
+    {
+        for (key, ty) in [("valueCode", "code"), ("valueCodeableConcept", "CodeableConcept")] {
+            if let Some(v) = obj.get(key) {
+                check_in_value_set(v, vs, ty, &format!("{loc}.{key}"), issues);
+            }
+        }
+    }
     // ext-1: an extension has a value or extensions, not both.
     if base == "Extension"
         && obj.get("extension").and_then(|e| e.as_array()).is_some_and(|e| !e.is_empty())
@@ -692,9 +745,14 @@ mod tests {
             "component": [{"valueString": "a"}], "extension": [{"valueString": "no url"}]}));
         assert!(p.iter().any(|m| m == "'Observation.component[0].code' is required"), "{p:?}");
         assert!(p.iter().any(|m| m == "'Observation.extension[0].url' is required"), "{p:?}");
-        // Met by `_status` with an extension (a data-absent-reason) instead of a value.
-        assert!(problems(json!({"resourceType": "Observation", "code": {"text": "x"},
-            "_status": {"extension": [{"url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason", "valueCode": "unknown"}]}})).is_empty());
+        // Met by `_reason` with an extension (a data-absent-reason) instead of a
+        // value — at an element bound `required` that is no code, though
+        // (required_bindings_from_r4).
+        let dar = json!({"extension": [{"url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason", "valueCode": "unknown"}]});
+        assert_eq!(problems(json!({"resourceType": "Subscription", "status": "active", "_reason": dar, "criteria": "Patient?",
+            "channel": {"type": "rest-hook"}})), Vec::<String>::new());
+        let p = problems(json!({"resourceType": "Observation", "code": {"text": "x"}, "_status": dar}));
+        assert!(p.len() == 1 && p[0].contains("Observation.status") && p[0].contains("no code"), "{p:?}");
         // A choice by any of its types.
         assert!(problems(json!({"resourceType": "MedicationAdministration", "status": "completed",
             "medicationCodeableConcept": {"text": "m"}, "subject": {"reference": "Patient/p"},
@@ -790,10 +848,34 @@ mod tests {
         ok(cond(json!([{"system": "http://x", "code": "a"}, {"system": system, "code": "active"}])));
         bad(cond(json!([{"system": system, "code": "bogus"}])), "Condition.clinicalStatus");
         bad(cond(json!([{"system": "http://x", "code": "active"}])), "Condition.clinicalStatus");
-        // Text alone is not checked.
-        ok(json!({"resourceType": "Condition", "subject": {"reference": "Patient/p"}, "clinicalStatus": {"text": "active"}}));
-        // A binding R4 can't enumerate (MIME types) is not checked.
+        bad(cond(json!([{"code": "active"}])), "Condition.clinicalStatus");
+        // Text alone, or a data-absent-reason alone, is no code (the HL7 validator: "No code provided").
+        let no_coding = |m: &str| m.contains("no coding");
+        for cc in [json!({"text": "active"}),
+                   json!({"extension": [{"url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason", "valueCode": "unknown"}]})] {
+            let p = problems(json!({"resourceType": "Condition", "subject": {"reference": "Patient/p"}, "clinicalStatus": cc}));
+            assert!(p.iter().any(|m| no_coding(m)), "{p:?}");
+        }
+        // A bound code given only as `_name`: no code. Unbound: fine.
+        let dar = json!({"extension": [{"url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason", "valueCode": "unknown"}]});
+        let p = problems(json!({"resourceType": "Patient", "_gender": dar}));
+        assert!(p.iter().any(|m| m.contains("Patient.gender") && m.contains("no code")), "{p:?}");
+        let p = problems(json!({"resourceType": "Patient", "address": [{"_use": dar}]}));
+        assert!(p.iter().any(|m| m.contains("Patient.address[0].use") && m.contains("no code")), "{p:?}");
+        ok(json!({"resourceType": "Patient", "gender": "male", "_gender": dar}));
+        ok(json!({"resourceType": "Patient", "_birthDate": dar}));
+        // A core extension's value bound `required`: data-absent-reason's valueCode.
+        let dar = |code: &str| json!({"extension": [{"url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason", "valueCode": code}]});
+        ok(json!({"resourceType": "Patient", "_birthDate": dar("unknown")}));
+        let p = problems(json!({"resourceType": "Patient", "_birthDate": dar("bogus")}));
+        assert!(p.iter().any(|m| m.contains("_birthDate.extension[0].valueCode") && m.contains("data-absent-reason")), "{p:?}");
+        let p = problems(json!({"resourceType": "Patient", "extension": dar("bogus")["extension"]}));
+        assert!(p.iter().any(|m| m.contains("Patient.extension[0].valueCode")), "{p:?}");
+        // A binding R4 can't enumerate (MIME types): which code isn't checked,
+        // that there is one is.
         ok(json!({"resourceType": "Binary", "contentType": "application/x-anything"}));
+        let p = problems(json!({"resourceType": "Binary", "_contentType": dar("unknown")}));
+        assert!(p.iter().any(|m| m.contains("Binary.contentType") && m.contains("no code")), "{p:?}");
     }
 
     #[test]
