@@ -27,6 +27,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 - **A profile declared with its version** (`…/us-core-patient|8.0.0`, as US Core's own
   examples do) was not found, so not checked (a warning). It is now, when the version
   is the one built in; another version is still not found (a warning).
+- **A write's warnings are answered.** A body stored with warnings — a declared profile
+  that isn't loaded (another version, an unknown URL), violations of a profile in `warn`
+  mode — was stored silently: the warnings were dropped on every write path but
+  `$validate`. `Prefer: return=OperationOutcome` now answers them after the
+  informational issue, a Bundle entry that succeeds carries them in
+  `response.outcome`, and a profile that isn't loaded is logged once. Still accepted, as
+  the HL7 validator accepts it ("has not been checked").
 
 ### Added
 - CI compares the checks of declared profiles with the HL7 validator

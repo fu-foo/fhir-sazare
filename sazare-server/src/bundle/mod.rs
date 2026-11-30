@@ -46,6 +46,22 @@ pub(crate) struct BundleEntry {
     /// answers as a DELETE of nothing does (204), so it can't tell the id
     /// exists.
     pub nothing_to_delete: bool,
+    /// What `write::prepare` let the body through with (a profile not
+    /// checked): the entry's `response.outcome` when it succeeds.
+    pub warnings: Vec<sazare_core::operation_outcome::OperationOutcomeIssue>,
+}
+
+/// Each succeeded entry's response carries the warnings its body was stored
+/// with, as the outcome of a single write does (`Prefer:
+/// return=OperationOutcome`). One response per entry, in their order.
+fn attach_warnings(entries: &[BundleEntry], responses: &mut [Value]) {
+    for (e, r) in entries.iter().zip(responses.iter_mut()) {
+        let Some(response) = r.get_mut("response").and_then(|v| v.as_object_mut()) else { continue };
+        let ok = response.get("status").and_then(|v| v.as_str()).is_some_and(|s| s.starts_with('2'));
+        if ok && !e.warnings.is_empty() && !response.contains_key("outcome") {
+            response.insert("outcome".into(), json!({"resourceType": "OperationOutcome", "issue": e.warnings}));
+        }
+    }
 }
 
 /// The version an ETag names: `W/"3"`, `"3"` or `3` → `3`.
@@ -166,6 +182,7 @@ fn parse_entries(bundle: &Value) -> Result<Vec<BundleEntry>, OperationOutcome> {
             if_none_exist,
             if_match,
             refused: None,
+            warnings: Vec::new(),
             nothing_to_delete: false,
         });
     }
@@ -450,17 +467,20 @@ pub async fn process_bundle(
             continue;
         }
         let Some(body) = e.resource.as_mut() else { continue };
-        if let Err(r) = crate::write::prepare(&state, auth_user.as_ref(), body).await {
-            let mut outcome = r.outcome;
-            for issue in &mut outcome.issue {
-                issue.diagnostics = issue.diagnostics.take().map(|d| format!("entry[{i}]: {d}"));
+        match crate::write::prepare(&state, auth_user.as_ref(), body).await {
+            Ok(result) => e.warnings = result.warnings,
+            Err(r) => {
+                let mut outcome = r.outcome;
+                for issue in &mut outcome.issue {
+                    issue.diagnostics = issue.diagnostics.take().map(|d| format!("entry[{i}]: {d}"));
+                }
+                if bundle_type == "transaction" {
+                    crate::audit::log_operation_error(&audit_ctx, "TRANSACTION", "Bundle", None, "Entry refused", &state.audit);
+                    return (r.status, Json(json!(outcome))).into_response();
+                }
+                let status = format!("{} {}", r.status.as_u16(), r.status.canonical_reason().unwrap_or(""));
+                e.refused = Some(json!({"response": {"status": status, "outcome": outcome}}));
             }
-            if bundle_type == "transaction" {
-                crate::audit::log_operation_error(&audit_ctx, "TRANSACTION", "Bundle", None, "Entry refused", &state.audit);
-                return (r.status, Json(json!(outcome))).into_response();
-            }
-            let status = format!("{} {}", r.status.as_u16(), r.status.canonical_reason().unwrap_or(""));
-            e.refused = Some(json!({"response": {"status": status, "outcome": outcome}}));
         }
     }
 

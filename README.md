@@ -83,7 +83,10 @@ Know these before you rely on sazare:
   Not checked for a profile: its FHIRPath invariants (us-core-6, …), and the types a
   reference may point to (`targetProfile`; the HL7 validator doesn't judge them either
   without resolving the reference). A profile declared but not built in or loaded — another
-  version, an unknown URL — is not checked, as the HL7 validator doesn't (a warning).
+  version, an unknown URL — is not checked, as the HL7 validator doesn't, and the write
+  is accepted, but not silently: `Prefer: return=OperationOutcome` answers a warning
+  that says so, a Bundle entry carries it in `response.outcome`, and the server logs
+  each such profile once.
   Of the FHIRPath invariants, ele-1 (no empty values), ext-1 (an extension has a value or
   extensions, not both), txt-1 and txt-2 (a narrative's `<div>` is parsed as XML: one
   XHTML `<div>`, well-formed, with content, only the elements and attributes txt-1 allows —
@@ -432,7 +435,8 @@ data directory and IG directory in use.
 declares none, so declared-profile validation alone never runs on it. The
 check runs on a copy; the stored resource is not modified. `enforce` rejects
 violations exactly as if the profile were declared; `warn` accepts the
-resource and reports the violations (`$validate` and the server log), which
+resource and reports the violations (`$validate`, the server log, and the write's
+answer with `Prefer: return=OperationOutcome`), which
 helps while migrating existing data. A resource that declares its own
 profile is validated against that one only.
 

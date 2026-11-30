@@ -9,9 +9,15 @@
 //! against R4 and its profiles; then a Subscription's own rules. The caller
 //! applies its compartment rules to what comes back, so they judge the
 //! references as stored.
+//!
+//! A body stored with warnings (a declared profile that isn't loaded, a rule
+//! the configuration only warns about) isn't stored silently: the warnings
+//! are noted for the request ([`noting_warnings`]) and answered with
+//! `Prefer: return=OperationOutcome`; a Bundle entry carries them in its
+//! `response.outcome`. A profile that isn't loaded is also logged, once.
 
 use axum::http::StatusCode;
-use sazare_core::operation_outcome::IssueType;
+use sazare_core::operation_outcome::{IssueType, OperationOutcomeIssue};
 use sazare_core::validation::{validate_resource_all_phases, ValidationResult};
 use sazare_core::OperationOutcome;
 use serde_json::Value;
@@ -37,15 +43,45 @@ impl Refused {
     }
 }
 
+tokio::task_local! {
+    static WARNINGS: std::cell::RefCell<Vec<OperationOutcomeIssue>>;
+}
+
+/// Run `f`, noting the warnings of the bodies `prepare` lets through.
+pub async fn noting_warnings<F: std::future::Future>(f: F) -> (F::Output, Vec<OperationOutcomeIssue>) {
+    WARNINGS
+        .scope(std::cell::RefCell::new(Vec::new()), async {
+            let out = f.await;
+            (out, WARNINGS.with(|w| w.take()))
+        })
+        .await
+}
+
+/// The operator learns of a declared profile sazare doesn't have — once per
+/// profile, and for a bounded number of them (the URLs come from clients).
+fn log_unloaded_profiles(warnings: &[OperationOutcomeIssue]) {
+    static SEEN: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
+    for w in warnings.iter().filter(|w| w.code == IssueType::NotFound && w.expression.iter().flatten().any(|e| e == "meta.profile")) {
+        let Some(d) = &w.diagnostics else { continue };
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        let seen = seen.get_or_insert_with(Default::default);
+        if seen.len() < 1000 && seen.insert(d.clone()) {
+            tracing::warn!("{d}");
+        }
+    }
+}
+
 /// Resolve `body`'s conditional references, then validate it.
 pub async fn prepare(state: &AppState, auth_user: Option<&AuthUser>, body: &mut Value) -> Result<ValidationResult, Refused> {
     resolve_conditional_references(state, auth_user, body).await?;
     let result = validate_resource_all_phases(body, &state.profile_registry, &state.terminology_registry)
         .map_err(|outcome| Refused { status: StatusCode::BAD_REQUEST, outcome })?;
+    log_unloaded_profiles(&result.warnings);
     if body.get("resourceType").and_then(|v| v.as_str()) == Some("Subscription") {
         crate::subscription::validate_subscription(body, &state.search_param_registry)
             .map_err(|e| Refused::new(StatusCode::BAD_REQUEST, IssueType::Invalid, e))?;
     }
+    let _ = WARNINGS.try_with(|w| w.borrow_mut().extend(result.warnings.iter().cloned()));
     Ok(result)
 }
 

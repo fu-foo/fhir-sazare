@@ -41,6 +41,7 @@ pub(super) async fn process_batch(
         &state.audit,
     );
 
+    super::attach_warnings(&entries, &mut response_entries);
     let response_bundle = json!({
         "resourceType": "Bundle",
         "type": "batch-response",

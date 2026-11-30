@@ -56,12 +56,14 @@ impl Phase2Validator {
                 let profile = match registry.get_profile(profile_url) {
                     Some(p) => p,
                     None => {
-                        // Profile not in registry - emit a warning, not an error
+                        // Not loaded (another version, an unknown URL): a
+                        // warning, as the HL7 validator gives ("has not been
+                        // checked"), and the resource is accepted — but said.
                         issues.push(OperationOutcomeIssue {
                             severity: IssueSeverity::Warning,
                             code: IssueType::NotFound,
                             diagnostics: Some(format!(
-                                "Profile '{}' not found in registry; skipping profile validation",
+                                "Profile '{}' is not loaded, so the resource was not checked against it",
                                 profile_url
                             )),
                             details: None,

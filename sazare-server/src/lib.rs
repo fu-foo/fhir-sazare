@@ -661,7 +661,8 @@ fn panic_response(_panic: Box<dyn std::any::Any + Send + 'static>) -> axum::resp
 /// update or patch (R4 http.html#ops): minimal is no body, OperationOutcome
 /// an outcome instead of the resource; the headers (Location, ETag,
 /// Last-Modified) stay. Errors, searches, operations and Bundles at `/` are
-/// untouched. The resource was always returned.
+/// untouched. The resource was always returned. The outcome carries the
+/// warnings the body was stored with ([`write::noting_warnings`]).
 async fn prefer_return(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
     use axum::http::{header, Method, StatusCode};
     let wants = req
@@ -679,7 +680,7 @@ async fn prefer_return(req: axum::extract::Request, next: axum::middleware::Next
     let Some(wants) = wants.filter(|w| (w == "minimal" || w == "OperationOutcome") && write && resource_path) else {
         return next.run(req).await;
     };
-    let resp = next.run(req).await;
+    let (resp, warnings) = write::noting_warnings(next.run(req)).await;
     let status = resp.status();
     if status != StatusCode::OK && status != StatusCode::CREATED {
         return resp;
@@ -689,11 +690,11 @@ async fn prefer_return(req: axum::extract::Request, next: axum::middleware::Next
     let body = if wants == "OperationOutcome" {
         let what = if status == StatusCode::CREATED { "Created" } else { "Updated" };
         let at = parts.headers.get(header::LOCATION).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-        let outcome = serde_json::json!({
-            "resourceType": "OperationOutcome",
-            "issue": [{"severity": "information", "code": "informational",
-                       "diagnostics": if at.is_empty() { what.to_string() } else { format!("{what}: {at}") }}]
-        });
+        let mut issue = vec![serde_json::json!({"severity": "information", "code": "informational",
+                       "diagnostics": if at.is_empty() { what.to_string() } else { format!("{what}: {at}") }})];
+        // What the body was stored with: a profile not checked, say.
+        issue.extend(warnings.iter().map(|w| serde_json::json!(w)));
+        let outcome = serde_json::json!({"resourceType": "OperationOutcome", "issue": issue});
         parts.headers.insert(header::CONTENT_TYPE, header::HeaderValue::from_static("application/fhir+json"));
         axum::body::Body::from(outcome.to_string())
     } else {

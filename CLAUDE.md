@@ -59,6 +59,9 @@ rule is in the change that taught it (CHANGELOG, the PR named).
   and copies broken where US Core is stricter than R4, against the validator with the
   US Core package. The built-in profiles are generated from the package's snapshots
   (`sazare-core/profiles/generate.py`), never edited by hand.
+- A count of zero states what it covered, and a test is shown to fail on the defect it
+  guards (break the code, watch it fail): "nothing refused by sazare alone" was once said
+  of ground never tried, and a test that compared only statuses passed on a bug.
 - After a rebase, look for conflict markers before committing.
 
 ## Releases and compatibility

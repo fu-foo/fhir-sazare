@@ -2947,3 +2947,53 @@ async fn test_import_refusals_match_a_post() {
     // Still one line not imported, however many issues it has.
     assert_eq!(out["extension"][0]["extension"][1]["valueInteger"], 1, "{out}");
 }
+
+/// A declared profile sazare hasn't loaded (an unknown URL, another version of
+/// a built-in one) is accepted — the HL7 validator only warns — but not
+/// silently: the outcome asked for says it wasn't checked, on every write
+/// path, and a Bundle entry says so in its `response.outcome`.
+#[tokio::test]
+async fn test_profile_not_loaded_is_said() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    let not_checked = |o: &Value, url: &str| {
+        o["issue"].as_array().into_iter().flatten().any(|i| {
+            i["severity"] == "warning" && i["diagnostics"].as_str().is_some_and(|d| d.contains(url) && d.contains("not checked"))
+        })
+    };
+    let ooc = "return=OperationOutcome";
+    for url in [
+        "http://example.org/StructureDefinition/nowhere",
+        "http://hl7.org/fhir/us/core/StructureDefinition/us-core-patient|9.0.0",
+    ] {
+        let p = |id: &str| json!({"resourceType": "Patient", "id": id, "meta": {"profile": [url]}});
+        let check = |what: &str, o: Value| assert!(not_checked(&o, url), "{what} {url}: {o}");
+        let r = c.post(format!("{base}/Patient")).header("Prefer", ooc).json(&p("x")).send().await.unwrap();
+        assert_eq!(r.status(), 201);
+        check("POST", r.json().await.unwrap());
+        let r = c.put(format!("{base}/Patient/nl")).header("Prefer", ooc).json(&p("nl")).send().await.unwrap();
+        assert!(r.status().is_success());
+        check("PUT", r.json().await.unwrap());
+        let r = c.put(format!("{base}/Patient?_id=nl")).header("Prefer", ooc).json(&p("nl")).send().await.unwrap();
+        assert!(r.status().is_success());
+        check("conditional PUT", r.json().await.unwrap());
+        let patch = json!([{"op": "add", "path": "/gender", "value": "other"}]);
+        let r = c.patch(format!("{base}/Patient/nl")).header("Prefer", ooc)
+            .header("Content-Type", "application/json-patch+json").body(patch.to_string()).send().await.unwrap();
+        assert!(r.status().is_success());
+        check("PATCH", r.json().await.unwrap());
+        for kind in ["batch", "transaction"] {
+            let b = json!({"resourceType": "Bundle", "type": kind, "entry": [
+                {"resource": p("b1"), "request": {"method": "PUT", "url": "Patient/b1"}},
+                {"resource": {"resourceType": "Patient"}, "request": {"method": "POST", "url": "Patient"}}]});
+            let r: Value = c.post(&base).json(&b).send().await.unwrap().json().await.unwrap();
+            check(kind, r["entry"][0]["response"]["outcome"].clone());
+            // Control: the entry with nothing to say carries no outcome.
+            assert!(r["entry"][1]["response"].get("outcome").is_none(), "{kind}: {r}");
+        }
+    }
+    // Control: no profile, no warning.
+    let r = c.post(format!("{base}/Patient")).header("Prefer", ooc).json(&json!({"resourceType": "Patient"})).send().await.unwrap();
+    let o: Value = r.json().await.unwrap();
+    assert_eq!(o["issue"].as_array().unwrap().len(), 1, "{o}");
+}
