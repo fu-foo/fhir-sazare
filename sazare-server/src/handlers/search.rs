@@ -8,6 +8,7 @@ use sazare_core::{
     resource_filter::{apply_elements, apply_summary},
     OperationOutcome, SearchQuery,
 };
+use sazare_core::search_param::split_unescaped;
 use sazare_store::SearchExecutor;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -118,17 +119,17 @@ pub(crate) async fn do_search(
     let own = format!("{}/", base_url.trim_end_matches('/'));
     for p in query.parameters.iter_mut().filter(|p| p.param_type == sazare_core::SearchParamType::Reference) {
         if p.value.contains(&own) {
-            p.value = p.value.split(',').map(|v| v.strip_prefix(&own).unwrap_or(v)).collect::<Vec<_>>().join(",");
+            p.value = split_unescaped(&p.value, ',').into_iter().map(|v| v.strip_prefix(&own).unwrap_or(v)).collect::<Vec<_>>().join(",");
         }
     }
     for c in query.chain_parameters.iter_mut().filter(|c| c.target_param_type == sazare_core::SearchParamType::Reference) {
         if c.value.contains(&own) {
-            c.value = c.value.split(',').map(|v| v.strip_prefix(&own).unwrap_or(v)).collect::<Vec<_>>().join(",");
+            c.value = split_unescaped(&c.value, ',').into_iter().map(|v| v.strip_prefix(&own).unwrap_or(v)).collect::<Vec<_>>().join(",");
         }
     }
     for h in query.has_parameters.iter_mut().filter(|h| h.target_param_type == sazare_core::SearchParamType::Reference) {
         if h.value.contains(&own) {
-            h.value = h.value.split(',').map(|v| v.strip_prefix(&own).unwrap_or(v)).collect::<Vec<_>>().join(",");
+            h.value = split_unescaped(&h.value, ',').into_iter().map(|v| v.strip_prefix(&own).unwrap_or(v)).collect::<Vec<_>>().join(",");
         }
     }
 

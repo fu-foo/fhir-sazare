@@ -614,7 +614,7 @@ impl IndexV2 {
                 && !matches!(p.name.as_str(), "_text" | "_content")
             {
                 for (_, v) in sazare_core::search_param::prefixed_alternatives(p) {
-                    if v.split('|').next().unwrap_or("").trim().parse::<f64>().ok().is_none_or(|x| !x.is_finite()) {
+                    if sazare_core::search_param::unescape(sazare_core::search_param::split_unescaped(&v, '|')[0]).trim().parse::<f64>().ok().is_none_or(|x| !x.is_finite()) {
                         return Err(format!("Invalid number '{}' for parameter '{}'", v, p.name));
                     }
                 }
@@ -1074,11 +1074,11 @@ impl IndexV2 {
         // Each alternative with its own prefix (`gt140,lt90`).
         for (prefix, v) in sazare_core::search_param::prefixed_alternatives(p) {
             let alt = SearchParameter { prefix, ..p.clone() };
-            let v = v.as_str();
-            alternatives.extend(self.condition(pid, &kind, &alt, v)?);
+            alternatives.extend(self.condition(pid, &kind, &alt, &v)?);
+            let v = sazare_core::search_param::unescape(&v);
             if kind == "reference" && !v.contains(['/', ':', '#']) {
                 // A bare id also matches the bare-id copy of an absolute URL.
-                alternatives.push(("v_ref_text", "value = ?".to_string(), vec![Arg::Text(v.into())], None, true));
+                alternatives.push(("v_ref_text", "value = ?".to_string(), vec![Arg::Text(v)], None, true));
             }
         }
         for (t, cond, args, index, seek) in alternatives {
@@ -1120,9 +1120,9 @@ impl IndexV2 {
         Ok(Criterion { set, probe, seekable, rank, unique, equality })
     }
 
-    /// The condition on a value table for one value, its arguments, the index
-    /// to seek and whether it seeks. `None`: the value can't match (unknown
-    /// system, unparsable date).
+    /// The condition on a value table for one value (as written, escapes
+    /// kept), its arguments, the index to seek and whether it seeks. `None`:
+    /// the value can't match (unknown system, unparsable date).
     #[allow(clippy::type_complexity)]
     fn condition(
         &self,
@@ -1132,6 +1132,9 @@ impl IndexV2 {
         v: &str,
     ) -> Result<Option<(&'static str, String, Vec<Arg>, Option<&'static str>, bool)>> {
         let t = table_for(kind);
+        let written = v;
+        let v = &sazare_core::search_param::unescape(written);
+        let v = v.as_str();
         Ok(Some(match kind {
             "string" => match p.modifier.as_deref() {
                 Some("exact") => ("norm = ? AND exact = ?".into(), vec![Arg::Text(sazare_core::search_param::fold_string(v)), Arg::Text(v.into())], None, true),
@@ -1180,10 +1183,10 @@ impl IndexV2 {
             "quantity" => {
                 // `number[|system|code]`; `number||code` matches the code or
                 // the unit in any system.
-                let mut parts = v.splitn(3, '|');
-                let number = parts.next().unwrap_or("");
-                let Some((mut cond, mut args, seek)) = number_condition(p.prefix.as_deref(), number) else { return Ok(None) };
-                match (parts.next().unwrap_or(""), parts.next().unwrap_or("")) {
+                let parts = sazare_core::search_param::split_unescaped(written, '|');
+                let part = |i: usize| parts.get(i).map(|s| sazare_core::search_param::unescape(s)).unwrap_or_default();
+                let Some((mut cond, mut args, seek)) = number_condition(p.prefix.as_deref(), &part(0)) else { return Ok(None) };
+                match (part(1).as_str(), part(2).as_str()) {
                     ("", "") => {}
                     ("", code) => {
                         cond = format!("{cond} AND (code = ? OR unit = ?)");
@@ -1220,17 +1223,17 @@ impl IndexV2 {
                 // Absolute URLs, urn:, #contained: stored as text.
                 None => return Ok(Some(("v_ref_text", "value = ?".into(), vec![Arg::Text(v.into())], None, true))),
             },
-            _ => match v.split_once('|') {
-                Some((sys, "")) => {
-                    let Some(sid) = self.sid(Some(sys), false)? else { return Ok(None) };
+            _ => match sazare_core::search_param::token_parts(written) {
+                (Some(sys), code) if code.is_empty() => {
+                    let Some(sid) = self.sid(Some(&sys), false)? else { return Ok(None) };
                     ("sid = ?".into(), vec![Arg::Int(sid)], None, false)
                 }
-                Some(("", code)) => ("code = ? AND sid = 0".into(), vec![Arg::Text(code.into())], None, true),
-                Some((sys, code)) => {
-                    let Some(sid) = self.sid(Some(sys), false)? else { return Ok(None) };
-                    ("code = ? AND sid = ?".into(), vec![Arg::Text(code.into()), Arg::Int(sid)], None, true)
+                (Some(sys), code) if sys.is_empty() => ("code = ? AND sid = 0".into(), vec![Arg::Text(code)], None, true),
+                (Some(sys), code) => {
+                    let Some(sid) = self.sid(Some(&sys), false)? else { return Ok(None) };
+                    ("code = ? AND sid = ?".into(), vec![Arg::Text(code), Arg::Int(sid)], None, true)
                 }
-                None => ("code = ?".into(), vec![Arg::Text(v.into())], None, true),
+                (None, code) => ("code = ?".into(), vec![Arg::Text(code)], None, true),
             },
         }))
         .map(|o| o.map(|(cond, args, index, seek): (String, Vec<Arg>, Option<&'static str>, bool)| (t, cond, args, index, seek)))
@@ -1245,8 +1248,8 @@ impl IndexV2 {
         let mut sets = Vec::new();
         let mut probes = Vec::new();
         let mut seekable = true;
-        for v in p.value.split(',') {
-            let terms = split_text_terms(v);
+        for v in sazare_core::search_param::split_unescaped(&p.value, ',') {
+            let terms = split_text_terms(&sazare_core::search_param::unescape(v));
             if terms.is_empty() {
                 continue;
             }

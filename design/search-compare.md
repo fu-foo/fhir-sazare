@@ -46,12 +46,11 @@ fix (§5, `KNOWN_SPEC_READINGS`):
   and resource element date times do not have time zones, the servers local time zone
   should be assumed." sazare takes UTC, whatever the host's zone.
 - String search folds case and accents (NFD, combining marks dropped).
-- **Escapes are not honoured** (measured on 0.22.0, found from Carbon's review): a value
-  with `\,` or `\|` ("search.html, Escaping Search Parameters") matches nothing —
-  `Patient?family=Smith\,Jr` answers none of the Patients named `Smith,Jr`, and
-  `identifier=urn:x|a\|b` none with that identifier: the value is split on every comma
-  and bar. A defect, not a reading; milestone 1 adds the escapes to the corpus first and
-  fixes it then.
+- Escapes ("search.html, Escaping Search Parameters"): `\,` `\|` `\$` `\\` are the
+  characters. On 0.22.0 they weren't honoured (found from Carbon's review): a value was
+  split on every comma and bar, so `Patient?family=Smith\,Jr` found none of the Patients
+  named `Smith,Jr`. Milestone 1 put the escapes in the corpus first; fixed after it (one
+  function splits a value, skipping escaped separators).
 - Chains, `_has`, `_include`/`_revinclude`, `:missing`, `:not`, a reference's type
   modifier, paging and `_sort` ties.
 

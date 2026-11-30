@@ -478,11 +478,6 @@ impl<'a> V1Executor<'a> {
         // Each alternative with its own prefix (`ge2020,lt2019`); one alone
         // is searched as written.
         let alts = sazare_core::search_param::prefixed_alternatives(param);
-        if !param.value.contains(',') {
-            return self.search_parameter_single(resource_type, param, &param.value);
-        }
-
-        // Multi-value: union results across each value
         let mut union: std::collections::HashSet<String> = std::collections::HashSet::new();
         for (prefix, v) in alts {
             let alt = SearchParameter { prefix, ..param.clone() };
@@ -492,13 +487,16 @@ impl<'a> V1Executor<'a> {
         Ok(union.into_iter().collect())
     }
 
-    /// Search for a single parameter with a single value (no comma).
+    /// Search for a single parameter with a single value (an alternative, as
+    /// written: escapes kept).
     fn search_parameter_single(
         &self,
         resource_type: &str,
         param: &SearchParameter,
-        value: &str,
+        written: &str,
     ) -> Result<Vec<String>, String> {
+        let value = &sazare_core::search_param::unescape(written);
+        let value = value.as_str();
         // Full-text parameters: narrative (`_text`) or the whole resource
         // (`_content`).
         match param.name.as_str() {
@@ -514,22 +512,18 @@ impl<'a> V1Executor<'a> {
             SearchParamType::Token => {
                 // FHIR token forms: `system|code`, `code` (any system),
                 // `|code` (no system), `system|` (any code in the system).
-                match value.split_once('|') {
-                    Some((system, "")) => self
+                match sazare_core::search_param::token_parts(written) {
+                    (Some(system), code) if code.is_empty() => self
                         .index
-                        .search_token_system_only(resource_type, &param.name, system)
+                        .search_token_system_only(resource_type, &param.name, &system)
                         .map_err(|e| e.to_string()),
-                    Some(("", code)) => self
+                    (Some(system), code) if system.is_empty() => self
                         .index
-                        .search_token_no_system(resource_type, &param.name, code)
+                        .search_token_no_system(resource_type, &param.name, &code)
                         .map_err(|e| e.to_string()),
-                    Some((system, code)) => self
+                    (system, code) => self
                         .index
-                        .search_token(resource_type, &param.name, Some(system), code)
-                        .map_err(|e| e.to_string()),
-                    None => self
-                        .index
-                        .search_token(resource_type, &param.name, None, value)
+                        .search_token(resource_type, &param.name, system.as_deref(), &code)
                         .map_err(|e| e.to_string()),
                 }
             }

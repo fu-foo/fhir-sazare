@@ -377,8 +377,7 @@ impl SearchQuery {
                 let alts = alternatives(&rest);
                 if modifier.as_deref() != Some("missing")
                     && (alts.is_empty() || alts.iter().any(|q| {
-                        let q = parse_number_prefix(q).1;
-                        !matches!(q.matches('|').count(), 0 | 2) || q.split('|').next().unwrap_or("").trim().parse::<f64>().ok().is_none_or(|x| !x.is_finite())
+                        !quantity_well_formed(&parse_number_prefix(q).1)
                     }))
                 {
                     return Err(format!(
@@ -473,10 +472,7 @@ fn check_chains(
             let bad = match ty {
                 SearchParamType::Date => alts.iter().any(|d| crate::date::fhir_date_range(&parse_date_prefix(d).1).is_none()),
                 SearchParamType::Number => alts.iter().any(|n| parse_number_prefix(n).1.trim().parse::<f64>().ok().is_none_or(|x| !x.is_finite())),
-                SearchParamType::Quantity => alts.iter().any(|q| {
-                    let q = parse_number_prefix(q).1;
-                    !matches!(q.matches('|').count(), 0 | 2) || q.split('|').next().unwrap_or("").trim().parse::<f64>().ok().is_none_or(|x| !x.is_finite())
-                }),
+                SearchParamType::Quantity => alts.iter().any(|q| !quantity_well_formed(&parse_number_prefix(q).1)),
                 _ => false,
             };
             if bad || (alts.is_empty() && matches!(ty, SearchParamType::Date | SearchParamType::Number | SearchParamType::Quantity)) {
@@ -714,9 +710,62 @@ pub fn parse_number_prefix(value: &str) -> (Option<String>, String) {
     (Some("eq".to_string()), value.to_string())
 }
 
-/// The comma-separated alternatives of a value (OR), trimmed, empty ones left out.
+/// `value` split at each `sep` that isn't escaped (search.html, "Escaping
+/// Search Parameters": `\,` `\|` `\$` `\\` are the characters, not
+/// separators). The pieces keep their escapes, so a piece can be split again
+/// (an alternative into `system|code`); [`unescape`] reads a piece as written.
+pub fn split_unescaped(value: &str, sep: char) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    let mut chars = value.char_indices();
+    while let Some((i, c)) = chars.next() {
+        if c == '\\' {
+            chars.next();
+        } else if c == sep {
+            pieces.push(&value[start..i]);
+            start = i + c.len_utf8();
+        }
+    }
+    pieces.push(&value[start..]);
+    pieces
+}
+
+/// A piece of a search value as the characters it stands for: `\,` `\|`
+/// `\$` `\\` unescaped. Any other backslash is a backslash.
+pub fn unescape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut chars = value.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (c, chars.peek()) {
+            ('\\', Some(&n)) if matches!(n, ',' | '|' | '$' | '\\') => {
+                out.push(n);
+                chars.next();
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// A token alternative as `(system, code)`, unescaped: `code` has no system
+/// part, `|code` an empty one, `system|` an empty code.
+pub fn token_parts(value: &str) -> (Option<String>, String) {
+    match split_unescaped(value, '|').split_first() {
+        Some((system, rest)) if !rest.is_empty() => (Some(unescape(system)), unescape(&rest.join("|"))),
+        _ => (None, unescape(value)),
+    }
+}
+
+/// The comma-separated alternatives of a value (OR), trimmed, empty ones left
+/// out, escapes kept.
 fn alternatives(value: &str) -> Vec<&str> {
-    value.split(',').map(str::trim).filter(|v| !v.is_empty()).collect()
+    split_unescaped(value, ',').into_iter().map(str::trim).filter(|v| !v.is_empty()).collect()
+}
+
+/// A quantity value `number[|system|code]`: one piece, or three.
+fn quantity_well_formed(value: &str) -> bool {
+    let parts = split_unescaped(value, '|');
+    matches!(parts.len(), 1 | 3) && parts[0].trim().parse::<f64>().ok().is_some_and(|x| x.is_finite())
 }
 
 /// The alternatives of a date, number or quantity parameter, each with its own
@@ -726,8 +775,8 @@ fn alternatives(value: &str) -> Vec<&str> {
 pub fn prefixed_alternatives(p: &SearchParameter) -> Vec<(Option<String>, String)> {
     // Positions before dropping empty ones: in `,lt90` the `lt90` is second
     // and carries its own prefix.
-    p.value
-        .split(',')
+    split_unescaped(&p.value, ',')
+        .into_iter()
         .map(str::trim)
         .enumerate()
         .filter(|(_, v)| !v.is_empty())
@@ -1247,5 +1296,27 @@ mod tests {
         // Encounter.subject is Patient or Group: `name` on Patient only.
         let q = SearchQuery::parse_for_resource("subject.name=Ann", Some("Encounter")).unwrap();
         assert_eq!(q.chain_parameters[0].links[0].target_type, "Patient");
+    }
+
+    /// search.html, "Escaping Search Parameters": `\,` `\|` `\$` `\\` are
+    /// the characters; unescaped, `,` separates alternatives and `|` a
+    /// token's system from its code.
+    #[test]
+    fn escaped_separators_are_characters() {
+        assert_eq!(split_unescaped(r"a\,b,c", ','), [r"a\,b", "c"]);
+        // An escaped backslash doesn't escape what follows it.
+        assert_eq!(split_unescaped(r"a\\,b", ','), [r"a\\", "b"]);
+        assert_eq!(unescape(r"a\,b\|c\$d\\e"), r"a,b|c$d\e");
+        // Any other backslash is a backslash.
+        assert_eq!(unescape(r"a\nb\"), r"a\nb\");
+        assert_eq!(token_parts(r"urn:x|a\|b"), (Some("urn:x".into()), "a|b".into()));
+        assert_eq!(token_parts(r"a\|b"), (None, "a|b".into()));
+        assert_eq!(token_parts(r"|a\,b"), (Some(String::new()), "a,b".into()));
+        let q = SearchQuery::parse_for_resource(r"family=Smith\,Jr,Ng&identifier=a\,b", Some("Patient")).unwrap();
+        assert_eq!(prefixed_alternatives(&q.parameters[0]), [(None, r"Smith\,Jr".to_string()), (None, "Ng".to_string())]);
+        assert_eq!(prefixed_alternatives(&q.parameters[1]).len(), 1);
+        // A quantity's pipes count only unescaped.
+        assert!(SearchQuery::parse_for_resource(r"value-quantity=5|urn:u\|x|mg", Some("Observation")).is_ok());
+        assert!(SearchQuery::parse_for_resource(r"value-quantity=5\|mg", Some("Observation")).is_err());
     }
 }
