@@ -1,6 +1,6 @@
 # Search compared with others
 
-Status: **draft for review** · Target: before 1.0 · Author: Claude Code, with the maintainer
+Status: **draft, revision 2** (after Opus's review; quotations checked against R4 search.html and datatypes.html) · Target: before 1.0 · Author: Claude Code, with the maintainer
 
 ## 1. Why
 
@@ -17,14 +17,34 @@ copies broken many ways, against the HL7 validator (`ci/validator_compare.py`,
 - Inferno (US Core v7, v8) runs searches, but a few per resource type, on its own seed
   data, and mostly checks that what comes back matches — not that nothing is missing.
 
-Places where a reading was taken, each a guess until something outside sazare is asked:
+Places where a reading was taken. Some are where search.html says two things, or leaves
+the choice to the system; there sazare's reading is a choice to state, not a defect to
+fix (§5, `KNOWN_SPEC_READINGS`):
 
-- `number` with `gt`/`lt`/`sa`/`eb` compares the stored value with the search value as a
-  point (`val > 100`); `eq` uses the implied range (`[99.5, 100.5)`). search.html words
-  every prefix in ranges.
-- `ap` on a date: a window of `max_span` before the search value; on a number, 10% or
-  the precision, whichever is wider.
-- A date without a timezone is taken as UTC.
+- `number` with `gt`/`lt`/`ge`/`le`/`sa`/`eb` compares the stored value with the search
+  value as a point (`val > 100`); `eq` and `ne` use the implied range (`[99.5, 100.5)`).
+  search.html says both:
+  - the prefix table: "gt — the range above the search value intersects (i.e. overlaps)
+    with the range of the target value", and "The range interpretation is provided for
+    decimals and dates";
+  - the number section: "gt100 — Values that are greater than exactly 100", and "When a
+    comparison prefix in the set lgt, lt, ge, le, sa & eb is provided, the implicit
+    precision of the number is ignored, and they are treated as if they have arbitrarily
+    high precision".
+
+  A stored `100` searched with `gt100` matches by the table, not by the number section.
+  sazare follows the number section.
+- `ap`: "the recommended value for the approximation is 10% of the stated value (or for a
+  date, 10% of the gap between now and the date), but systems may choose other values".
+  sazare: on a number, 10% or the precision, whichever is wider; on a date, a window of
+  `max_span` before the search value (not 10% of the gap to now).
+- Time zones. A dateTime with a time carries one ("If hours and minutes are specified, a
+  time zone SHALL be populated", datatypes.html), so what's left is a value with only a
+  date (year, month or day) and a search value sent without an offset (the client
+  "SHOULD provide a time zone if the time part is present"). search.html: "Dates do not
+  have time zones, and time zones should not be considered. Where both search parameters
+  and resource element date times do not have time zones, the servers local time zone
+  should be assumed." sazare takes UTC, whatever the host's zone.
 - String search folds case and accents (NFD, combining marks dropped).
 - Chains, `_has`, `_include`/`_revinclude`, `:missing`, `:not`, a reference's type
   modifier, paging and `_sort` ties.
@@ -42,8 +62,11 @@ Goals
     depth — the range rules of `date`, `number` and `quantity` (every prefix × the
     precision of the search value × values at the boundaries), and string folding,
     on a corpus made for it. HAPI's reading of these is a reading too.
-- Where they differ, the specification decides, and a difference from HAPI is listed
-  with the text it rests on (`KNOWN_HAPI_DIFFS`), like `KNOWN_SAZARE_ONLY` for writes.
+- Where they differ and the specification says one thing, it decides, and a difference
+  from HAPI is listed with the sentence it rests on (`KNOWN_HAPI_DIFFS`), like
+  `KNOWN_SAZARE_ONLY` for writes. Where it says two things or leaves the choice to the
+  system (§1), nothing is HAPI's error: the reading sazare takes is listed in
+  `KNOWN_SPEC_READINGS`, with both sentences, the reading and why, and what HAPI does.
 - Each count says what it covered (CLAUDE.md): per parameter type × modifier × prefix,
   how many searches, how many matched something in both. A search both answer with
   nothing proves little; the share of empty answers is reported and kept low.
@@ -109,13 +132,17 @@ something:
 - **Order** (`_sort`): HAPI's ties and its place for missing values aren't the
   specification's, so the order is checked against the reference — non-decreasing in
   the sort key it computes — and the set against HAPI.
+- **`ap`** is not compared with HAPI: its width is the system's choice, and on a date it
+  moves with "now", so an answer depends on when CI runs. The reference checks sazare
+  against sazare's own stated reading, with "now" fixed.
 - **Errors**: a search sazare refuses (400) is compared with nothing; it is counted and
   must be one of the unsupported features (§2), else it is a failure.
 - `_lastUpdated` differs between the servers by nature (each sets its own), so it is
   compared only with the reference, on sazare's own `meta.lastUpdated`.
 
 Exit 1 when sazare differs from the reference anywhere the reference covers; differs
-from HAPI in a way not in `KNOWN_HAPI_DIFFS`; or a listed difference no longer occurs (a
+from HAPI in a way not in `KNOWN_HAPI_DIFFS` or `KNOWN_SPEC_READINGS`; or a listed
+difference no longer occurs (a
 list kept current, like `KNOWN_INVALID`). A ratchet (`ci/search_baseline.json`) holds the
 coverage counts, so a change that searches less fails too.
 
@@ -132,8 +159,19 @@ coverage counts, so a change that searches less fails too.
   - `client_id_strategy: ANY` — the examples' ids are kept;
   - referential integrity off on write and delete — the examples point at resources
     they don't include;
+  - `auto_create_placeholder_reference_targets: false` — otherwise a reference to a
+    resource not loaded may create a placeholder, which then turns up in searches;
+  - quantity normalization (`normalized_quantity_search_level`) set, not left to the
+    default: sazare converts no units;
+  - whether contained resources are indexed (`index_contained_resources`) set to what
+    sazare does, or chains differ for that alone;
+  - HAPI's string index truncates long values: the boundary corpus has long strings,
+    and a difference there is listed;
   - `TZ=UTC` in the container — dates without an offset read alike (§1);
   - default and maximum page size set to what sazare uses, so paging is compared too.
+
+  Each key name and default is to be confirmed in v8.12's `application.yaml` (these are
+  from memory).
 - HAPI's search parameters are R4's, with fixes of its own to some expressions; a
   difference caused by one of those is listed with the expression R4 gives.
 
@@ -141,7 +179,18 @@ coverage counts, so a change that searches less fails too.
 
 `ci/search_reference.py`. Written from search.html — the prefix table, the sections on
 number, date, quantity and string, and their examples — not from sazare's code, and
-quoting the sentence each rule comes from. It evaluates one parameter at a time, on
+quoting the sentence each rule comes from.
+
+It is written by the same hand as the engine, so it could share the engine's reading —
+the trap `differential_tests.rs` is in. Two guards:
+
+- **search.html's own examples are its first tests**, as written there: the number rows
+  (`100` is `[99.5 … 100.5)`, `100.00`, `1e2`, `gt100`…), the date rows (`eq2013-01-14`
+  matches `2013-01-14T10:00` and not `2013-01-15T00:00`; `lt2013-01-14T10:00` matches
+  `2013-01-14`; the `sa`/`eb` Periods…), the quantity rows. No one's reading stands
+  between them and the specification.
+- **It is reviewed against search.html** by an external reviewer (Opus or Carbon)
+  before it is compared with sazare. It evaluates one parameter at a time, on
 values it extracts itself with a few lines per parameter of the boundary corpus (the
 paths there are plain on purpose: extraction across all parameters is HAPI's part).
 
@@ -174,10 +223,16 @@ results.
 ## 10. Decisions for the maintainer
 
 1. HAPI pinned at v8.12.0-2 (stable two months), newest monthly — or v9.0.0-1 now?
-2. When the reference and HAPI disagree, the reference (the specification) decides and
-   HAPI's reading is listed. Agreed?
-3. Dates without an offset: UTC on both sides, or the server's local time, as
-   search.html allows? (sazare takes UTC; making it a setting would be a promise —
-   rule 7.)
+   (Opus: v8.12.0-2; a four-day-old major makes HAPI's bugs hard to tell from sazare's.)
+2. Where the specification says one thing, it decides and HAPI's reading is listed
+   (`KNOWN_HAPI_DIFFS`); where it says two or leaves it to the system, sazare's choice
+   is listed (`KNOWN_SPEC_READINGS`). Agreed? (Opus: yes, so split.)
+3. A date-only value, or a search value without an offset: UTC (sazare now; answers
+   don't depend on the host), or the host's zone (search.html: "the servers local time
+   zone should be assumed")? UTC departs from that SHOULD and goes in
+   `KNOWN_SPEC_READINGS` and the README; a setting would be a promise (rule 7).
+   (Opus: UTC, no setting.)
 4. Synthea in milestone 3 (Apache-2.0, generated in CI, nothing checked in), or the R4
-   examples and the boundary corpus only?
+   examples and the boundary corpus only? (Opus: yes — pinned release and seed, a few
+   dozen patients first, CI time measured before more; what either server refuses is
+   listed, which the write comparison can use too.)
