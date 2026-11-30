@@ -28,7 +28,7 @@ Commands:
   run       Run in the foreground (for Docker, systemd, launchd, brew services)
   logs      Print the background server's log (-f to follow, -n <lines>)
   backup    Write a consistent copy of the databases: backup <dir>
-  check     List stored resources that don't meet the R4 rules writes are checked with
+  check     List stored resources that don't meet the checks writes make (R4, profiles)
             (they read as before; an update of one is refused until it is fixed)
   auth      Credentials for config.yaml:
               auth hash-password [user]   prompt for a password (12+ characters), print password_hash
@@ -451,40 +451,10 @@ async fn serve(args: Vec<String>) {
         std::process::exit(1);
     });
 
-    // Load profiles
-    let mut profile_registry = ProfileRegistry::new();
-    let us_core_profiles = ProfileLoader::get_embedded_us_core_profiles();
-    profile_registry.load_profiles(us_core_profiles);
-
-    // Load custom profiles from profiles/ directory if it exists (this is how
-    // JP Core or any other IG is supplied now — drop the package's profiles in).
-    // Validation against US Core remains the only built-in conformance claim.
-    match ProfileLoader::load_from_directory(config.ig_dir().join("profiles")) {
-        Ok(custom_profiles) if !custom_profiles.is_empty() => {
-            tracing::info!("Loading {} custom profiles", custom_profiles.len());
-            profile_registry.load_profiles(custom_profiles);
-        }
-        Ok(_) => {}
-        Err(e) => {
-            tracing::warn!("Failed to load custom profiles: {}", e);
-        }
-    }
-
-    // Default profiles: validate resources that declare no meta.profile
-    // against a configured profile (e.g. JP Core's JP_Patient). A profile that
-    // isn't loaded is a configuration error — fail loudly rather than silently
-    // skipping the validation the operator asked for.
-    let mode = match config.validation.default_profile_mode {
-        sazare_server::config::DefaultProfileModeSetting::Enforce => DefaultProfileMode::Enforce,
-        sazare_server::config::DefaultProfileModeSetting::Warn => DefaultProfileMode::Warn,
-    };
-    for (resource_type, url) in &config.validation.default_profiles {
-        if let Err(e) = profile_registry.set_default_profile(resource_type, url, mode) {
-            tracing::error!("Invalid validation.default_profiles: {}", e);
-            std::process::exit(1);
-        }
-        tracing::info!("Default profile for {}: {} ({:?})", resource_type, url, mode);
-    }
+    let (profile_registry, terminology_registry) = validation_registries(&config).unwrap_or_else(|e| {
+        tracing::error!("{}", e);
+        std::process::exit(1);
+    });
 
     // Load custom search parameters from searchparameters/ if it exists. Each is
     // a FHIR SearchParameter resource whose `expression` is compiled by the
@@ -503,21 +473,6 @@ async fn serve(args: Vec<String>) {
             }
         }
         Err(e) => tracing::warn!("Failed to load custom search parameters: {}", e),
-    }
-
-    // Load IG terminology from terminology/ if it exists (CodeSystems and
-    // ValueSets, e.g. JP Core's package plus jpfhir-terminology). Only fully
-    // resolvable ValueSets are registered; bindings to the rest stay unchecked.
-    let mut terminology_registry = TerminologyRegistry::new();
-    match ProfileLoader::load_terminology_directory(config.ig_dir().join("terminology"), &mut terminology_registry) {
-        Ok(Some(s)) => tracing::info!(
-            "Terminology: {} code systems, {} value sets loaded ({} value sets not fully resolvable, left unchecked)",
-            s.code_systems,
-            s.value_sets,
-            s.value_sets_skipped
-        ),
-        Ok(None) => {}
-        Err(e) => tracing::warn!("Failed to load terminology: {}", e),
     }
 
     // Auto-reindex if the search index is empty (fresh deploy, or after an index wipe
@@ -975,9 +930,66 @@ fn run_backup(config: &ServerConfig, dir: &std::path::Path) -> i32 {
     0
 }
 
-/// `check`: every stored resource against the R4 rules (elements, types,
-/// required elements, primitive formats, choices, empty values), and
-/// conditional references stored unresolved. Read-only,
+/// What writes are validated with: the built-in US Core profiles, the IG's
+/// profiles and terminology (`ig_dir`), and the default profiles. The server
+/// and `check` both load it here, so `check` lists what a write refuses.
+fn validation_registries(config: &ServerConfig) -> Result<(ProfileRegistry, TerminologyRegistry), String> {
+    // Load profiles
+    let mut profile_registry = ProfileRegistry::new();
+    let us_core_profiles = ProfileLoader::get_embedded_us_core_profiles();
+    profile_registry.load_profiles(us_core_profiles);
+
+    // Load custom profiles from profiles/ directory if it exists (this is how
+    // JP Core or any other IG is supplied now — drop the package's profiles in).
+    // Validation against US Core remains the only built-in conformance claim.
+    match ProfileLoader::load_from_directory(config.ig_dir().join("profiles")) {
+        Ok(custom_profiles) if !custom_profiles.is_empty() => {
+            tracing::info!("Loading {} custom profiles", custom_profiles.len());
+            profile_registry.load_profiles(custom_profiles);
+        }
+        Ok(_) => {}
+        Err(e) => {
+            tracing::warn!("Failed to load custom profiles: {}", e);
+        }
+    }
+
+    // Default profiles: validate resources that declare no meta.profile
+    // against a configured profile (e.g. JP Core's JP_Patient). A profile that
+    // isn't loaded is a configuration error — fail loudly rather than silently
+    // skipping the validation the operator asked for.
+    let mode = match config.validation.default_profile_mode {
+        sazare_server::config::DefaultProfileModeSetting::Enforce => DefaultProfileMode::Enforce,
+        sazare_server::config::DefaultProfileModeSetting::Warn => DefaultProfileMode::Warn,
+    };
+    for (resource_type, url) in &config.validation.default_profiles {
+        if let Err(e) = profile_registry.set_default_profile(resource_type, url, mode) {
+            return Err(format!("Invalid validation.default_profiles: {e}"));
+        }
+        tracing::info!("Default profile for {}: {} ({:?})", resource_type, url, mode);
+    }
+
+    // Load IG terminology from terminology/ if it exists (CodeSystems and
+    // ValueSets, e.g. JP Core's package plus jpfhir-terminology). Only fully
+    // resolvable ValueSets are registered; bindings to the rest stay unchecked.
+    let mut terminology_registry = TerminologyRegistry::new();
+    match ProfileLoader::load_terminology_directory(config.ig_dir().join("terminology"), &mut terminology_registry) {
+        Ok(Some(s)) => tracing::info!(
+            "Terminology: {} code systems, {} value sets loaded ({} value sets not fully resolvable, left unchecked)",
+            s.code_systems,
+            s.value_sets,
+            s.value_sets_skipped
+        ),
+        Ok(None) => {}
+        Err(e) => tracing::warn!("Failed to load terminology: {}", e),
+    }
+
+    Ok((profile_registry, terminology_registry))
+}
+
+/// `check`: every stored resource against what a write is validated with —
+/// the R4 rules (elements, types, required elements, primitive formats,
+/// choices, empty values, required bindings) and its declared or default
+/// profile — and conditional references stored unresolved. Read-only,
 /// safe while the server runs, and before an upgrade (no migration). Exit 1
 /// when any doesn't fit.
 fn run_check(config: &ServerConfig) -> i32 {
@@ -986,13 +998,20 @@ fn run_check(config: &ServerConfig) -> i32 {
         eprintln!("No store at {}", path.display());
         return 1;
     }
+    let (profiles, terminology) = match validation_registries(config) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("{e}");
+            return 1;
+        }
+    };
     let (mut checked, mut failing) = (0usize, 0usize);
     let scanned = sazare_store::scan_resources(&path, |rt, id, value| {
         checked += 1;
         let problems = match serde_json::from_str::<serde_json::Value>(value) {
             Ok(v) => {
-                let mut p = match sazare_core::validation::structure::validate(&v) {
-                    Ok(()) => vec![],
+                let mut p = match sazare_core::validation::validate_resource_all_phases(&v, &profiles, &terminology) {
+                    Ok(_) => vec![],
                     Err(o) => o.issue.into_iter().filter_map(|i| i.diagnostics).collect::<Vec<_>>(),
                 };
                 // Stored before writes resolved them: a reference nothing follows.
@@ -1017,14 +1036,14 @@ fn run_check(config: &ServerConfig) -> i32 {
     }
     if failing == 0 {
         if checked == 1 {
-            eprintln!("The 1 resource meets the R4 rules.");
+            eprintln!("The 1 resource meets the checks writes make.");
         } else {
-            eprintln!("All {checked} resources meet the R4 rules.");
+            eprintln!("All {checked} resources meet the checks writes make.");
         }
         0
     } else {
         eprintln!(
-            "{failing} of {checked} resources don't meet the R4 rules. They read as before; an update of one is \
+            "{failing} of {checked} resources don't meet the checks writes make. They read as before; an update of one is \
              refused until it is fixed."
         );
         1

@@ -57,6 +57,10 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   a profile that isn't loaded is logged once. Only for what was stored: a conditional
   create that found its match answers none. Still accepted, as the HL7 validator
   accepts it ("has not been checked").
+- **`sazare-server check` lists what a write refuses**, not only the R4 rules: also a
+  declared profile's checks (US Core's built in, the IG's in `ig_dir`) and a default
+  profile in `enforce` mode, loaded as the server loads them. Before, a resource stored
+  breaking its declared profile wasn't listed (exit 0), though an update of it was refused.
 
 ### Added
 - CI compares the checks of declared profiles with the HL7 validator
