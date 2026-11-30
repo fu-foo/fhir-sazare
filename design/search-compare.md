@@ -1,6 +1,6 @@
 # Search compared with others
 
-Status: **draft, revision 2** (after Opus's review; quotations checked against R4 search.html and datatypes.html) · Target: before 1.0 · Author: Claude Code, with the maintainer
+Status: **draft, revision 2** (after Opus's and Carbon's reviews; quotations checked against R4 search.html and datatypes.html) · Target: before 1.0 · Author: Claude Code, with the maintainer
 
 ## 1. Why
 
@@ -46,6 +46,12 @@ fix (§5, `KNOWN_SPEC_READINGS`):
   and resource element date times do not have time zones, the servers local time zone
   should be assumed." sazare takes UTC, whatever the host's zone.
 - String search folds case and accents (NFD, combining marks dropped).
+- **Escapes are not honoured** (measured on 0.22.0, found from Carbon's review): a value
+  with `\,` or `\|` ("search.html, Escaping Search Parameters") matches nothing —
+  `Patient?family=Smith\,Jr` answers none of the Patients named `Smith,Jr`, and
+  `identifier=urn:x|a\|b` none with that identifier: the value is split on every comma
+  and bar. A defect, not a reading; milestone 1 adds the escapes to the corpus first and
+  fixes it then.
 - Chains, `_has`, `_include`/`_revinclude`, `:missing`, `:not`, a reference's type
   modifier, paging and `_sort` ties.
 
@@ -98,7 +104,11 @@ same files into the reference.
      start, an end, both;
    - numbers and quantities with different precisions (`100`, `100.0`, `1e2`,
      `99.95`), negative values, zero; quantities with and without system and code;
-   - strings with case, accents, CJK and leading/trailing spaces.
+   - strings with case, accents, CJK and leading/trailing spaces;
+   - values with the characters search escapes (`,` `|` `$` `\`), searched escaped;
+   - resources with several values in one element (an Observation with two categories,
+     a Patient with two names): `:not=A` and `ne` must leave out a resource with A even
+     if it also has B.
 3. **Synthea** (pinned release and seed, generated in CI): volume and realistic links
    for chains, `_has`, includes and paging (patients with hundreds of Observations).
    Milestone 3.
@@ -118,6 +128,10 @@ something:
 - For `date`/`number`/`quantity`: each of the nine prefixes × the precisions of the
   search value × values just before, at and after a boundary seen in the data.
 - Combinations: two parameters (AND), a comma list (OR), a parameter given twice.
+- The common parameters named, not left to the CapabilityStatements, which may not list
+  them per type: `_id`, `_profile`, `_tag`, `_security`.
+- A share of the searches also sent as `POST [type]/_search` (form-encoded), the ones with
+  spaces, escapes and repeated parameters among them: the same ids as the GET.
 - Chains (one to four hops, typed and untyped), `_has`, `_include`/`_revinclude` —
   from references present in the data.
 - `_sort` on each sortable parameter, ascending and descending; `_count` small (7) so
@@ -127,8 +141,11 @@ something:
 ## 5. Comparing
 
 - **Ids**: follow `next` to the end; the set of `search.mode = match` ids must be the
-  same; no id twice across pages; every page but the last is full.
-- **Included** resources (`search.mode = include`): the same set, separately.
+  same; no id twice across pages; on every page but the last, the number of `match`
+  entries is `_count` (includes don't count toward it).
+- **Included** resources (`search.mode = include`): the same set, separately; and no
+  `(type, id)` twice on a page — two matches pointing at one resource, a match that is
+  also included.
 - **Order** (`_sort`): HAPI's ties and its place for missing values aren't the
   specification's, so the order is checked against the reference — non-decreasing in
   the sort key it computes — and the set against HAPI.
@@ -155,14 +172,19 @@ coverage counts, so a change that searches less fails too.
   - `fhir_version: R4`;
   - `reuse_cached_search_results_millis: -1` — otherwise a repeated search may answer
     from a cache filled before the data was loaded;
-  - `index_missing_fields: ENABLED` — otherwise `:missing` isn't answered;
+  - missing fields indexed (`index_missing_fields: ENABLED`, or
+    `enable_index_missing_fields: true` in some versions) — otherwise `:missing` isn't
+    answered; a control search with `:missing=true` that must find something confirms it
+    took effect;
+  - `allow_external_references: true` — the examples have absolute references
+    (`http://example.org/…`), which referential integrity off may not cover;
   - `client_id_strategy: ANY` — the examples' ids are kept;
   - referential integrity off on write and delete — the examples point at resources
     they don't include;
   - `auto_create_placeholder_reference_targets: false` — otherwise a reference to a
     resource not loaded may create a placeholder, which then turns up in searches;
-  - quantity normalization (`normalized_quantity_search_level`) set, not left to the
-    default: sazare converts no units;
+  - quantity normalization (`normalized_quantity_search_level`) off, set rather than
+    left to the default: sazare converts no units, and with it on `1000 mg` matches `1 g`;
   - whether contained resources are indexed (`index_contained_resources`) set to what
     sazare does, or chains differ for that alone;
   - HAPI's string index truncates long values: the boundary corpus has long strings,
@@ -223,16 +245,21 @@ results.
 ## 10. Decisions for the maintainer
 
 1. HAPI pinned at v8.12.0-2 (stable two months), newest monthly — or v9.0.0-1 now?
-   (Opus: v8.12.0-2; a four-day-old major makes HAPI's bugs hard to tell from sazare's.)
+   (Opus and Carbon: v8.12.0-2; a four-day-old major makes HAPI's bugs hard to tell from
+   sazare's.)
 2. Where the specification says one thing, it decides and HAPI's reading is listed
    (`KNOWN_HAPI_DIFFS`); where it says two or leaves it to the system, sazare's choice
-   is listed (`KNOWN_SPEC_READINGS`). Agreed? (Opus: yes, so split.)
+   is listed (`KNOWN_SPEC_READINGS`). Agreed? (Opus: yes, so split. Carbon: yes.)
 3. A date-only value, or a search value without an offset: UTC (sazare now; answers
    don't depend on the host), or the host's zone (search.html: "the servers local time
    zone should be assumed")? UTC departs from that SHOULD and goes in
    `KNOWN_SPEC_READINGS` and the README; a setting would be a promise (rule 7).
-   (Opus: UTC, no setting.)
+   (Opus and Carbon: UTC, no setting. Carbon: the index stores dates as numbers, so a
+   zone taken from the host would make a data directory moved between hosts, or a DST
+   change, answer differently from what was indexed.)
 4. Synthea in milestone 3 (Apache-2.0, generated in CI, nothing checked in), or the R4
    examples and the boundary corpus only? (Opus: yes — pinned release and seed, a few
    dozen patients first, CI time measured before more; what either server refuses is
-   listed, which the write comparison can use too.)
+   listed, which the write comparison can use too. Carbon: yes — the R4 examples have a
+   resource or two per patient; paging over `_count=7`, chains, `_has` and includes
+   pointing at one patient need a patient with many.)
