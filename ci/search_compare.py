@@ -55,24 +55,33 @@ KNOWN_HAPI_DIFFS = {
         "search.html, number: \"[parameter]=100 ... searching for values in the range [99.5 ... 100.5)\"; "
         "RiskAssessment/genetic holds 0.000168, which HAPI doesn't find",
     "RiskAssessment?probability=0.001089": "as 0.000168: RiskAssessment/genetic holds 0.001089",
-}
-# HAPI against the known answer of the comparison's own resources.
-KNOWN_HAPI_EXPECTED = {
-    r"Patient?family=Back\\Slash": r"HAPI finds nothing for an escaped backslash in a string (search.html, "
+    r"Patient?family=Zzsc\\Slash": r"HAPI finds nothing for an escaped backslash in a string (search.html, "
                                     r"Escaping: '\\' is a backslash); in a token (identifier=...|a\\b) it does",
 }
-KNOWN_HAPI_DIFFS.update(KNOWN_HAPI_EXPECTED)
 
 # Where search.html says two things or leaves the choice to the system: the
-# reading sazare takes (design/search-compare.md, §1). None differs from HAPI
-# yet: dates without a zone are read as UTC on both sides here (HAPI runs with
-# TZ=UTC; the design, §10.3); milestone 2's reference checks the readings.
-KNOWN_SPEC_READINGS = {}
+# reading sazare takes (design/search-compare.md, §1), each checked on a
+# search of the comparison's own resources whose answer follows the reading.
+KNOWN_SPEC_READINGS = {
+    "Observation?date=1931-01-02": "A date compared with a time that has a zone. search.html: \"Dates do not have "
+        "time zones, and time zones should not be considered. Where both search parameters and resource element "
+        "date times do not have time zones, the servers local time zone should be assumed.\" sazare reads the "
+        "date as a UTC day (the design, decision 3), so 1931-01-01T23:30-05:00 (04:30Z) is on 1931-01-02. HAPI "
+        "(even with TZ=UTC) compares the date the time is written on, 1931-01-01, and finds nothing — the zone "
+        "'not considered'. Both are readings of the same sentence.",
+    "Observation?date=1931-01-02T04:30:00": "A search value without an offset is read as UTC (as above; the "
+        "client \"SHOULD provide a time zone if the time part is present\").",
+}
 # sazare's defects, found by this comparison: to be fixed, not to stay.
 KNOWN_SAZARE_DEFECTS = {
     # A rule: a value with \, or \| (search.html, "Escaping Search
     # Parameters") is split on every comma and bar (index_v2.rs).
+    # Provisional and broad: removed with its key when escapes are fixed.
     "escape": "escapes not honoured",
+    # _profile is a uri (R4) handled as a token: the | of a version is taken
+    # for system|code, so a profile declared with its version isn't found.
+    "Patient?_profile=http://example.org/StructureDefinition/sc-p|1.0":
+        "a profile declared with its version (url|1.0) isn't found (found by Carbon's review)",
     # Hand-written definitions (search_param_registry.rs) take precedence over
     # the R4 expressions and leave parts of them out.
     "DocumentReference?identifier=urn:ietf:rfc:3986|urn:oid:1.3.6.1.4.1.21367.2005.3.7":
@@ -98,16 +107,45 @@ KNOWN_SAZARE_DEFECTS = {
 # Resources of the comparison's own: values with the characters search escapes
 # (search.html, "Escaping Search Parameters"), and a control without them.
 OWN = [
-    {"resourceType": "Patient", "id": "sc-plain", "name": [{"family": "Smith"}],
+    # Values search escapes (search.html, "Escaping Search Parameters"); the
+    # family names share a prefix nothing else has, so `family=Zzsc` has a
+    # known answer too (a string matches from its start).
+    {"resourceType": "Patient", "id": "sc-plain", "name": [{"family": "Zzsc"}],
      "identifier": [{"system": "urn:sazare:search", "value": "a"}]},
-    {"resourceType": "Patient", "id": "sc-comma", "name": [{"family": "Smith,Jr"}],
+    {"resourceType": "Patient", "id": "sc-comma", "name": [{"family": "Zzsc,Jr"}],
      "identifier": [{"system": "urn:sazare:search", "value": "a,b"}]},
-    {"resourceType": "Patient", "id": "sc-bar", "name": [{"family": "Bar|Pipe"}],
+    {"resourceType": "Patient", "id": "sc-bar", "name": [{"family": "Zzsc|Pipe"}],
      "identifier": [{"system": "urn:sazare:search", "value": "a|b"}]},
-    {"resourceType": "Patient", "id": "sc-dollar", "name": [{"family": "Dollar$Sign"}],
+    {"resourceType": "Patient", "id": "sc-dollar", "name": [{"family": "Zzsc$Sign"}],
      "identifier": [{"system": "urn:sazare:search", "value": "a$b"}]},
-    {"resourceType": "Patient", "id": "sc-backslash", "name": [{"family": "Back\\Slash"}],
+    {"resourceType": "Patient", "id": "sc-backslash", "name": [{"family": "Zzsc\\Slash"}],
      "identifier": [{"system": "urn:sazare:search", "value": "a\\b"}]},
+    # A profile declared with its version (not loaded: stored with a warning).
+    {"resourceType": "Patient", "id": "sc-profile",
+     "meta": {"profile": ["http://example.org/StructureDefinition/sc-p|1.0"]}},
+    # 1931-01-02T04:30Z, written with an offset: found on 1931-01-02 when a
+    # date without a zone is read as UTC (KNOWN_SPEC_READINGS), not on a host
+    # west of Greenwich.
+    {"resourceType": "Observation", "id": "sc-utc", "status": "final", "code": {"text": "sc-utc"},
+     "effectiveDateTime": "1931-01-01T23:30:00-05:00"},
+]
+
+# Searches of the comparison's own resources, each with the answer search.html
+# (or, for KNOWN_SPEC_READINGS, sazare's stated reading) gives.
+OWN_SEARCHES = [
+    ("Patient", "family", "string", "Zzsc", {"sc-plain", "sc-comma", "sc-bar", "sc-dollar", "sc-backslash"}),
+    ("Patient", "family", "string", r"Zzsc\,Jr", {"sc-comma"}),
+    ("Patient", "family", "string", r"Zzsc\|Pipe", {"sc-bar"}),
+    ("Patient", "family", "string", r"Zzsc\$Sign", {"sc-dollar"}),
+    ("Patient", "family", "string", r"Zzsc\\Slash", {"sc-backslash"}),
+    ("Patient", "identifier", "token", "urn:sazare:search|a", {"sc-plain"}),
+    ("Patient", "identifier", "token", r"urn:sazare:search|a\,b", {"sc-comma"}),
+    ("Patient", "identifier", "token", r"urn:sazare:search|a\|b", {"sc-bar"}),
+    ("Patient", "identifier", "token", r"urn:sazare:search|a\$b", {"sc-dollar"}),
+    ("Patient", "identifier", "token", r"urn:sazare:search|a\\b", {"sc-backslash"}),
+    ("Patient", "_profile", "token", "http://example.org/StructureDefinition/sc-p|1.0", {"sc-profile"}),
+    ("Observation", "date", "date", "1931-01-02", {"sc-utc"}),
+    ("Observation", "date", "date", "1931-01-02T04:30:00", {"sc-utc"}),
 ]
 
 
@@ -311,6 +349,19 @@ def search_values(kind, v, target):
     return []
 
 
+def refs_as_written(r, p, rt, kind):
+    """Every reference a resource holds for parameter `p`, versioned ones too."""
+    if kind != "reference" or not p or not p.get("expression"):
+        return []
+    out = []
+    for segs, ty, target in parts(p["expression"], rt):
+        for v in walk(r, segs, ty):
+            ref = v.get("reference") if isinstance(v, dict) else None
+            if isinstance(ref, str) and (not target or ref.startswith(target + "/")):
+                out.append(ref)
+    return out
+
+
 def capability(base):
     s, cs = request("GET", f"{base}/metadata")
     out = {}
@@ -331,6 +382,9 @@ def build(defs, loaded, sazare, hapi):
             sp[(b, p["code"])] = p
     caps = capability(sazare), capability(hapi)
     searches, empty = [], {}
+    # A reference or a profile is matched as written: the resources holding
+    # it are the answer, known from the data.
+    holders = collections.defaultdict(set)
     for rt in sorted(by_type):
         names = set(caps[0].get(rt, {})) & set(caps[1].get(rt, {}))
         for name in sorted(names | set(COMMON)):
@@ -341,6 +395,8 @@ def build(defs, loaded, sazare, hapi):
             for r in by_type[rt]:
                 if name == "_id":
                     vals = [r["id"]]
+                elif name == "_profile":
+                    vals = [p for p in r.get("meta", {}).get("profile", []) if "," not in p]
                 elif name in ("_tag", "_security"):
                     vals = [x for c in r.get("meta", {}).get(name[1:], []) for x in search_values("token", c, None)]
                 elif (rt, name) in sp and sp[(rt, name)].get("expression"):
@@ -355,52 +411,44 @@ def build(defs, loaded, sazare, hapi):
                 else:
                     vals = []
                 found += [v for v in vals if v not in found]
+                if kind == "reference" or name == "_profile":
+                    # A versioned reference (Patient/x/_history/1) is
+                    # found by its unversioned form too, by both servers.
+                    for v in vals + [x.split("/_history/")[0] for x in refs_as_written(r, sp.get((rt, name)), rt, kind)]:
+                        holders[(rt, name, v)].add(r["id"])
             if not found:
                 empty[f"{rt}?{name}"] = kind
                 continue
             pick = sorted(found)
             chosen = [pick[0], pick[len(pick) // 2], pick[-1]][:PER_PARAM]
             for v in dict.fromkeys(chosen):
-                searches.append((rt, name, kind, v))
+                searches.append((rt, name, kind, v, holders.get((rt, name, v))))
     return searches, empty
-
-
-def own_searches():
-    """The comparison's own resources, always searched, each with the answer
-    search.html gives: an escaped value finds the resource holding it
-    ("\\," is a comma, "\\\\" a backslash...); `family=Smith` finds Smith and
-    Smith,Jr (a string matches from its start)."""
-    out = []
-    for r in OWN:
-        family = r["name"][0]["family"]
-        expected = {x["id"] for x in OWN if x["name"][0]["family"].lower().startswith(family.lower())}
-        out.append(("Patient", "family", "string", escape(family), expected))
-        i = r["identifier"][0]
-        out.append(("Patient", "identifier", "token", f"{i['system']}|{escape(i['value'])}", {r["id"]}))
-    return out
 
 
 # --- compare ------------------------------------------------------------------
 
 PAGE = 100  # both servers' default page size (ci/hapi/application.yaml)
+SMALL_PAGE = 7  # an answer longer than this is fetched again in pages of 7
 
 
-def all_ids(base, rt, query):
-    """The ids of the matches over every page, or an error. Every page but
-    the last holds a full page of matches (includes don't count)."""
-    url = f"{base}/{rt}?{query}"
-    ids, seen_pages = [], 0
+def all_ids(base, rt, query, page=PAGE):
+    """The ids of the matches over every page, or an error: an id twice
+    across pages, or a page before the last without `page` matches (includes
+    don't count)."""
+    url = f"{base}/{rt}?{query}" + (f"&_count={page}" if page != PAGE else "")
+    ids, pages = [], 0
     while url:
         s, b = request("GET", url)
         if s != 200 or not isinstance(b, dict) or b.get("resourceType") != "Bundle":
             return None, why(s, b)
-        page = [e["resource"]["id"] for e in b.get("entry", []) if e.get("search", {}).get("mode", "match") == "match"]
-        ids += page
+        got = [e["resource"]["id"] for e in b.get("entry", []) if e.get("search", {}).get("mode", "match") == "match"]
+        ids += got
         url = next((l["url"] for l in b.get("link", []) if l["relation"] == "next"), None)
-        if url and len(page) != PAGE:
-            return None, f"a page with {len(page)} matches before the last (a full page is {PAGE})"
-        seen_pages += 1
-        if seen_pages > 200:
+        if url and len(got) != page:
+            return None, f"a page with {len(got)} matches before the last (_count {page})"
+        pages += 1
+        if pages > 200:
             return None, "more than 200 pages"
     dup = [i for i, n in collections.Counter(ids).items() if n > 1]
     if dup:
@@ -408,22 +456,27 @@ def all_ids(base, rt, query):
     return set(ids), None
 
 
-def explain(d, loaded):
-    """Which listed difference explains `d`: (list name, key), or None."""
-    search = d["search"]
+def explain(p, loaded):
+    """Which listed difference explains problem `p`: (list name, key), or None."""
+    search, who = p["search"], p["who"]
     value = search.split("=", 1)[1]
-    if d.get("wrong") == "HAPI":
-        return ("KNOWN_HAPI_DIFFS", search) if search in KNOWN_HAPI_EXPECTED else None
-    if d.get("wrong") == "sazare":
-        return ("KNOWN_SAZARE_DEFECTS", "escape") if re.search(r"\\[,|$\\]", value) else None
-    for name, known in (("KNOWN_HAPI_DIFFS", KNOWN_HAPI_DIFFS), ("KNOWN_SPEC_READINGS", KNOWN_SPEC_READINGS),
-                        ("KNOWN_SAZARE_DEFECTS", KNOWN_SAZARE_DEFECTS)):
-        if search in known:
-            return name, search
-    if d["kind"] == "reference" and value not in loaded and d.get("only HAPI") == []:
-        return "KNOWN_HAPI_DIFFS", "dangling-reference"
-    if re.search(r"\\[,|$\\]", value) and d.get("only sazare") == []:
+    if who == "HAPI":
+        for name, known in (("KNOWN_HAPI_DIFFS", KNOWN_HAPI_DIFFS), ("KNOWN_SPEC_READINGS", KNOWN_SPEC_READINGS)):
+            if search in known:
+                return name, search
+        if p["kind"] == "reference" and value not in loaded:
+            return "KNOWN_HAPI_DIFFS", "dangling-reference"
+        return None
+    if search in KNOWN_SAZARE_DEFECTS:
+        return "KNOWN_SAZARE_DEFECTS", search
+    # Provisional: removed with its key when escapes are fixed (a defect
+    # found meanwhile in a search with an escape would hide here).
+    if re.search(r"\\[,|$\\]", value) and (who == "sazare" or p.get("only sazare") == []):
         return "KNOWN_SAZARE_DEFECTS", "escape"
+    if who == "both":
+        for name, known in (("KNOWN_HAPI_DIFFS", KNOWN_HAPI_DIFFS), ("KNOWN_SPEC_READINGS", KNOWN_SPEC_READINGS)):
+            if search in known:
+                return name, search
     return None
 
 
@@ -431,82 +484,111 @@ def compare(defs, sazare, hapi, out, baseline=None):
     lines = [json.loads(line, parse_float=decimal.Decimal) for line in open(os.path.join(out, "loaded.ndjson"))]
     loaded = {f"{r['resourceType']}/{r['id']}" for r in lines}
     searches, empty = build(defs, lines, sazare, hapi)
-    searches = [s + (None,) for s in searches] + own_searches()
+    # The comparison's own searches first; a generated one that repeats one is dropped.
+    seen = set()
+    searches = [s for s in OWN_SEARCHES + searches if (s[0], s[1], s[3]) not in seen and not seen.add((s[0], s[1], s[3]))]
     rows = collections.defaultdict(collections.Counter)
-    diffs = []
+    problems = []  # each: search, kind, who (sazare | HAPI | both: they differ, no known answer)
+    readings = set()
     for rt, name, kind, value, expected in searches:
+        search = f"{rt}?{name}={value}"
         q = urllib.parse.urlencode({name: value})
         a, ea = all_ids(sazare, rt, q)
         b, eb = all_ids(hapi, rt, q)
         row = rows[kind]
         row["searches"] += 1
-        if ea or eb:
-            if ea and eb:
-                row["both refuse"] += 1
-            else:
-                row["sazare refuses" if ea else "HAPI refuses"] += 1
-                diffs.append({"search": f"{rt}?{name}={value}", "kind": kind,
-                              "sazare": ea or sorted(a)[:10], "hapi": eb or sorted(b)[:10]})
+        if ea:
+            problems.append({"search": search, "kind": kind, "who": "sazare", "sazare": ea, "HAPI": eb or sorted(b)[:10]})
+            continue
+        if eb:
+            problems.append({"search": search, "kind": kind, "who": "HAPI", "HAPI": eb, "sazare": sorted(a)[:10]})
             continue
         if expected is not None:
-            # Known answer: each server against it, not only one another.
-            for who, got in (("sazare", a), ("HAPI", b)):
-                if got != expected:
-                    diffs.append({"search": f"{rt}?{name}={value}", "kind": kind, "expected": sorted(expected),
-                                  who: sorted(got), "wrong": who})
-        if a == b:
-            row["same, none" if not a else "same"] += 1
+            # A known answer: sazare is checked against it, HAPI too.
+            if a == expected:
+                row["checked: known answer"] += 1
+                if search in KNOWN_SPEC_READINGS:
+                    readings.add(search)
+            else:
+                problems.append({"search": search, "kind": kind, "who": "sazare", "expected": sorted(expected)[:10],
+                                 "sazare": sorted(a)[:10]})
+            if b != expected:
+                problems.append({"search": search, "kind": kind, "who": "HAPI", "expected": sorted(expected)[:10],
+                                 "HAPI": sorted(b)[:10]})
+        elif a == b:
+            row["checked: same as HAPI" if a else "same, none"] += 1
         else:
-            row["differ"] += 1
-            diffs.append({"search": f"{rt}?{name}={value}", "kind": kind,
-                          "only sazare": sorted(a - b)[:10], "only HAPI": sorted(b - a)[:10],
-                          "both": len(a & b)})
-    cols = ["searches", "same", "same, none", "differ", "sazare refuses", "HAPI refuses", "both refuse"]
+            problems.append({"search": search, "kind": kind, "who": "both", "only sazare": sorted(a - b)[:10],
+                             "only HAPI": sorted(b - a)[:10], "both": len(a & b)})
+            continue
+        # Pages: a longer answer again in pages of 7, the same ids.
+        for who, base, got in (("sazare", sazare, a), ("HAPI", hapi, b)):
+            if len(got) > SMALL_PAGE:
+                paged, err = all_ids(base, rt, q, SMALL_PAGE)
+                if err or paged != got:
+                    problems.append({"search": search + f"&_count={SMALL_PAGE}", "kind": kind, "who": who,
+                                     "paging": err or f"{len(paged)} ids in pages, {len(got)} at once"})
+                else:
+                    row[f"paged ({who})"] += 1
+
+    used = collections.Counter()
+    unexplained = []
+    for p in problems:
+        e = explain(p, loaded)
+        if e:
+            used[e] += 1
+            rows[p["kind"]]["listed: " + ("sazare defect" if e[0] == "KNOWN_SAZARE_DEFECTS" else "HAPI's")] += 1
+        else:
+            unexplained.append(p)
+            rows[p["kind"]]["not listed"] += 1
+    cols = ["searches", "checked: same as HAPI", "checked: known answer", "same, none", "paged (sazare)",
+            "paged (HAPI)", "listed: HAPI's", "listed: sazare defect", "not listed"]
     print("| type | " + " | ".join(cols) + " |")
     print("|---|" + "---:|" * len(cols))
     for kind in TYPES:
         if kind in rows:
             print(f"| {kind} | " + " | ".join(str(rows[kind][c]) for c in cols) + " |")
+    print("\nchecked: sazare's answer is HAPI's, both with matches, or the answer known from the data "
+          "(a reference or profile as written; the comparison's own resources). A listed difference is "
+          "not counted as checked. Pages: an answer of more than 7 fetched again with _count=7.")
+    print("\nCompared as the data writes each value: a date as written (a Period by its start, with ge), a "
+          "number or quantity equal. Other prefixes, modifiers, and a token's code alone, |code or "
+          "system| aren't compared yet.")
     print(f"\nParameters with nothing found to search ({len(empty)}), by type: "
           + ", ".join(f"{k} {n}" for k, n in sorted(collections.Counter(empty.values()).items())))
-    json.dump({"rows": rows, "differences": diffs, "nothing_found": empty},
+    json.dump({"rows": rows, "problems": problems, "nothing_found": empty},
               open(os.path.join(out, "compare.json"), "w"), indent=1, ensure_ascii=False, default=str)
 
     failed = False
-    used = collections.Counter()
-    unexplained = []
-    for d in diffs:
-        e = explain(d, loaded)
-        if e:
-            used[e] += 1
-        else:
-            unexplained.append(d)
-    print(f"\n{len(diffs)} differences, {len(diffs) - len(unexplained)} of them listed:")
+    print(f"\n{len(problems)} differences, {len(problems) - len(unexplained)} of them listed:")
     for (name, key), n in sorted(used.items()):
         print(f"- {name} {key}: {n}")
+    for key in sorted(readings):
+        print(f"- KNOWN_SPEC_READINGS {key}: sazare follows its reading")
     if unexplained:
         failed = True
         print(f"\nDifferences not listed ({len(unexplained)}):")
-        for d in unexplained:
-            print("-", json.dumps(d, ensure_ascii=False, default=str))
+        for p in unexplained:
+            print("-", json.dumps(p, ensure_ascii=False, default=str))
     stale = [(name, k) for name, known in (("KNOWN_HAPI_DIFFS", KNOWN_HAPI_DIFFS),
-                                           ("KNOWN_SPEC_READINGS", KNOWN_SPEC_READINGS),
                                            ("KNOWN_SAZARE_DEFECTS", KNOWN_SAZARE_DEFECTS))
              for k in known if (name, k) not in used]
+    stale += [("KNOWN_SPEC_READINGS", k) for k in KNOWN_SPEC_READINGS if k not in readings
+              and ("KNOWN_SPEC_READINGS", k) not in used]
     if stale:
         failed = True
-        print("\nListed, no longer differing (remove from the list):")
+        print("\nListed, no longer differing or not followed (remove, or look):")
         for name, k in stale:
             print(f"- {name} {k}")
     if baseline:
         base = json.load(open(baseline))
         for kind, n in base.items():
-            have = rows[kind]["same"] + rows[kind]["differ"]
+            have = rows[kind]["checked: same as HAPI"] + rows[kind]["checked: known answer"]
             if have < n:
                 failed = True
-                print(f"\nFewer {kind} searches with matches compared: {have} (baseline {n})")
+                print(f"\nFewer {kind} searches checked: {have} (baseline {n})")
             elif have > n:
-                print(f"\n{kind}: {have} searches with matches compared, more than the baseline {n}: raise it")
+                print(f"\n{kind}: {have} searches checked, more than the baseline {n}: raise it")
     return 1 if failed else 0
 
 

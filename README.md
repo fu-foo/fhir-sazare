@@ -558,9 +558,13 @@ host's zone (search.html says the server's local zone should be assumed; sazare'
 don't depend on where it runs).
 
 CI compares search with HAPI FHIR (`ci/search_compare.py`, `design/search-compare.md`):
-the R4 examples loaded into both, a search for every parameter both list with values from
-the data, the ids of the matches over all pages. Each difference is listed with why — as
-HAPI's, or as a sazare defect still to fix (`KNOWN_SAZARE_DEFECTS`).
+the R4 examples loaded into both, searches for the parameters both list with values found
+in the data, the ids of the matches over all pages (and in pages of 7), and a few
+resources of its own with known answers. The values are searched as the data writes them
+(a date as written, a Period by its start with `ge`, a number or quantity equal); other
+prefixes, the modifiers, and a token's code alone, `|code` or `system|` aren't compared
+yet. Each difference is listed with why — HAPI's, a reading of search.html where it says
+two things, or a sazare defect still to fix (`KNOWN_SAZARE_DEFECTS`).
 
 ```bash
 # Search by parameter

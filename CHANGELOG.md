@@ -15,7 +15,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   hand-written definitions leave out parts of R4's expressions (`Organization.alias`,
   `DocumentReference.masterIdentifier`, `Observation.component.code` in `combo-code`, a
   Procedure's `performedPeriod`); a Period with only an end is found by no date search;
-  a Timing's bounds aren't indexed; a string (`scheduledString`) is indexed as a date.
+  a Timing's bounds aren't indexed; a string (`scheduledString`) is indexed as a date; a
+  profile declared with its version (`_profile=url|1.0`) isn't found. Searches are counted
+  as checked only where sazare's answer is HAPI's or one known from the data (a reference as
+  written; resources of the comparison's own), never where a difference is explained away.
+  It also found where search.html is read two ways: a date compared with a time that has a
+  zone — sazare takes the UTC day, HAPI the date the time is written on
+  (`KNOWN_SPEC_READINGS`).
 
 ## 0.22.0 — 2026-11-30
 
