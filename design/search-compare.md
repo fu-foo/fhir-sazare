@@ -1,6 +1,6 @@
 # Search compared with others
 
-Status: **draft, revision 2** (after Opus's and Carbon's reviews; quotations checked against R4 search.html and datatypes.html) · Target: before 1.0 · Author: Claude Code, with the maintainer
+Status: **decided (§10), milestone 1 next; revision 2** (after Opus's and Carbon's reviews; quotations checked against R4 search.html and datatypes.html) · Target: before 1.0 · Author: Claude Code, with the maintainer
 
 ## 1. Why
 
@@ -242,7 +242,17 @@ test, or a listed difference with the text that justifies it. README and site sa
 CI shows (rule 8): which parameters and features are compared, from the workflow's
 results.
 
-## 10. Decisions for the maintainer
+## 10. Decisions (the maintainer, 2026-11-30, with Opus and Carbon)
+
+1. HAPI pinned at **v8.12.0-2**; the newest monthly.
+2. Where the specification says one thing, it decides and HAPI's reading is listed
+   (`KNOWN_HAPI_DIFFS`); where it says two or leaves it to the system, sazare's choice is
+   listed (`KNOWN_SPEC_READINGS`).
+3. A date-only value, or a search value without an offset: **UTC**, no setting; written
+   in the README and in `KNOWN_SPEC_READINGS` against search.html's SHOULD.
+4. **Synthea** in milestone 3: pinned release and seed, a few dozen patients first.
+
+The reviews' reasoning, kept:
 
 1. HAPI pinned at v8.12.0-2 (stable two months), newest monthly — or v9.0.0-1 now?
    (Opus and Carbon: v8.12.0-2; a four-day-old major makes HAPI's bugs hard to tell from
