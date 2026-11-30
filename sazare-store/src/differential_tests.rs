@@ -64,7 +64,11 @@ impl Rng {
     }
 }
 
-const FAMILIES: &[&str] = &["Smith", "smith", "SMITH", "Smithers", "Garcia", "García", "Chen", "Okafor", "O'Brien", "Ng", "外来", "見本"];
+const FAMILIES: &[&str] = &[
+    "Smith", "smith", "SMITH", "Smithers", "Garcia", "García", "Chen", "Okafor", "O'Brien", "Ng", "外来", "見本",
+    // The characters search escapes (search.html, "Escaping Search Parameters").
+    "Smith,Jr", "Smith|Jr", "Smith$Jr", "Smith\\Jr", "Jr",
+];
 const GIVENS: &[&str] = &["Ada", "Ann", "Anna", "Bo", "Camille", "Jan"];
 const GENDERS: &[&str] = &["male", "female", "other", "unknown"];
 const STATUSES: &[&str] = &["final", "preliminary", "amended", "cancelled"];
@@ -111,7 +115,8 @@ fn dataset(rng: &mut Rng, patients: usize, observations: usize, dangling: bool) 
             p["birthDate"] = json!(rng.pick(&["1980", "1980-05", "1980-05-17", "1999-12-31", "2001-01-01"]));
         }
         if rng.chance(70) {
-            let mut id = json!({"value": format!("MRN{}", rng.below(20))});
+            let value = if rng.chance(20) { rng.pick(&["a,b", "a|b", "a$b", "a\\b", "a", "b"]).to_string() } else { format!("MRN{}", rng.below(20)) };
+            let mut id = json!({"value": value});
             if rng.chance(80) {
                 id["system"] = json!(rng.pick(ID_SYSTEMS));
             }
@@ -200,6 +205,17 @@ fn model_norm(s: &str) -> String {
     }
 }
 
+/// The model's reading of escapes (written apart from the engine's): each
+/// escaped character becomes a private-use stand-in, so splitting on `,` and
+/// `|` sees only separators; [`model_restore`] gives the characters back.
+fn model_hide(s: &str) -> String {
+    s.replace(r"\\", "\u{E000}").replace(r"\,", "\u{E001}").replace(r"\|", "\u{E002}").replace(r"\$", "\u{E003}")
+}
+
+fn model_restore(s: &str) -> String {
+    s.replace('\u{E000}', "\\").replace('\u{E001}', ",").replace('\u{E002}', "|").replace('\u{E003}', "$")
+}
+
 /// The reference model: does `entries` (one resource's extracted values) match
 /// one parameter of a query?
 fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
@@ -216,8 +232,8 @@ fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
     // The model's own reading of the alternatives (not the shared helper):
     // the first's prefix was parsed off; each later one has its own, `eq`
     // when it starts with a digit (or a sign / point for numbers).
-    let model_alternatives: Vec<(Option<String>, String)> = p
-        .value
+    let hidden = model_hide(&p.value);
+    let model_alternatives: Vec<(Option<String>, String)> = hidden
         .split(',')
         .map(str::trim)
         .enumerate()
@@ -240,17 +256,17 @@ fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
         let p = &SearchParameter { prefix, ..p.clone() };
         entries.iter().filter(|(n, _, _, _)| *n == p.name).any(|(_, _, value, system)| match p.param_type {
             SearchParamType::Token => match v.split_once('|') {
-                Some(("", code)) => value == code && system.is_none(),
-                Some((sys, "")) => system.as_deref() == Some(sys),
-                Some((sys, code)) => value == code && system.as_deref() == Some(sys),
-                None => value == v,
+                Some(("", code)) => *value == model_restore(code) && system.is_none(),
+                Some((sys, "")) => system.as_deref() == Some(&*model_restore(sys)),
+                Some((sys, code)) => *value == model_restore(code) && system.as_deref() == Some(&*model_restore(sys)),
+                None => *value == model_restore(v),
             },
-            SearchParamType::String => match p.modifier.as_deref() {
-                Some("exact") => value == v,
-                Some("contains") => model_norm(value).contains(&model_norm(v)),
-                _ => model_norm(value).starts_with(&model_norm(v)),
+            SearchParamType::String => match (p.modifier.as_deref(), model_restore(v)) {
+                (Some("exact"), v) => *value == v,
+                (Some("contains"), v) => model_norm(value).contains(&model_norm(&v)),
+                (_, v) => model_norm(value).starts_with(&model_norm(&v)),
             },
-            SearchParamType::Reference => value == v,
+            SearchParamType::Reference => *value == model_restore(v),
             SearchParamType::Date => {
                 let Some((qs, qe)) = fhir_date_range(v) else { return false };
                 let (s, e) = match value.split_once('/') {
@@ -359,7 +375,11 @@ fn query(rng: &mut Rng, resource_type: &str, patients: usize) -> String {
         let part = match (resource_type, rng.below(6)) {
             ("Patient", 0) => {
                 let m = rng.pick(&["", ":exact", ":contains"]);
-                let v = rng.pick(&["smi", "Smith", "smith", "gar", "García", "garc", "Ng", "外", "見本", "obr", "o'b"]);
+                let v = rng.pick(&[
+                    "smi", "Smith", "smith", "gar", "García", "garc", "Ng", "外", "見本", "obr", "o'b",
+                    // Escaped, and the same characters as separators.
+                    r"Smith\,Jr", r"smith\|jr", r"Smith\$", r"smith\\j", r"Smith\\Jr", "Smith,Jr", r"Smith\\,Jr", "Smith|Jr",
+                ]);
                 format!("family{m}={v}")
             }
             ("Patient", 1) => format!("given={}", rng.pick(&["a", "An", "ann", "bo", "camille"])),
@@ -369,6 +389,10 @@ fn query(rng: &mut Rng, resource_type: &str, patients: usize) -> String {
                 0 => format!("_has:Observation:subject:status={}", rng.pick(STATUSES)),
                 _ => format!("_has:Observation:subject:code={}", rng.pick(CODES)),
             },
+            ("Patient", 4) if rng.chance(30) => format!(
+                "identifier={}",
+                rng.pick(&[r"urn:mrn|a\,b", r"a\|b", r"urn:ssn|a\$b", r"urn:mrn|a\\b", "urn:mrn|a,b", r"|a\,b", r"a\,b,a\|b", "a|b"])
+            ),
             ("Patient", 4) => {
                 let v = format!("MRN{}", rng.below(20));
                 match rng.below(4) {

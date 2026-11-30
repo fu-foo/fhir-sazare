@@ -28,7 +28,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `design/search-compare.md`): the R4 examples loaded into both, a search for every
   parameter both list with values found in the data (about 2,000), the ids of the matches
   over all pages; monthly with the newest HAPI too. Its first run found sazare defects,
-  listed to be fixed: escaped `,` `|` `$` `\` in a search value match nothing;
+  listed to be fixed: escaped `,` `|` `$` `\` in a search value match nothing (fixed, below);
   hand-written definitions leave out parts of R4's expressions (`Organization.alias`,
   `DocumentReference.masterIdentifier`, `Observation.component.code` in `combo-code`, a
   Procedure's `performedPeriod`); a Period with only an end is found by no date search;
@@ -39,6 +39,18 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   It also found where search.html is read two ways: a date compared with a time that has a
   zone — sazare takes the UTC day, HAPI the date the time is written on
   (`KNOWN_SPEC_READINGS`).
+
+### Fixed
+- **Escapes in a search value are honoured** (search.html, "Escaping Search
+  Parameters"): `\,` `\|` `\$` `\\` are the characters, not separators.
+  `Patient?family=Smith\,Jr` found none of the Patients named `Smith,Jr` (the value was
+  split on every comma), and `identifier=urn:x|a\|b` none with that identifier (split on
+  every bar). Every reader of a value now splits it with one function that skips escaped
+  separators (`split_unescaped`), then reads each piece unescaped: alternatives,
+  `system|code`, a quantity's `number|system|code`, `_text`/`_content`, chains and `_has`;
+  the index that serves during an upgrade too. The differential tests generate such
+  values and searches, and the search comparison's escaped searches now all agree with
+  HAPI's or the known answer (one, `\\` in a string, is HAPI's defect).
 
 ## 0.22.0 — 2026-11-30
 

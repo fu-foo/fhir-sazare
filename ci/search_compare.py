@@ -87,10 +87,6 @@ KNOWN_SAZARE_DEFECTS = {
     "Observation?date=1931-01-02": "1931-01-01T23:30-05:00 is found on 1931-01-02 (its UTC date)",
     "Observation?date=1931-01-01T23:30:00": "a time without a zone isn't compared with the time as written",
     "Observation?date=1931-01-02T04:30:00": "a time without a zone is compared with the UTC time",
-    # A rule: a value with \, or \| (search.html, "Escaping Search
-    # Parameters") is split on every comma and bar (index_v2.rs).
-    # Provisional and broad: removed with its key when escapes are fixed.
-    "escape": "escapes not honoured",
     # _profile is a uri (R4) handled as a token: the | of a version is taken
     # for system|code, so a profile declared with its version isn't found.
     "Patient?_profile=http://example.org/StructureDefinition/sc-p|1.0":
@@ -480,10 +476,6 @@ def explain(p, loaded):
         return None
     if search in KNOWN_SAZARE_DEFECTS:
         return "KNOWN_SAZARE_DEFECTS", search
-    # Provisional: removed with its key when escapes are fixed (a defect
-    # found meanwhile in a search with an escape would hide here).
-    if re.search(r"\\[,|$\\]", value) and (who == "sazare" or p.get("only sazare") == []):
-        return "KNOWN_SAZARE_DEFECTS", "escape"
     if who == "both":
         for name, known in (("KNOWN_HAPI_DIFFS", KNOWN_HAPI_DIFFS), ("KNOWN_SPEC_READINGS", KNOWN_SPEC_READINGS)):
             if search in known:
