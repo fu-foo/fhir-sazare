@@ -92,6 +92,17 @@ jobs:
     with:
       version: "7.0.8"
 
+  # sazare's search against HAPI FHIR's, pinned (ci/search_compare.py,
+  # design/search-compare.md): a search for every parameter both servers list,
+  # with values from the R4 examples, the ids of the matches over all pages.
+  # Fails on a difference not listed with why (KNOWN_HAPI_DIFFS,
+  # KNOWN_SPEC_READINGS, KNOWN_SAZARE_DEFECTS), a listed one that no longer
+  # occurs, or fewer searches compared than ci/search_baseline.json.
+  search:
+    uses: ./.github/workflows/search-compare.yml
+    with:
+      hapi: "v8.12.0-2"
+
   # An implementation guide end to end, with JP Core: fetch the package and its
   # terminology with the generic IG script, start sazare on them, load the
   # package's 76 examples, and check every JP Core search parameter plus profile

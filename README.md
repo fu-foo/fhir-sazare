@@ -552,7 +552,15 @@ is supported for every R4 resource type (listed in `GET /metadata`), plus
 `_id`, `_lastUpdated`, `_tag`, `_profile`, `_security`, `_text` and `_content`. A
 quantity is `[prefix]number|system|code` (`value-quantity=gt140|http://unitsofmeasure.org|mm[Hg]`),
 `number||code` for a code or unit in any system, or just the number; units are not
-converted. Composite and uri parameters are not yet.
+converted. Composite and uri parameters are not yet. A date with no time zone — a
+date-only value, or a search value sent without an offset — is read as UTC, whatever the
+host's zone (search.html says the server's local zone should be assumed; sazare's answers
+don't depend on where it runs).
+
+CI compares search with HAPI FHIR (`ci/search_compare.py`, `design/search-compare.md`):
+the R4 examples loaded into both, a search for every parameter both list with values from
+the data, the ids of the matches over all pages. Each difference is listed with why — as
+HAPI's, or as a sazare defect still to fix (`KNOWN_SAZARE_DEFECTS`).
 
 ```bash
 # Search by parameter

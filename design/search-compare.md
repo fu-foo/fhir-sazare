@@ -222,11 +222,12 @@ reading is never settled by what sazare does now.
 
 ## 8. Where it runs
 
-A workflow of its own (`search-compare.yml`): on pull requests that touch search
-(`sazare-store/`, `sazare-core/src/search*`, `fhirpath.rs`, the harness), on `main`,
-and monthly with the newest HAPI. HAPI starts in about a minute; loading and a few
-thousand searches should keep it near the validator job's length (to be measured in
-milestone 1, and the number written by CI, not by hand).
+A workflow of its own (`search-compare.yml`), called by `ci.yml` on every pull request
+and on `main` — not only when search code changes: a change elsewhere (validation, the
+FHIRPath subset, the store) can change what search finds — and monthly with the newest
+HAPI (`search-compare-latest.yml`). Measured locally in milestone 1: HAPI starts in
+about 25 s; loading 700 examples into both takes about 35 s with HAPI's `$reindex`;
+2,000 searches about 40 s.
 
 ## 9. Milestones
 

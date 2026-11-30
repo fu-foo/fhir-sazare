@@ -1,0 +1,55 @@
+# sazare's search against HAPI FHIR's (ci/search_compare.py,
+# design/search-compare.md): the R4 examples loaded into both, a search for
+# every parameter both list with values from the data, the ids of the matches
+# compared over all pages. Called by ci.yml with the pinned HAPI image;
+# search-compare-latest.yml runs it monthly with the newest.
+name: Search comparison
+
+on:
+  workflow_call:
+    inputs:
+      hapi:
+        description: "hapiproject/hapi image tag"
+        type: string
+        required: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: HAPI
+        # Its configuration: ci/hapi/application.yaml (each setting with why);
+        # dates without a zone read as UTC on both sides (the design, §10).
+        run: |
+          docker run -d --name hapi -p 18090:8080 -e TZ=UTC -e JAVA_TOOL_OPTIONS=-Duser.timezone=UTC \
+            -v "$PWD/ci/hapi:/config:ro" "hapiproject/hapi:${{ inputs.hapi }}" \
+            --spring.config.additional-location=file:/config/application.yaml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - name: Corpus
+        run: |
+          for f in examples-json.zip search-parameters.json; do
+            curl -sfL --retry 3 -o "$RUNNER_TEMP/$f" "https://hl7.org/fhir/R4/$f"
+          done
+          python3 ci/r4_examples.py "$RUNNER_TEMP/examples-json.zip" > "$RUNNER_TEMP/r4-examples.ndjson"
+      - name: Compare
+        run: |
+          printf 'server:\n  port: 18080\nauth:\n  enabled: false\nstorage:\n  data_dir: "%s/data"\nlog:\n  level: "warn"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/config.yaml"
+          target/release/sazare-server start --config "$RUNNER_TEMP/config.yaml"
+          for i in $(seq 120); do curl -sf -o /dev/null http://127.0.0.1:18090/fhir/metadata && break; sleep 3; done
+          curl -sf -o /dev/null http://127.0.0.1:18090/fhir/metadata || (docker logs --tail 80 hapi; exit 1)
+          echo "HAPI ${{ inputs.hapi }}" >> "$GITHUB_STEP_SUMMARY"
+          set -o pipefail
+          python3 ci/search_compare.py load "$RUNNER_TEMP/r4-examples.ndjson" http://127.0.0.1:18080 \
+            http://127.0.0.1:18090/fhir "$RUNNER_TEMP/search" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 ci/search_compare.py compare "$RUNNER_TEMP/search-parameters.json" http://127.0.0.1:18080 \
+            http://127.0.0.1:18090/fhir "$RUNNER_TEMP/search" ci/search_baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        run: docker logs --tail 80 hapi || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: search-compare-${{ inputs.hapi }}
+          path: ${{ runner.temp }}/search/

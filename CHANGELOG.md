@@ -4,6 +4,19 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Added
+- CI compares search with HAPI FHIR 8.12 (`ci/search_compare.py`, design in
+  `design/search-compare.md`): the R4 examples loaded into both, a search for every
+  parameter both list with values found in the data (about 2,000), the ids of the matches
+  over all pages; monthly with the newest HAPI too. Its first run found sazare defects,
+  listed to be fixed: escaped `,` `|` `$` `\` in a search value match nothing;
+  hand-written definitions leave out parts of R4's expressions (`Organization.alias`,
+  `DocumentReference.masterIdentifier`, `Observation.component.code` in `combo-code`, a
+  Procedure's `performedPeriod`); a Period with only an end is found by no date search;
+  a Timing's bounds aren't indexed; a string (`scheduledString`) is indexed as a date.
+
 ## 0.22.0 — 2026-11-30
 
 ### Behavior changes

@@ -1,0 +1,28 @@
+# The search comparison with the newest HAPI FHIR image, monthly and on
+# demand. CI pins an image (ci.yml), so a change in HAPI wouldn't otherwise be
+# noticed. A failure lists what differs now; decide there whether it is HAPI's
+# or sazare's (KNOWN_HAPI_DIFFS, KNOWN_SPEC_READINGS), then raise the pinned tag.
+name: Search comparison (latest)
+
+on:
+  schedule:
+    - cron: "37 3 1 * *"
+  workflow_dispatch:
+
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.t.outputs.tag }}
+    steps:
+      - id: t
+        run: |
+          tag=$(curl -sf "https://hub.docker.com/v2/repositories/hapiproject/hapi/tags?page_size=100&ordering=last_updated" \
+            | python3 -c 'import json,re,sys; print(next(t["name"] for t in json.load(sys.stdin)["results"] if re.fullmatch(r"v\d+\.\d+\.\d+-\d+", t["name"])))')
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Newest HAPI image: $tag (CI pins the one in ci.yml)" >> "$GITHUB_STEP_SUMMARY"
+  compare:
+    needs: latest
+    uses: ./.github/workflows/search-compare.yml
+    with:
+      hapi: ${{ needs.latest.outputs.tag }}

@@ -1,0 +1,30 @@
+# HAPI FHIR JPA server (hapiproject/hapi:v8.12.0-2) for ci/search_compare.py:
+# what differs from the image's defaults, each with why (design/search-compare.md, §6).
+# Read with --spring.config.additional-location; run with -Duser.timezone=UTC.
+hapi:
+  fhir:
+    fhir_version: R4
+    # A repeated search must not be answered from a cache filled before the data
+    # was loaded (default 60000 ms).
+    reuse_cached_search_results_millis: -1
+    # Otherwise :missing isn't answered (default false).
+    enable_index_missing_fields: true
+    # sazare doesn't search inside contained resources; neither does HAPI then.
+    enable_index_contained_resource: false
+    # The examples keep their ids, numeric or not (default ALPHANUMERIC).
+    client_id_strategy: ANY
+    # The examples point at resources they don't include, some by absolute URL.
+    enforce_referential_integrity_on_write: false
+    enforce_referential_integrity_on_delete: false
+    allow_external_references: true
+    # A reference to a resource not loaded must not create a placeholder that then
+    # turns up in searches.
+    auto_create_placeholder_reference_targets: false
+    # sazare converts no units: 1000 mg doesn't match 1 g.
+    normalized_quantity_search_level: NORMALIZED_QUANTITY_SEARCH_NOT_SUPPORTED
+    # sazare's page sizes (README, Search): default 100, at most 1000.
+    default_page_size: 100
+    max_page_size: 1000
+    # Nothing but the server: no validation of what's loaded (the write comparison
+    # is the validator's), no subscriptions, no package installs.
+    ig_runtime_upload_enabled: false
