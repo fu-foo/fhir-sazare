@@ -76,6 +76,63 @@ static PRIMITIVES: LazyLock<HashMap<&'static str, regex::Regex>> = LazyLock::new
         .collect()
 });
 
+/// R4's required bindings and the codes they allow (r4-bindings.tsv, generated
+/// from the definitions): the value set of each bound element path, the codes
+/// of each value set by code system, and the complete code systems they draw
+/// on. A binding R4 can't enumerate (MIME types, UCUM, currencies) isn't in it.
+pub(crate) struct R4Terminology {
+    pub binds: HashMap<&'static str, &'static str>,
+    pub value_sets: HashMap<&'static str, Vec<(&'static str, std::collections::HashSet<&'static str>)>>,
+    pub code_systems: HashMap<&'static str, std::collections::HashSet<&'static str>>,
+}
+
+pub(crate) static R4_TERMINOLOGY: LazyLock<R4Terminology> = LazyLock::new(|| {
+    let mut t = R4Terminology { binds: HashMap::new(), value_sets: HashMap::new(), code_systems: HashMap::new() };
+    for line in include_str!("../../structure/r4-bindings.tsv").lines() {
+        let mut cols = line.split('\t');
+        match (cols.next(), cols.next(), cols.next()) {
+            (Some("bind"), Some(path), Some(vs)) => {
+                t.binds.insert(path, vs);
+            }
+            (Some("vs"), Some(vs), Some(system)) => t.value_sets.entry(vs).or_default().push((system, cols.collect())),
+            (Some("cs"), Some(system), Some(first)) => {
+                t.code_systems.insert(system, std::iter::once(first).chain(cols).collect());
+            }
+            _ => {}
+        }
+    }
+    t
+});
+
+/// A value at an element R4 binds `required`: a code must be one of the value
+/// set's; a CodeableConcept with codings needs one of them (its system and
+/// code) in it.
+fn check_binding(value: &Value, path: &str, ty: &str, loc: &str, issues: &mut Vec<(String, String)>) {
+    let t = &*R4_TERMINOLOGY;
+    let Some(vs) = t.binds.get(path) else { return };
+    let Some(systems) = t.value_sets.get(vs) else { return };
+    match (ty, value) {
+        ("code", Value::String(code)) => {
+            if !systems.iter().any(|(_, codes)| codes.contains(code.as_str())) {
+                issues.push((loc.to_string(), format!("'{loc}' is '{code}', not a code of the required value set {vs}")));
+            }
+        }
+        ("CodeableConcept", Value::Object(cc)) => {
+            let Some(codings) = cc.get("coding").and_then(|c| c.as_array()).filter(|c| !c.is_empty()) else { return };
+            let known = |c: &Value| {
+                let (Some(system), Some(code)) = (c.get("system").and_then(|v| v.as_str()), c.get("code").and_then(|v| v.as_str())) else {
+                    return false;
+                };
+                systems.iter().any(|(s, codes)| *s == system && codes.contains(code))
+            };
+            if !codings.iter().any(known) {
+                issues.push((loc.to_string(), format!("'{loc}': none of its codings is in the required value set {vs}")));
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Types whose definitions are in the table (complex data types and
 /// resources), so their content can be checked.
 static DEFINED: LazyLock<std::collections::HashSet<&'static str>> =
@@ -269,6 +326,8 @@ fn check_value(value: &Value, path: &str, types: &[&'static str], loc: &str, dep
             issues.push((loc.to_string(), format!("'{loc}' is {} {ty}: {what}, not {}", article(ty), kind(value))));
         } else if let Err(why) = primitive_format(ty, value) {
             issues.push((loc.to_string(), format!("'{loc}' is not a valid {ty}: {why}")));
+        } else {
+            check_binding(value, path, ty, loc, issues);
         }
         return;
     }
@@ -281,6 +340,7 @@ fn check_value(value: &Value, path: &str, types: &[&'static str], loc: &str, dep
         issues.push((loc.to_string(), format!("'{loc}' is empty (leave the element out)")));
         return;
     }
+    check_binding(value, path, ty, loc, issues);
     // A Reference's `type` and the type its literal URL names must agree
     // (`{"reference": "Basic/1", "type": "Practitioner"}` is one or the other).
     if *ty == "Reference"
@@ -704,6 +764,36 @@ mod tests {
         // `_name` holds an Element: only id and extension.
         let p = problems(json!({"resourceType": "Patient", "_gender": {"bogus": 1}}));
         assert!(p.iter().any(|m| m.contains("Unknown element 'Patient._gender.bogus'")), "{p:?}");
+    }
+
+    #[test]
+    fn required_bindings_from_r4() {
+        let ok = |v: serde_json::Value| assert!(problems(v.clone()).is_empty(), "{v}: {:?}", problems(v.clone()));
+        let bad = |v: serde_json::Value, what: &str| {
+            let p = problems(v.clone());
+            assert!(p.iter().any(|m| m.contains(what) && m.contains("required value set")), "{v}: {p:?}");
+        };
+        // A code at the top, in a data type, in a backbone element, in a narrative.
+        ok(json!({"resourceType": "Patient", "gender": "female", "address": [{"use": "home"}],
+                  "contact": [{"gender": "other"}], "text": {"status": "generated", "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">x</div>"}}));
+        bad(json!({"resourceType": "Patient", "gender": "f"}), "Patient.gender");
+        bad(json!({"resourceType": "Patient", "address": [{"use": "house"}]}), "Patient.address[0].use");
+        bad(json!({"resourceType": "Patient", "contact": [{"gender": "f"}]}), "Patient.contact[0].gender");
+        bad(json!({"resourceType": "Patient", "text": {"status": "made", "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">x</div>"}}), "Patient.text.status");
+        bad(json!({"resourceType": "Device", "status": "on"}), "Device.status");
+        bad(json!({"resourceType": "Encounter", "status": "bogus", "class": {"code": "AMB"}}), "Encounter.status");
+        // A CodeableConcept: one coding of the value set's system and codes.
+        let cond = |coding: serde_json::Value| json!({"resourceType": "Condition", "subject": {"reference": "Patient/p"},
+            "clinicalStatus": {"coding": coding}});
+        let system = "http://terminology.hl7.org/CodeSystem/condition-clinical";
+        ok(cond(json!([{"system": system, "code": "active"}])));
+        ok(cond(json!([{"system": "http://x", "code": "a"}, {"system": system, "code": "active"}])));
+        bad(cond(json!([{"system": system, "code": "bogus"}])), "Condition.clinicalStatus");
+        bad(cond(json!([{"system": "http://x", "code": "active"}])), "Condition.clinicalStatus");
+        // Text alone is not checked.
+        ok(json!({"resourceType": "Condition", "subject": {"reference": "Patient/p"}, "clinicalStatus": {"text": "active"}}));
+        // A binding R4 can't enumerate (MIME types) is not checked.
+        ok(json!({"resourceType": "Binary", "contentType": "application/x-anything"}));
     }
 
     #[test]

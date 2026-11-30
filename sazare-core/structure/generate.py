@@ -17,6 +17,19 @@ values match (from profiles-types.json), into r4-primitives.tsv:
 
   python3 sazare-core/structure/generate.py --primitives profiles-types.json > sazare-core/structure/r4-primitives.tsv
 
+With `--bindings`, the required bindings and the codes they allow, from the
+definitions (https://hl7.org/fhir/R4/definitions.json.zip), into r4-bindings.tsv:
+
+  python3 sazare-core/structure/generate.py --bindings <definitions dir> > sazare-core/structure/r4-bindings.tsv
+
+`bind <path> <value set>` for each element bound `required` (from the
+snapshots, so a path is as r4.tsv names it); `vs <value set> <system> <codes…>`
+for each value set whose codes R4 itself enumerates; `cs <system> <codes…>` for
+each complete code system those draw on (a profile's value set may include it
+whole). A value set R4 can't enumerate — MIME types (BCP 13), UCUM, ISO 4217
+currencies, a filter — has no `vs` line: its bindings aren't checked, and are
+listed on stderr.
+
 Source: HL7 FHIR R4 (4.0.1), CC0-1.0 (see NOTICE.md).
 """
 import json
@@ -75,7 +88,79 @@ def primitives(src):
                         print(f"{sd['id']}\t{x['valueString']}")
 
 
-if sys.argv[1] == "--primitives":
+def bindings(d):
+    cs, vs = {}, {}
+    for f in ("valuesets.json", "v3-codesystems.json", "v2-tables.json"):
+        for e in json.load(open(f"{d}/{f}"))["entry"]:
+            r = e["resource"]
+            {"CodeSystem": cs, "ValueSet": vs}.get(r["resourceType"], {})[r["url"]] = r
+
+    def codes(c):
+        out = []
+        def walk(concepts):
+            for x in concepts:
+                out.append(x["code"])
+                walk(x.get("concept", []))
+        walk(c.get("concept", []))
+        return out
+
+    def expand(url, seen=()):
+        """{system: [codes]}, or None with why when R4 doesn't enumerate it."""
+        v = vs.get(url)
+        if v is None or url in seen or "compose" not in v:
+            return None, f"{url}: not in R4"
+        out = {}
+        for inc in v["compose"].get("include", []):
+            if inc.get("filter") or inc.get("valueSet"):
+                return None, f"{url}: a filter or an included value set"
+            system = inc["system"]
+            if "concept" in inc:
+                part = [c["code"] for c in inc["concept"]]
+            elif cs.get(system, {}).get("content") == "complete":
+                part = codes(cs[system])
+            else:
+                return None, f"{url}: {system} isn't enumerated in R4"
+            out.setdefault(system, []).extend(c for c in part if c not in out.get(system, []))
+        for exc in v["compose"].get("exclude", []):
+            if "concept" not in exc:
+                return None, f"{url}: an exclude by filter"
+            drop = {c["code"] for c in exc["concept"]}
+            out[exc["system"]] = [c for c in out.get(exc["system"], []) if c not in drop]
+        return out, None
+
+    binds, sets, unchecked = [], {}, {}
+    for f in ("profiles-types.json", "profiles-resources.json"):
+        for e in json.load(open(f"{d}/{f}"))["entry"]:
+            sd = e["resource"]
+            if sd.get("resourceType") != "StructureDefinition" or sd["kind"] not in ("resource", "complex-type") \
+                    or sd.get("derivation") == "constraint":
+                continue
+            for el in sd["snapshot"]["element"]:
+                b = el.get("binding", {})
+                if b.get("strength") != "required" or "valueSet" not in b or "." not in el["path"]:
+                    continue
+                url = b["valueSet"].split("|")[0]
+                expanded, why = expand(url)
+                if expanded is None:
+                    unchecked.setdefault(why, []).append(el["path"])
+                    continue
+                binds.append((el["path"], url))
+                sets[url] = expanded
+    for path, url in binds:
+        print(f"bind\t{path}\t{url}")
+    for url in sorted(sets):
+        for system, cs_codes in sets[url].items():
+            print("\t".join(["vs", url, system] + cs_codes))
+    for system in sorted({s for e in sets.values() for s in e}):
+        if cs.get(system, {}).get("content") == "complete":
+            print("\t".join(["cs", system] + codes(cs[system])))
+    for why, paths in sorted(unchecked.items()):
+        print(f"not checked ({len(paths)}): {why}: {', '.join(paths)}", file=sys.stderr)
+
+
+if sys.argv[1] == "--bindings":
+    bindings(sys.argv[2])
+elif sys.argv[1] == "--primitives":
     primitives(sys.argv[2])
 else:
     main(*sys.argv[1:])

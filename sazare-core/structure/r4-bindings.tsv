@@ -1,0 +1,788 @@
+bind	Address.use	http://hl7.org/fhir/ValueSet/address-use
+bind	Address.type	http://hl7.org/fhir/ValueSet/address-type
+bind	Age.comparator	http://hl7.org/fhir/ValueSet/quantity-comparator
+bind	ContactPoint.system	http://hl7.org/fhir/ValueSet/contact-point-system
+bind	ContactPoint.use	http://hl7.org/fhir/ValueSet/contact-point-use
+bind	Contributor.type	http://hl7.org/fhir/ValueSet/contributor-type
+bind	Count.comparator	http://hl7.org/fhir/ValueSet/quantity-comparator
+bind	DataRequirement.type	http://hl7.org/fhir/ValueSet/all-types
+bind	DataRequirement.sort.direction	http://hl7.org/fhir/ValueSet/sort-direction
+bind	Distance.comparator	http://hl7.org/fhir/ValueSet/quantity-comparator
+bind	Duration.comparator	http://hl7.org/fhir/ValueSet/quantity-comparator
+bind	ElementDefinition.representation	http://hl7.org/fhir/ValueSet/property-representation
+bind	ElementDefinition.slicing.discriminator.type	http://hl7.org/fhir/ValueSet/discriminator-type
+bind	ElementDefinition.slicing.rules	http://hl7.org/fhir/ValueSet/resource-slicing-rules
+bind	ElementDefinition.type.aggregation	http://hl7.org/fhir/ValueSet/resource-aggregation-mode
+bind	ElementDefinition.type.versioning	http://hl7.org/fhir/ValueSet/reference-version-rules
+bind	ElementDefinition.constraint.severity	http://hl7.org/fhir/ValueSet/constraint-severity
+bind	ElementDefinition.binding.strength	http://hl7.org/fhir/ValueSet/binding-strength
+bind	HumanName.use	http://hl7.org/fhir/ValueSet/name-use
+bind	Identifier.use	http://hl7.org/fhir/ValueSet/identifier-use
+bind	Narrative.status	http://hl7.org/fhir/ValueSet/narrative-status
+bind	ParameterDefinition.use	http://hl7.org/fhir/ValueSet/operation-parameter-use
+bind	ParameterDefinition.type	http://hl7.org/fhir/ValueSet/all-types
+bind	Quantity.comparator	http://hl7.org/fhir/ValueSet/quantity-comparator
+bind	RelatedArtifact.type	http://hl7.org/fhir/ValueSet/related-artifact-type
+bind	Timing.repeat.durationUnit	http://hl7.org/fhir/ValueSet/units-of-time
+bind	Timing.repeat.periodUnit	http://hl7.org/fhir/ValueSet/units-of-time
+bind	Timing.repeat.dayOfWeek	http://hl7.org/fhir/ValueSet/days-of-week
+bind	Timing.repeat.when	http://hl7.org/fhir/ValueSet/event-timing
+bind	TriggerDefinition.type	http://hl7.org/fhir/ValueSet/trigger-type
+bind	Account.status	http://hl7.org/fhir/ValueSet/account-status
+bind	ActivityDefinition.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	ActivityDefinition.kind	http://hl7.org/fhir/ValueSet/request-resource-types
+bind	ActivityDefinition.intent	http://hl7.org/fhir/ValueSet/request-intent
+bind	ActivityDefinition.priority	http://hl7.org/fhir/ValueSet/request-priority
+bind	ActivityDefinition.participant.type	http://hl7.org/fhir/ValueSet/action-participant-type
+bind	AdverseEvent.actuality	http://hl7.org/fhir/ValueSet/adverse-event-actuality
+bind	AdverseEvent.severity	http://hl7.org/fhir/ValueSet/adverse-event-severity
+bind	AdverseEvent.outcome	http://hl7.org/fhir/ValueSet/adverse-event-outcome
+bind	AllergyIntolerance.clinicalStatus	http://hl7.org/fhir/ValueSet/allergyintolerance-clinical
+bind	AllergyIntolerance.verificationStatus	http://hl7.org/fhir/ValueSet/allergyintolerance-verification
+bind	AllergyIntolerance.type	http://hl7.org/fhir/ValueSet/allergy-intolerance-type
+bind	AllergyIntolerance.category	http://hl7.org/fhir/ValueSet/allergy-intolerance-category
+bind	AllergyIntolerance.criticality	http://hl7.org/fhir/ValueSet/allergy-intolerance-criticality
+bind	AllergyIntolerance.reaction.severity	http://hl7.org/fhir/ValueSet/reaction-event-severity
+bind	Appointment.status	http://hl7.org/fhir/ValueSet/appointmentstatus
+bind	Appointment.participant.required	http://hl7.org/fhir/ValueSet/participantrequired
+bind	Appointment.participant.status	http://hl7.org/fhir/ValueSet/participationstatus
+bind	AppointmentResponse.participantStatus	http://hl7.org/fhir/ValueSet/participationstatus
+bind	AuditEvent.action	http://hl7.org/fhir/ValueSet/audit-event-action
+bind	AuditEvent.outcome	http://hl7.org/fhir/ValueSet/audit-event-outcome
+bind	AuditEvent.agent.network.type	http://hl7.org/fhir/ValueSet/network-type
+bind	BiologicallyDerivedProduct.productCategory	http://hl7.org/fhir/ValueSet/product-category
+bind	BiologicallyDerivedProduct.status	http://hl7.org/fhir/ValueSet/product-status
+bind	BiologicallyDerivedProduct.storage.scale	http://hl7.org/fhir/ValueSet/product-storage-scale
+bind	Bundle.type	http://hl7.org/fhir/ValueSet/bundle-type
+bind	Bundle.entry.search.mode	http://hl7.org/fhir/ValueSet/search-entry-mode
+bind	Bundle.entry.request.method	http://hl7.org/fhir/ValueSet/http-verb
+bind	CapabilityStatement.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	CapabilityStatement.kind	http://hl7.org/fhir/ValueSet/capability-statement-kind
+bind	CapabilityStatement.fhirVersion	http://hl7.org/fhir/ValueSet/FHIR-version
+bind	CapabilityStatement.rest.mode	http://hl7.org/fhir/ValueSet/restful-capability-mode
+bind	CapabilityStatement.rest.resource.type	http://hl7.org/fhir/ValueSet/resource-types
+bind	CapabilityStatement.rest.resource.interaction.code	http://hl7.org/fhir/ValueSet/type-restful-interaction
+bind	CapabilityStatement.rest.resource.versioning	http://hl7.org/fhir/ValueSet/versioning-policy
+bind	CapabilityStatement.rest.resource.conditionalRead	http://hl7.org/fhir/ValueSet/conditional-read-status
+bind	CapabilityStatement.rest.resource.conditionalDelete	http://hl7.org/fhir/ValueSet/conditional-delete-status
+bind	CapabilityStatement.rest.resource.referencePolicy	http://hl7.org/fhir/ValueSet/reference-handling-policy
+bind	CapabilityStatement.rest.resource.searchParam.type	http://hl7.org/fhir/ValueSet/search-param-type
+bind	CapabilityStatement.rest.interaction.code	http://hl7.org/fhir/ValueSet/system-restful-interaction
+bind	CapabilityStatement.messaging.supportedMessage.mode	http://hl7.org/fhir/ValueSet/event-capability-mode
+bind	CapabilityStatement.document.mode	http://hl7.org/fhir/ValueSet/document-mode
+bind	CarePlan.status	http://hl7.org/fhir/ValueSet/request-status
+bind	CarePlan.intent	http://hl7.org/fhir/ValueSet/care-plan-intent
+bind	CarePlan.activity.detail.kind	http://hl7.org/fhir/ValueSet/care-plan-activity-kind
+bind	CarePlan.activity.detail.status	http://hl7.org/fhir/ValueSet/care-plan-activity-status
+bind	CareTeam.status	http://hl7.org/fhir/ValueSet/care-team-status
+bind	CatalogEntry.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	CatalogEntry.relatedEntry.relationtype	http://hl7.org/fhir/ValueSet/relation-type
+bind	ChargeItem.status	http://hl7.org/fhir/ValueSet/chargeitem-status
+bind	ChargeItemDefinition.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	ChargeItemDefinition.propertyGroup.priceComponent.type	http://hl7.org/fhir/ValueSet/invoice-priceComponentType
+bind	Claim.status	http://hl7.org/fhir/ValueSet/fm-status
+bind	Claim.use	http://hl7.org/fhir/ValueSet/claim-use
+bind	ClaimResponse.status	http://hl7.org/fhir/ValueSet/fm-status
+bind	ClaimResponse.use	http://hl7.org/fhir/ValueSet/claim-use
+bind	ClaimResponse.outcome	http://hl7.org/fhir/ValueSet/remittance-outcome
+bind	ClaimResponse.processNote.type	http://hl7.org/fhir/ValueSet/note-type
+bind	ClinicalImpression.status	http://hl7.org/fhir/ValueSet/clinicalimpression-status
+bind	CodeSystem.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	CodeSystem.hierarchyMeaning	http://hl7.org/fhir/ValueSet/codesystem-hierarchy-meaning
+bind	CodeSystem.content	http://hl7.org/fhir/ValueSet/codesystem-content-mode
+bind	CodeSystem.filter.operator	http://hl7.org/fhir/ValueSet/filter-operator
+bind	CodeSystem.property.type	http://hl7.org/fhir/ValueSet/concept-property-type
+bind	Communication.status	http://hl7.org/fhir/ValueSet/event-status
+bind	Communication.priority	http://hl7.org/fhir/ValueSet/request-priority
+bind	CommunicationRequest.status	http://hl7.org/fhir/ValueSet/request-status
+bind	CommunicationRequest.priority	http://hl7.org/fhir/ValueSet/request-priority
+bind	CompartmentDefinition.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	CompartmentDefinition.code	http://hl7.org/fhir/ValueSet/compartment-type
+bind	CompartmentDefinition.resource.code	http://hl7.org/fhir/ValueSet/resource-types
+bind	Composition.status	http://hl7.org/fhir/ValueSet/composition-status
+bind	Composition.confidentiality	http://terminology.hl7.org/ValueSet/v3-ConfidentialityClassification
+bind	Composition.attester.mode	http://hl7.org/fhir/ValueSet/composition-attestation-mode
+bind	Composition.relatesTo.code	http://hl7.org/fhir/ValueSet/document-relationship-type
+bind	Composition.section.mode	http://hl7.org/fhir/ValueSet/list-mode
+bind	ConceptMap.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	ConceptMap.group.element.target.equivalence	http://hl7.org/fhir/ValueSet/concept-map-equivalence
+bind	ConceptMap.group.unmapped.mode	http://hl7.org/fhir/ValueSet/conceptmap-unmapped-mode
+bind	Condition.clinicalStatus	http://hl7.org/fhir/ValueSet/condition-clinical
+bind	Condition.verificationStatus	http://hl7.org/fhir/ValueSet/condition-ver-status
+bind	Consent.status	http://hl7.org/fhir/ValueSet/consent-state-codes
+bind	Consent.provision.type	http://hl7.org/fhir/ValueSet/consent-provision-type
+bind	Consent.provision.data.meaning	http://hl7.org/fhir/ValueSet/consent-data-meaning
+bind	Contract.status	http://hl7.org/fhir/ValueSet/contract-status
+bind	Contract.contentDefinition.publicationStatus	http://hl7.org/fhir/ValueSet/contract-publicationstatus
+bind	Coverage.status	http://hl7.org/fhir/ValueSet/fm-status
+bind	CoverageEligibilityRequest.status	http://hl7.org/fhir/ValueSet/fm-status
+bind	CoverageEligibilityRequest.purpose	http://hl7.org/fhir/ValueSet/eligibilityrequest-purpose
+bind	CoverageEligibilityResponse.status	http://hl7.org/fhir/ValueSet/fm-status
+bind	CoverageEligibilityResponse.purpose	http://hl7.org/fhir/ValueSet/eligibilityresponse-purpose
+bind	CoverageEligibilityResponse.outcome	http://hl7.org/fhir/ValueSet/remittance-outcome
+bind	DetectedIssue.status	http://hl7.org/fhir/ValueSet/observation-status
+bind	DetectedIssue.severity	http://hl7.org/fhir/ValueSet/detectedissue-severity
+bind	Device.udiCarrier.entryType	http://hl7.org/fhir/ValueSet/udi-entry-type
+bind	Device.status	http://hl7.org/fhir/ValueSet/device-status
+bind	Device.deviceName.type	http://hl7.org/fhir/ValueSet/device-nametype
+bind	DeviceDefinition.deviceName.type	http://hl7.org/fhir/ValueSet/device-nametype
+bind	DeviceMetric.operationalStatus	http://hl7.org/fhir/ValueSet/metric-operational-status
+bind	DeviceMetric.color	http://hl7.org/fhir/ValueSet/metric-color
+bind	DeviceMetric.category	http://hl7.org/fhir/ValueSet/metric-category
+bind	DeviceMetric.calibration.type	http://hl7.org/fhir/ValueSet/metric-calibration-type
+bind	DeviceMetric.calibration.state	http://hl7.org/fhir/ValueSet/metric-calibration-state
+bind	DeviceRequest.status	http://hl7.org/fhir/ValueSet/request-status
+bind	DeviceRequest.intent	http://hl7.org/fhir/ValueSet/request-intent
+bind	DeviceRequest.priority	http://hl7.org/fhir/ValueSet/request-priority
+bind	DeviceUseStatement.status	http://hl7.org/fhir/ValueSet/device-statement-status
+bind	DiagnosticReport.status	http://hl7.org/fhir/ValueSet/diagnostic-report-status
+bind	DocumentManifest.status	http://hl7.org/fhir/ValueSet/document-reference-status
+bind	DocumentReference.status	http://hl7.org/fhir/ValueSet/document-reference-status
+bind	DocumentReference.docStatus	http://hl7.org/fhir/ValueSet/composition-status
+bind	DocumentReference.relatesTo.code	http://hl7.org/fhir/ValueSet/document-relationship-type
+bind	EffectEvidenceSynthesis.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	EffectEvidenceSynthesis.resultsByExposure.exposureState	http://hl7.org/fhir/ValueSet/exposure-state
+bind	Encounter.status	http://hl7.org/fhir/ValueSet/encounter-status
+bind	Encounter.statusHistory.status	http://hl7.org/fhir/ValueSet/encounter-status
+bind	Encounter.location.status	http://hl7.org/fhir/ValueSet/encounter-location-status
+bind	Endpoint.status	http://hl7.org/fhir/ValueSet/endpoint-status
+bind	EnrollmentRequest.status	http://hl7.org/fhir/ValueSet/fm-status
+bind	EnrollmentResponse.status	http://hl7.org/fhir/ValueSet/fm-status
+bind	EnrollmentResponse.outcome	http://hl7.org/fhir/ValueSet/remittance-outcome
+bind	EpisodeOfCare.status	http://hl7.org/fhir/ValueSet/episode-of-care-status
+bind	EpisodeOfCare.statusHistory.status	http://hl7.org/fhir/ValueSet/episode-of-care-status
+bind	EventDefinition.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	Evidence.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	EvidenceVariable.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	EvidenceVariable.type	http://hl7.org/fhir/ValueSet/variable-type
+bind	EvidenceVariable.characteristic.groupMeasure	http://hl7.org/fhir/ValueSet/group-measure
+bind	ExampleScenario.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	ExampleScenario.actor.type	http://hl7.org/fhir/ValueSet/examplescenario-actor-type
+bind	ExampleScenario.instance.resourceType	http://hl7.org/fhir/ValueSet/resource-types
+bind	ExplanationOfBenefit.status	http://hl7.org/fhir/ValueSet/explanationofbenefit-status
+bind	ExplanationOfBenefit.use	http://hl7.org/fhir/ValueSet/claim-use
+bind	ExplanationOfBenefit.outcome	http://hl7.org/fhir/ValueSet/remittance-outcome
+bind	ExplanationOfBenefit.processNote.type	http://hl7.org/fhir/ValueSet/note-type
+bind	FamilyMemberHistory.status	http://hl7.org/fhir/ValueSet/history-status
+bind	Flag.status	http://hl7.org/fhir/ValueSet/flag-status
+bind	Goal.lifecycleStatus	http://hl7.org/fhir/ValueSet/goal-status
+bind	GraphDefinition.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	GraphDefinition.start	http://hl7.org/fhir/ValueSet/resource-types
+bind	GraphDefinition.link.target.type	http://hl7.org/fhir/ValueSet/resource-types
+bind	GraphDefinition.link.target.compartment.use	http://hl7.org/fhir/ValueSet/graph-compartment-use
+bind	GraphDefinition.link.target.compartment.code	http://hl7.org/fhir/ValueSet/compartment-type
+bind	GraphDefinition.link.target.compartment.rule	http://hl7.org/fhir/ValueSet/graph-compartment-rule
+bind	Group.type	http://hl7.org/fhir/ValueSet/group-type
+bind	GuidanceResponse.status	http://hl7.org/fhir/ValueSet/guidance-response-status
+bind	HealthcareService.availableTime.daysOfWeek	http://hl7.org/fhir/ValueSet/days-of-week
+bind	ImagingStudy.status	http://hl7.org/fhir/ValueSet/imagingstudy-status
+bind	Immunization.status	http://hl7.org/fhir/ValueSet/immunization-status
+bind	ImmunizationEvaluation.status	http://hl7.org/fhir/ValueSet/immunization-evaluation-status
+bind	ImplementationGuide.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	ImplementationGuide.license	http://hl7.org/fhir/ValueSet/spdx-license
+bind	ImplementationGuide.fhirVersion	http://hl7.org/fhir/ValueSet/FHIR-version
+bind	ImplementationGuide.global.type	http://hl7.org/fhir/ValueSet/resource-types
+bind	ImplementationGuide.definition.resource.fhirVersion	http://hl7.org/fhir/ValueSet/FHIR-version
+bind	ImplementationGuide.definition.page.generation	http://hl7.org/fhir/ValueSet/guide-page-generation
+bind	ImplementationGuide.definition.parameter.code	http://hl7.org/fhir/ValueSet/guide-parameter-code
+bind	InsurancePlan.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	InsurancePlan.plan.specificCost.benefit.cost.applicability	http://hl7.org/fhir/ValueSet/insuranceplan-applicability
+bind	Invoice.status	http://hl7.org/fhir/ValueSet/invoice-status
+bind	Invoice.lineItem.priceComponent.type	http://hl7.org/fhir/ValueSet/invoice-priceComponentType
+bind	Library.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	Linkage.item.type	http://hl7.org/fhir/ValueSet/linkage-type
+bind	List.status	http://hl7.org/fhir/ValueSet/list-status
+bind	List.mode	http://hl7.org/fhir/ValueSet/list-mode
+bind	Location.status	http://hl7.org/fhir/ValueSet/location-status
+bind	Location.mode	http://hl7.org/fhir/ValueSet/location-mode
+bind	Location.hoursOfOperation.daysOfWeek	http://hl7.org/fhir/ValueSet/days-of-week
+bind	Measure.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	Measure.improvementNotation	http://hl7.org/fhir/ValueSet/measure-improvement-notation
+bind	MeasureReport.status	http://hl7.org/fhir/ValueSet/measure-report-status
+bind	MeasureReport.type	http://hl7.org/fhir/ValueSet/measure-report-type
+bind	MeasureReport.improvementNotation	http://hl7.org/fhir/ValueSet/measure-improvement-notation
+bind	Media.status	http://hl7.org/fhir/ValueSet/event-status
+bind	Medication.status	http://hl7.org/fhir/ValueSet/medication-status
+bind	MedicationAdministration.status	http://hl7.org/fhir/ValueSet/medication-admin-status
+bind	MedicationDispense.status	http://hl7.org/fhir/ValueSet/medicationdispense-status
+bind	MedicationKnowledge.status	http://hl7.org/fhir/ValueSet/medicationknowledge-status
+bind	MedicationRequest.status	http://hl7.org/fhir/ValueSet/medicationrequest-status
+bind	MedicationRequest.intent	http://hl7.org/fhir/ValueSet/medicationrequest-intent
+bind	MedicationRequest.priority	http://hl7.org/fhir/ValueSet/request-priority
+bind	MedicationStatement.status	http://hl7.org/fhir/ValueSet/medication-statement-status
+bind	MessageDefinition.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	MessageDefinition.category	http://hl7.org/fhir/ValueSet/message-significance-category
+bind	MessageDefinition.focus.code	http://hl7.org/fhir/ValueSet/resource-types
+bind	MessageDefinition.responseRequired	http://hl7.org/fhir/ValueSet/messageheader-response-request
+bind	MessageHeader.response.code	http://hl7.org/fhir/ValueSet/response-code
+bind	MolecularSequence.type	http://hl7.org/fhir/ValueSet/sequence-type
+bind	MolecularSequence.referenceSeq.orientation	http://hl7.org/fhir/ValueSet/orientation-type
+bind	MolecularSequence.referenceSeq.strand	http://hl7.org/fhir/ValueSet/strand-type
+bind	MolecularSequence.quality.type	http://hl7.org/fhir/ValueSet/quality-type
+bind	MolecularSequence.repository.type	http://hl7.org/fhir/ValueSet/repository-type
+bind	NamingSystem.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	NamingSystem.kind	http://hl7.org/fhir/ValueSet/namingsystem-type
+bind	NamingSystem.uniqueId.type	http://hl7.org/fhir/ValueSet/namingsystem-identifier-type
+bind	NutritionOrder.status	http://hl7.org/fhir/ValueSet/request-status
+bind	NutritionOrder.intent	http://hl7.org/fhir/ValueSet/request-intent
+bind	Observation.status	http://hl7.org/fhir/ValueSet/observation-status
+bind	ObservationDefinition.permittedDataType	http://hl7.org/fhir/ValueSet/permitted-data-type
+bind	ObservationDefinition.qualifiedInterval.category	http://hl7.org/fhir/ValueSet/observation-range-category
+bind	ObservationDefinition.qualifiedInterval.gender	http://hl7.org/fhir/ValueSet/administrative-gender
+bind	OperationDefinition.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	OperationDefinition.kind	http://hl7.org/fhir/ValueSet/operation-kind
+bind	OperationDefinition.resource	http://hl7.org/fhir/ValueSet/resource-types
+bind	OperationDefinition.parameter.use	http://hl7.org/fhir/ValueSet/operation-parameter-use
+bind	OperationDefinition.parameter.type	http://hl7.org/fhir/ValueSet/all-types
+bind	OperationDefinition.parameter.searchType	http://hl7.org/fhir/ValueSet/search-param-type
+bind	OperationDefinition.parameter.binding.strength	http://hl7.org/fhir/ValueSet/binding-strength
+bind	OperationOutcome.issue.severity	http://hl7.org/fhir/ValueSet/issue-severity
+bind	OperationOutcome.issue.code	http://hl7.org/fhir/ValueSet/issue-type
+bind	Patient.gender	http://hl7.org/fhir/ValueSet/administrative-gender
+bind	Patient.contact.gender	http://hl7.org/fhir/ValueSet/administrative-gender
+bind	Patient.link.type	http://hl7.org/fhir/ValueSet/link-type
+bind	PaymentNotice.status	http://hl7.org/fhir/ValueSet/fm-status
+bind	PaymentReconciliation.status	http://hl7.org/fhir/ValueSet/fm-status
+bind	PaymentReconciliation.outcome	http://hl7.org/fhir/ValueSet/remittance-outcome
+bind	PaymentReconciliation.processNote.type	http://hl7.org/fhir/ValueSet/note-type
+bind	Person.gender	http://hl7.org/fhir/ValueSet/administrative-gender
+bind	Person.link.assurance	http://hl7.org/fhir/ValueSet/identity-assuranceLevel
+bind	PlanDefinition.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	PlanDefinition.action.priority	http://hl7.org/fhir/ValueSet/request-priority
+bind	PlanDefinition.action.condition.kind	http://hl7.org/fhir/ValueSet/action-condition-kind
+bind	PlanDefinition.action.relatedAction.relationship	http://hl7.org/fhir/ValueSet/action-relationship-type
+bind	PlanDefinition.action.participant.type	http://hl7.org/fhir/ValueSet/action-participant-type
+bind	PlanDefinition.action.groupingBehavior	http://hl7.org/fhir/ValueSet/action-grouping-behavior
+bind	PlanDefinition.action.selectionBehavior	http://hl7.org/fhir/ValueSet/action-selection-behavior
+bind	PlanDefinition.action.requiredBehavior	http://hl7.org/fhir/ValueSet/action-required-behavior
+bind	PlanDefinition.action.precheckBehavior	http://hl7.org/fhir/ValueSet/action-precheck-behavior
+bind	PlanDefinition.action.cardinalityBehavior	http://hl7.org/fhir/ValueSet/action-cardinality-behavior
+bind	Practitioner.gender	http://hl7.org/fhir/ValueSet/administrative-gender
+bind	PractitionerRole.availableTime.daysOfWeek	http://hl7.org/fhir/ValueSet/days-of-week
+bind	Procedure.status	http://hl7.org/fhir/ValueSet/event-status
+bind	Provenance.entity.role	http://hl7.org/fhir/ValueSet/provenance-entity-role
+bind	Questionnaire.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	Questionnaire.subjectType	http://hl7.org/fhir/ValueSet/resource-types
+bind	Questionnaire.item.type	http://hl7.org/fhir/ValueSet/item-type
+bind	Questionnaire.item.enableWhen.operator	http://hl7.org/fhir/ValueSet/questionnaire-enable-operator
+bind	Questionnaire.item.enableBehavior	http://hl7.org/fhir/ValueSet/questionnaire-enable-behavior
+bind	QuestionnaireResponse.status	http://hl7.org/fhir/ValueSet/questionnaire-answers-status
+bind	RelatedPerson.gender	http://hl7.org/fhir/ValueSet/administrative-gender
+bind	RequestGroup.status	http://hl7.org/fhir/ValueSet/request-status
+bind	RequestGroup.intent	http://hl7.org/fhir/ValueSet/request-intent
+bind	RequestGroup.priority	http://hl7.org/fhir/ValueSet/request-priority
+bind	RequestGroup.action.priority	http://hl7.org/fhir/ValueSet/request-priority
+bind	RequestGroup.action.condition.kind	http://hl7.org/fhir/ValueSet/action-condition-kind
+bind	RequestGroup.action.relatedAction.relationship	http://hl7.org/fhir/ValueSet/action-relationship-type
+bind	RequestGroup.action.groupingBehavior	http://hl7.org/fhir/ValueSet/action-grouping-behavior
+bind	RequestGroup.action.selectionBehavior	http://hl7.org/fhir/ValueSet/action-selection-behavior
+bind	RequestGroup.action.requiredBehavior	http://hl7.org/fhir/ValueSet/action-required-behavior
+bind	RequestGroup.action.precheckBehavior	http://hl7.org/fhir/ValueSet/action-precheck-behavior
+bind	RequestGroup.action.cardinalityBehavior	http://hl7.org/fhir/ValueSet/action-cardinality-behavior
+bind	ResearchDefinition.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	ResearchElementDefinition.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	ResearchElementDefinition.type	http://hl7.org/fhir/ValueSet/research-element-type
+bind	ResearchElementDefinition.variableType	http://hl7.org/fhir/ValueSet/variable-type
+bind	ResearchElementDefinition.characteristic.studyEffectiveGroupMeasure	http://hl7.org/fhir/ValueSet/group-measure
+bind	ResearchElementDefinition.characteristic.participantEffectiveGroupMeasure	http://hl7.org/fhir/ValueSet/group-measure
+bind	ResearchStudy.status	http://hl7.org/fhir/ValueSet/research-study-status
+bind	ResearchSubject.status	http://hl7.org/fhir/ValueSet/research-subject-status
+bind	RiskAssessment.status	http://hl7.org/fhir/ValueSet/observation-status
+bind	RiskEvidenceSynthesis.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	SearchParameter.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	SearchParameter.base	http://hl7.org/fhir/ValueSet/resource-types
+bind	SearchParameter.type	http://hl7.org/fhir/ValueSet/search-param-type
+bind	SearchParameter.xpathUsage	http://hl7.org/fhir/ValueSet/search-xpath-usage
+bind	SearchParameter.target	http://hl7.org/fhir/ValueSet/resource-types
+bind	SearchParameter.comparator	http://hl7.org/fhir/ValueSet/search-comparator
+bind	SearchParameter.modifier	http://hl7.org/fhir/ValueSet/search-modifier-code
+bind	ServiceRequest.status	http://hl7.org/fhir/ValueSet/request-status
+bind	ServiceRequest.intent	http://hl7.org/fhir/ValueSet/request-intent
+bind	ServiceRequest.priority	http://hl7.org/fhir/ValueSet/request-priority
+bind	Slot.status	http://hl7.org/fhir/ValueSet/slotstatus
+bind	Specimen.status	http://hl7.org/fhir/ValueSet/specimen-status
+bind	SpecimenDefinition.typeTested.preference	http://hl7.org/fhir/ValueSet/specimen-contained-preference
+bind	StructureDefinition.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	StructureDefinition.fhirVersion	http://hl7.org/fhir/ValueSet/FHIR-version
+bind	StructureDefinition.kind	http://hl7.org/fhir/ValueSet/structure-definition-kind
+bind	StructureDefinition.context.type	http://hl7.org/fhir/ValueSet/extension-context-type
+bind	StructureDefinition.derivation	http://hl7.org/fhir/ValueSet/type-derivation-rule
+bind	StructureMap.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	StructureMap.structure.mode	http://hl7.org/fhir/ValueSet/map-model-mode
+bind	StructureMap.group.typeMode	http://hl7.org/fhir/ValueSet/map-group-type-mode
+bind	StructureMap.group.input.mode	http://hl7.org/fhir/ValueSet/map-input-mode
+bind	StructureMap.group.rule.source.listMode	http://hl7.org/fhir/ValueSet/map-source-list-mode
+bind	StructureMap.group.rule.target.contextType	http://hl7.org/fhir/ValueSet/map-context-type
+bind	StructureMap.group.rule.target.listMode	http://hl7.org/fhir/ValueSet/map-target-list-mode
+bind	StructureMap.group.rule.target.transform	http://hl7.org/fhir/ValueSet/map-transform
+bind	Subscription.status	http://hl7.org/fhir/ValueSet/subscription-status
+bind	Subscription.channel.type	http://hl7.org/fhir/ValueSet/subscription-channel-type
+bind	Substance.status	http://hl7.org/fhir/ValueSet/substance-status
+bind	SupplyDelivery.status	http://hl7.org/fhir/ValueSet/supplydelivery-status
+bind	SupplyDelivery.type	http://hl7.org/fhir/ValueSet/supplydelivery-type
+bind	SupplyRequest.status	http://hl7.org/fhir/ValueSet/supplyrequest-status
+bind	SupplyRequest.priority	http://hl7.org/fhir/ValueSet/request-priority
+bind	Task.status	http://hl7.org/fhir/ValueSet/task-status
+bind	Task.intent	http://hl7.org/fhir/ValueSet/task-intent
+bind	Task.priority	http://hl7.org/fhir/ValueSet/request-priority
+bind	TerminologyCapabilities.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	TerminologyCapabilities.kind	http://hl7.org/fhir/ValueSet/capability-statement-kind
+bind	TerminologyCapabilities.codeSearch	http://hl7.org/fhir/ValueSet/code-search-support
+bind	TestReport.status	http://hl7.org/fhir/ValueSet/report-status-codes
+bind	TestReport.result	http://hl7.org/fhir/ValueSet/report-result-codes
+bind	TestReport.participant.type	http://hl7.org/fhir/ValueSet/report-participant-type
+bind	TestReport.setup.action.operation.result	http://hl7.org/fhir/ValueSet/report-action-result-codes
+bind	TestReport.setup.action.assert.result	http://hl7.org/fhir/ValueSet/report-action-result-codes
+bind	TestScript.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	TestScript.setup.action.operation.resource	http://hl7.org/fhir/ValueSet/defined-types
+bind	TestScript.setup.action.operation.method	http://hl7.org/fhir/ValueSet/http-operations
+bind	TestScript.setup.action.assert.direction	http://hl7.org/fhir/ValueSet/assert-direction-codes
+bind	TestScript.setup.action.assert.operator	http://hl7.org/fhir/ValueSet/assert-operator-codes
+bind	TestScript.setup.action.assert.requestMethod	http://hl7.org/fhir/ValueSet/http-operations
+bind	TestScript.setup.action.assert.resource	http://hl7.org/fhir/ValueSet/defined-types
+bind	TestScript.setup.action.assert.response	http://hl7.org/fhir/ValueSet/assert-response-code-types
+bind	ValueSet.status	http://hl7.org/fhir/ValueSet/publication-status
+bind	ValueSet.compose.include.filter.op	http://hl7.org/fhir/ValueSet/filter-operator
+bind	VerificationResult.status	http://hl7.org/fhir/ValueSet/verificationresult-status
+bind	VisionPrescription.status	http://hl7.org/fhir/ValueSet/fm-status
+bind	VisionPrescription.lensSpecification.eye	http://hl7.org/fhir/ValueSet/vision-eye-codes
+bind	VisionPrescription.lensSpecification.prism.base	http://hl7.org/fhir/ValueSet/vision-base-codes
+vs	http://hl7.org/fhir/ValueSet/FHIR-version	http://hl7.org/fhir/FHIR-version	0.01	0.05	0.06	0.11	0.0.80	0.0.81	0.0.82	0.4.0	0.5.0	1.0.0	1.0.1	1.0.2	1.1.0	1.4.0	1.6.0	1.8.0	3.0.0	3.0.1	3.3.0	3.5.0	4.0.0	4.0.1
+vs	http://hl7.org/fhir/ValueSet/account-status	http://hl7.org/fhir/account-status	active	inactive	entered-in-error	on-hold	unknown
+vs	http://hl7.org/fhir/ValueSet/action-cardinality-behavior	http://hl7.org/fhir/action-cardinality-behavior	single	multiple
+vs	http://hl7.org/fhir/ValueSet/action-condition-kind	http://hl7.org/fhir/action-condition-kind	applicability	start	stop
+vs	http://hl7.org/fhir/ValueSet/action-grouping-behavior	http://hl7.org/fhir/action-grouping-behavior	visual-group	logical-group	sentence-group
+vs	http://hl7.org/fhir/ValueSet/action-participant-type	http://hl7.org/fhir/action-participant-type	patient	practitioner	related-person	device
+vs	http://hl7.org/fhir/ValueSet/action-precheck-behavior	http://hl7.org/fhir/action-precheck-behavior	yes	no
+vs	http://hl7.org/fhir/ValueSet/action-relationship-type	http://hl7.org/fhir/action-relationship-type	before-start	before	before-end	concurrent-with-start	concurrent	concurrent-with-end	after-start	after	after-end
+vs	http://hl7.org/fhir/ValueSet/action-required-behavior	http://hl7.org/fhir/action-required-behavior	must	could	must-unless-documented
+vs	http://hl7.org/fhir/ValueSet/action-selection-behavior	http://hl7.org/fhir/action-selection-behavior	any	all	all-or-none	exactly-one	at-most-one	one-or-more
+vs	http://hl7.org/fhir/ValueSet/address-type	http://hl7.org/fhir/address-type	postal	physical	both
+vs	http://hl7.org/fhir/ValueSet/address-use	http://hl7.org/fhir/address-use	home	work	temp	old	billing
+vs	http://hl7.org/fhir/ValueSet/administrative-gender	http://hl7.org/fhir/administrative-gender	male	female	other	unknown
+vs	http://hl7.org/fhir/ValueSet/adverse-event-actuality	http://hl7.org/fhir/adverse-event-actuality	actual	potential
+vs	http://hl7.org/fhir/ValueSet/adverse-event-outcome	http://terminology.hl7.org/CodeSystem/adverse-event-outcome	resolved	recovering	ongoing	resolvedWithSequelae	fatal	unknown
+vs	http://hl7.org/fhir/ValueSet/adverse-event-severity	http://terminology.hl7.org/CodeSystem/adverse-event-severity	mild	moderate	severe
+vs	http://hl7.org/fhir/ValueSet/all-types	http://hl7.org/fhir/data-types	Address	Age	Annotation	Attachment	BackboneElement	CodeableConcept	Coding	ContactDetail	ContactPoint	Contributor	Count	DataRequirement	Distance	Dosage	Duration	Element	ElementDefinition	Expression	Extension	HumanName	Identifier	MarketingStatus	Meta	Money	MoneyQuantity	Narrative	ParameterDefinition	Period	Population	ProdCharacteristic	ProductShelfLife	Quantity	Range	Ratio	Reference	RelatedArtifact	SampledData	Signature	SimpleQuantity	SubstanceAmount	Timing	TriggerDefinition	UsageContext	base64Binary	boolean	canonical	code	date	dateTime	decimal	id	instant	integer	markdown	oid	positiveInt	string	time	unsignedInt	uri	url	uuid	xhtml
+vs	http://hl7.org/fhir/ValueSet/all-types	http://hl7.org/fhir/resource-types	Account	ActivityDefinition	AdverseEvent	AllergyIntolerance	Appointment	AppointmentResponse	AuditEvent	Basic	Binary	BiologicallyDerivedProduct	BodyStructure	Bundle	CapabilityStatement	CarePlan	CareTeam	CatalogEntry	ChargeItem	ChargeItemDefinition	Claim	ClaimResponse	ClinicalImpression	CodeSystem	Communication	CommunicationRequest	CompartmentDefinition	Composition	ConceptMap	Condition	Consent	Contract	Coverage	CoverageEligibilityRequest	CoverageEligibilityResponse	DetectedIssue	Device	DeviceDefinition	DeviceMetric	DeviceRequest	DeviceUseStatement	DiagnosticReport	DocumentManifest	DocumentReference	DomainResource	EffectEvidenceSynthesis	Encounter	Endpoint	EnrollmentRequest	EnrollmentResponse	EpisodeOfCare	EventDefinition	Evidence	EvidenceVariable	ExampleScenario	ExplanationOfBenefit	FamilyMemberHistory	Flag	Goal	GraphDefinition	Group	GuidanceResponse	HealthcareService	ImagingStudy	Immunization	ImmunizationEvaluation	ImmunizationRecommendation	ImplementationGuide	InsurancePlan	Invoice	Library	Linkage	List	Location	Measure	MeasureReport	Media	Medication	MedicationAdministration	MedicationDispense	MedicationKnowledge	MedicationRequest	MedicationStatement	MedicinalProduct	MedicinalProductAuthorization	MedicinalProductContraindication	MedicinalProductIndication	MedicinalProductIngredient	MedicinalProductInteraction	MedicinalProductManufactured	MedicinalProductPackaged	MedicinalProductPharmaceutical	MedicinalProductUndesirableEffect	MessageDefinition	MessageHeader	MolecularSequence	NamingSystem	NutritionOrder	Observation	ObservationDefinition	OperationDefinition	OperationOutcome	Organization	OrganizationAffiliation	Parameters	Patient	PaymentNotice	PaymentReconciliation	Person	PlanDefinition	Practitioner	PractitionerRole	Procedure	Provenance	Questionnaire	QuestionnaireResponse	RelatedPerson	RequestGroup	ResearchDefinition	ResearchElementDefinition	ResearchStudy	ResearchSubject	Resource	RiskAssessment	RiskEvidenceSynthesis	Schedule	SearchParameter	ServiceRequest	Slot	Specimen	SpecimenDefinition	StructureDefinition	StructureMap	Subscription	Substance	SubstanceNucleicAcid	SubstancePolymer	SubstanceProtein	SubstanceReferenceInformation	SubstanceSourceMaterial	SubstanceSpecification	SupplyDelivery	SupplyRequest	Task	TerminologyCapabilities	TestReport	TestScript	ValueSet	VerificationResult	VisionPrescription
+vs	http://hl7.org/fhir/ValueSet/all-types	http://hl7.org/fhir/abstract-types	Type	Any
+vs	http://hl7.org/fhir/ValueSet/allergy-intolerance-category	http://hl7.org/fhir/allergy-intolerance-category	food	medication	environment	biologic
+vs	http://hl7.org/fhir/ValueSet/allergy-intolerance-criticality	http://hl7.org/fhir/allergy-intolerance-criticality	low	high	unable-to-assess
+vs	http://hl7.org/fhir/ValueSet/allergy-intolerance-type	http://hl7.org/fhir/allergy-intolerance-type	allergy	intolerance
+vs	http://hl7.org/fhir/ValueSet/allergyintolerance-clinical	http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical	active	inactive	resolved
+vs	http://hl7.org/fhir/ValueSet/allergyintolerance-verification	http://terminology.hl7.org/CodeSystem/allergyintolerance-verification	unconfirmed	confirmed	refuted	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/appointmentstatus	http://hl7.org/fhir/appointmentstatus	proposed	pending	booked	arrived	fulfilled	cancelled	noshow	entered-in-error	checked-in	waitlist
+vs	http://hl7.org/fhir/ValueSet/assert-direction-codes	http://hl7.org/fhir/assert-direction-codes	response	request
+vs	http://hl7.org/fhir/ValueSet/assert-operator-codes	http://hl7.org/fhir/assert-operator-codes	equals	notEquals	in	notIn	greaterThan	lessThan	empty	notEmpty	contains	notContains	eval
+vs	http://hl7.org/fhir/ValueSet/assert-response-code-types	http://hl7.org/fhir/assert-response-code-types	okay	created	noContent	notModified	bad	forbidden	notFound	methodNotAllowed	conflict	gone	preconditionFailed	unprocessable
+vs	http://hl7.org/fhir/ValueSet/audit-event-action	http://hl7.org/fhir/audit-event-action	C	R	U	D	E
+vs	http://hl7.org/fhir/ValueSet/audit-event-outcome	http://hl7.org/fhir/audit-event-outcome	0	4	8	12
+vs	http://hl7.org/fhir/ValueSet/binding-strength	http://hl7.org/fhir/binding-strength	required	extensible	preferred	example
+vs	http://hl7.org/fhir/ValueSet/bundle-type	http://hl7.org/fhir/bundle-type	document	message	transaction	transaction-response	batch	batch-response	history	searchset	collection
+vs	http://hl7.org/fhir/ValueSet/capability-statement-kind	http://hl7.org/fhir/capability-statement-kind	instance	capability	requirements
+vs	http://hl7.org/fhir/ValueSet/care-plan-activity-kind	http://hl7.org/fhir/resource-types	Appointment	CommunicationRequest	DeviceRequest	MedicationRequest	NutritionOrder	Task	ServiceRequest	VisionPrescription
+vs	http://hl7.org/fhir/ValueSet/care-plan-activity-status	http://hl7.org/fhir/care-plan-activity-status	not-started	scheduled	in-progress	on-hold	completed	cancelled	stopped	unknown	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/care-plan-intent	http://hl7.org/fhir/request-intent	proposal	plan	order	option
+vs	http://hl7.org/fhir/ValueSet/care-team-status	http://hl7.org/fhir/care-team-status	proposed	active	suspended	inactive	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/chargeitem-status	http://hl7.org/fhir/chargeitem-status	planned	billable	not-billable	aborted	billed	entered-in-error	unknown
+vs	http://hl7.org/fhir/ValueSet/claim-use	http://hl7.org/fhir/claim-use	claim	preauthorization	predetermination
+vs	http://hl7.org/fhir/ValueSet/clinicalimpression-status	http://hl7.org/fhir/event-status	in-progress	completed	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/code-search-support	http://hl7.org/fhir/code-search-support	explicit	all
+vs	http://hl7.org/fhir/ValueSet/codesystem-content-mode	http://hl7.org/fhir/codesystem-content-mode	not-present	example	fragment	complete	supplement
+vs	http://hl7.org/fhir/ValueSet/codesystem-hierarchy-meaning	http://hl7.org/fhir/codesystem-hierarchy-meaning	grouped-by	is-a	part-of	classified-with
+vs	http://hl7.org/fhir/ValueSet/compartment-type	http://hl7.org/fhir/compartment-type	Patient	Encounter	RelatedPerson	Practitioner	Device
+vs	http://hl7.org/fhir/ValueSet/composition-attestation-mode	http://hl7.org/fhir/composition-attestation-mode	personal	professional	legal	official
+vs	http://hl7.org/fhir/ValueSet/composition-status	http://hl7.org/fhir/composition-status	preliminary	final	amended	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/concept-map-equivalence	http://hl7.org/fhir/concept-map-equivalence	relatedto	equivalent	equal	wider	subsumes	narrower	specializes	inexact	unmatched	disjoint
+vs	http://hl7.org/fhir/ValueSet/concept-property-type	http://hl7.org/fhir/concept-property-type	code	Coding	string	integer	boolean	dateTime	decimal
+vs	http://hl7.org/fhir/ValueSet/conceptmap-unmapped-mode	http://hl7.org/fhir/conceptmap-unmapped-mode	provided	fixed	other-map
+vs	http://hl7.org/fhir/ValueSet/condition-clinical	http://terminology.hl7.org/CodeSystem/condition-clinical	active	recurrence	relapse	inactive	remission	resolved
+vs	http://hl7.org/fhir/ValueSet/condition-ver-status	http://terminology.hl7.org/CodeSystem/condition-ver-status	unconfirmed	provisional	differential	confirmed	refuted	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/conditional-delete-status	http://hl7.org/fhir/conditional-delete-status	not-supported	single	multiple
+vs	http://hl7.org/fhir/ValueSet/conditional-read-status	http://hl7.org/fhir/conditional-read-status	not-supported	modified-since	not-match	full-support
+vs	http://hl7.org/fhir/ValueSet/consent-data-meaning	http://hl7.org/fhir/consent-data-meaning	instance	related	dependents	authoredby
+vs	http://hl7.org/fhir/ValueSet/consent-provision-type	http://hl7.org/fhir/consent-provision-type	deny	permit
+vs	http://hl7.org/fhir/ValueSet/consent-state-codes	http://hl7.org/fhir/consent-state-codes	draft	proposed	active	rejected	inactive	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/constraint-severity	http://hl7.org/fhir/constraint-severity	error	warning
+vs	http://hl7.org/fhir/ValueSet/contact-point-system	http://hl7.org/fhir/contact-point-system	phone	fax	email	pager	url	sms	other
+vs	http://hl7.org/fhir/ValueSet/contact-point-use	http://hl7.org/fhir/contact-point-use	home	work	temp	old	mobile
+vs	http://hl7.org/fhir/ValueSet/contract-publicationstatus	http://hl7.org/fhir/contract-publicationstatus	amended	appended	cancelled	disputed	entered-in-error	executable	executed	negotiable	offered	policy	rejected	renewed	revoked	resolved	terminated
+vs	http://hl7.org/fhir/ValueSet/contract-status	http://hl7.org/fhir/contract-status	amended	appended	cancelled	disputed	entered-in-error	executable	executed	negotiable	offered	policy	rejected	renewed	revoked	resolved	terminated
+vs	http://hl7.org/fhir/ValueSet/contributor-type	http://hl7.org/fhir/contributor-type	author	editor	reviewer	endorser
+vs	http://hl7.org/fhir/ValueSet/days-of-week	http://hl7.org/fhir/days-of-week	mon	tue	wed	thu	fri	sat	sun
+vs	http://hl7.org/fhir/ValueSet/defined-types	http://hl7.org/fhir/data-types	Address	Age	Annotation	Attachment	BackboneElement	CodeableConcept	Coding	ContactDetail	ContactPoint	Contributor	Count	DataRequirement	Distance	Dosage	Duration	Element	ElementDefinition	Expression	Extension	HumanName	Identifier	MarketingStatus	Meta	Money	MoneyQuantity	Narrative	ParameterDefinition	Period	Population	ProdCharacteristic	ProductShelfLife	Quantity	Range	Ratio	Reference	RelatedArtifact	SampledData	Signature	SimpleQuantity	SubstanceAmount	Timing	TriggerDefinition	UsageContext	base64Binary	boolean	canonical	code	date	dateTime	decimal	id	instant	integer	markdown	oid	positiveInt	string	time	unsignedInt	uri	url	uuid	xhtml
+vs	http://hl7.org/fhir/ValueSet/defined-types	http://hl7.org/fhir/resource-types	Account	ActivityDefinition	AdverseEvent	AllergyIntolerance	Appointment	AppointmentResponse	AuditEvent	Basic	Binary	BiologicallyDerivedProduct	BodyStructure	Bundle	CapabilityStatement	CarePlan	CareTeam	CatalogEntry	ChargeItem	ChargeItemDefinition	Claim	ClaimResponse	ClinicalImpression	CodeSystem	Communication	CommunicationRequest	CompartmentDefinition	Composition	ConceptMap	Condition	Consent	Contract	Coverage	CoverageEligibilityRequest	CoverageEligibilityResponse	DetectedIssue	Device	DeviceDefinition	DeviceMetric	DeviceRequest	DeviceUseStatement	DiagnosticReport	DocumentManifest	DocumentReference	DomainResource	EffectEvidenceSynthesis	Encounter	Endpoint	EnrollmentRequest	EnrollmentResponse	EpisodeOfCare	EventDefinition	Evidence	EvidenceVariable	ExampleScenario	ExplanationOfBenefit	FamilyMemberHistory	Flag	Goal	GraphDefinition	Group	GuidanceResponse	HealthcareService	ImagingStudy	Immunization	ImmunizationEvaluation	ImmunizationRecommendation	ImplementationGuide	InsurancePlan	Invoice	Library	Linkage	List	Location	Measure	MeasureReport	Media	Medication	MedicationAdministration	MedicationDispense	MedicationKnowledge	MedicationRequest	MedicationStatement	MedicinalProduct	MedicinalProductAuthorization	MedicinalProductContraindication	MedicinalProductIndication	MedicinalProductIngredient	MedicinalProductInteraction	MedicinalProductManufactured	MedicinalProductPackaged	MedicinalProductPharmaceutical	MedicinalProductUndesirableEffect	MessageDefinition	MessageHeader	MolecularSequence	NamingSystem	NutritionOrder	Observation	ObservationDefinition	OperationDefinition	OperationOutcome	Organization	OrganizationAffiliation	Parameters	Patient	PaymentNotice	PaymentReconciliation	Person	PlanDefinition	Practitioner	PractitionerRole	Procedure	Provenance	Questionnaire	QuestionnaireResponse	RelatedPerson	RequestGroup	ResearchDefinition	ResearchElementDefinition	ResearchStudy	ResearchSubject	Resource	RiskAssessment	RiskEvidenceSynthesis	Schedule	SearchParameter	ServiceRequest	Slot	Specimen	SpecimenDefinition	StructureDefinition	StructureMap	Subscription	Substance	SubstanceNucleicAcid	SubstancePolymer	SubstanceProtein	SubstanceReferenceInformation	SubstanceSourceMaterial	SubstanceSpecification	SupplyDelivery	SupplyRequest	Task	TerminologyCapabilities	TestReport	TestScript	ValueSet	VerificationResult	VisionPrescription
+vs	http://hl7.org/fhir/ValueSet/detectedissue-severity	http://hl7.org/fhir/detectedissue-severity	high	moderate	low
+vs	http://hl7.org/fhir/ValueSet/device-nametype	http://hl7.org/fhir/device-nametype	udi-label-name	user-friendly-name	patient-reported-name	manufacturer-name	model-name	other
+vs	http://hl7.org/fhir/ValueSet/device-statement-status	http://hl7.org/fhir/device-statement-status	active	completed	entered-in-error	intended	stopped	on-hold
+vs	http://hl7.org/fhir/ValueSet/device-status	http://hl7.org/fhir/device-status	active	inactive	entered-in-error	unknown
+vs	http://hl7.org/fhir/ValueSet/diagnostic-report-status	http://hl7.org/fhir/diagnostic-report-status	registered	partial	preliminary	final	amended	corrected	appended	cancelled	entered-in-error	unknown
+vs	http://hl7.org/fhir/ValueSet/discriminator-type	http://hl7.org/fhir/discriminator-type	value	exists	pattern	type	profile
+vs	http://hl7.org/fhir/ValueSet/document-mode	http://hl7.org/fhir/document-mode	producer	consumer
+vs	http://hl7.org/fhir/ValueSet/document-reference-status	http://hl7.org/fhir/document-reference-status	current	superseded	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/document-relationship-type	http://hl7.org/fhir/document-relationship-type	replaces	transforms	signs	appends
+vs	http://hl7.org/fhir/ValueSet/eligibilityrequest-purpose	http://hl7.org/fhir/eligibilityrequest-purpose	auth-requirements	benefits	discovery	validation
+vs	http://hl7.org/fhir/ValueSet/eligibilityresponse-purpose	http://hl7.org/fhir/eligibilityresponse-purpose	auth-requirements	benefits	discovery	validation
+vs	http://hl7.org/fhir/ValueSet/encounter-location-status	http://hl7.org/fhir/encounter-location-status	planned	active	reserved	completed
+vs	http://hl7.org/fhir/ValueSet/encounter-status	http://hl7.org/fhir/encounter-status	planned	arrived	triaged	in-progress	onleave	finished	cancelled	entered-in-error	unknown
+vs	http://hl7.org/fhir/ValueSet/endpoint-status	http://hl7.org/fhir/endpoint-status	active	suspended	error	off	entered-in-error	test
+vs	http://hl7.org/fhir/ValueSet/episode-of-care-status	http://hl7.org/fhir/episode-of-care-status	planned	waitlist	active	onhold	finished	cancelled	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/event-capability-mode	http://hl7.org/fhir/event-capability-mode	sender	receiver
+vs	http://hl7.org/fhir/ValueSet/event-status	http://hl7.org/fhir/event-status	preparation	in-progress	not-done	on-hold	stopped	completed	entered-in-error	unknown
+vs	http://hl7.org/fhir/ValueSet/event-timing	http://hl7.org/fhir/event-timing	MORN	MORN.early	MORN.late	NOON	AFT	AFT.early	AFT.late	EVE	EVE.early	EVE.late	NIGHT	PHS
+vs	http://hl7.org/fhir/ValueSet/event-timing	http://terminology.hl7.org/CodeSystem/v3-TimingEvent	HS	WAKE	C	CM	CD	CV	AC	ACM	ACD	ACV	PC	PCM	PCD	PCV
+vs	http://hl7.org/fhir/ValueSet/examplescenario-actor-type	http://hl7.org/fhir/examplescenario-actor-type	person	entity
+vs	http://hl7.org/fhir/ValueSet/explanationofbenefit-status	http://hl7.org/fhir/explanationofbenefit-status	active	cancelled	draft	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/exposure-state	http://hl7.org/fhir/exposure-state	exposure	exposure-alternative
+vs	http://hl7.org/fhir/ValueSet/extension-context-type	http://hl7.org/fhir/extension-context-type	fhirpath	element	extension
+vs	http://hl7.org/fhir/ValueSet/filter-operator	http://hl7.org/fhir/filter-operator	=	is-a	descendent-of	is-not-a	regex	in	not-in	generalizes	exists
+vs	http://hl7.org/fhir/ValueSet/flag-status	http://hl7.org/fhir/flag-status	active	inactive	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/fm-status	http://hl7.org/fhir/fm-status	active	cancelled	draft	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/goal-status	http://hl7.org/fhir/goal-status	proposed	planned	accepted	active	on-hold	completed	cancelled	entered-in-error	rejected
+vs	http://hl7.org/fhir/ValueSet/graph-compartment-rule	http://hl7.org/fhir/graph-compartment-rule	identical	matching	different	custom
+vs	http://hl7.org/fhir/ValueSet/graph-compartment-use	http://hl7.org/fhir/graph-compartment-use	condition	requirement
+vs	http://hl7.org/fhir/ValueSet/group-measure	http://hl7.org/fhir/group-measure	mean	median	mean-of-mean	mean-of-median	median-of-mean	median-of-median
+vs	http://hl7.org/fhir/ValueSet/group-type	http://hl7.org/fhir/group-type	person	animal	practitioner	device	medication	substance
+vs	http://hl7.org/fhir/ValueSet/guidance-response-status	http://hl7.org/fhir/guidance-response-status	success	data-requested	data-required	in-progress	failure	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/guide-page-generation	http://hl7.org/fhir/guide-page-generation	html	markdown	xml	generated
+vs	http://hl7.org/fhir/ValueSet/guide-parameter-code	http://hl7.org/fhir/guide-parameter-code	apply	path-resource	path-pages	path-tx-cache	expansion-parameter	rule-broken-links	generate-xml	generate-json	generate-turtle	html-template
+vs	http://hl7.org/fhir/ValueSet/history-status	http://hl7.org/fhir/history-status	partial	completed	entered-in-error	health-unknown
+vs	http://hl7.org/fhir/ValueSet/http-operations	http://hl7.org/fhir/http-operations	delete	get	options	patch	post	put	head
+vs	http://hl7.org/fhir/ValueSet/http-verb	http://hl7.org/fhir/http-verb	GET	HEAD	POST	PUT	DELETE	PATCH
+vs	http://hl7.org/fhir/ValueSet/identifier-use	http://hl7.org/fhir/identifier-use	usual	official	temp	secondary	old
+vs	http://hl7.org/fhir/ValueSet/identity-assuranceLevel	http://hl7.org/fhir/identity-assuranceLevel	level1	level2	level3	level4
+vs	http://hl7.org/fhir/ValueSet/imagingstudy-status	http://hl7.org/fhir/imagingstudy-status	registered	available	cancelled	entered-in-error	unknown
+vs	http://hl7.org/fhir/ValueSet/immunization-evaluation-status	http://terminology.hl7.org/CodeSystem/medication-admin-status	completed	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/immunization-status	http://hl7.org/fhir/event-status	completed	entered-in-error	not-done
+vs	http://hl7.org/fhir/ValueSet/insuranceplan-applicability	http://terminology.hl7.org/CodeSystem/applicability	in-network	out-of-network	other
+vs	http://hl7.org/fhir/ValueSet/invoice-priceComponentType	http://hl7.org/fhir/invoice-priceComponentType	base	surcharge	deduction	discount	tax	informational
+vs	http://hl7.org/fhir/ValueSet/invoice-status	http://hl7.org/fhir/invoice-status	draft	issued	balanced	cancelled	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/issue-severity	http://hl7.org/fhir/issue-severity	fatal	error	warning	information
+vs	http://hl7.org/fhir/ValueSet/issue-type	http://hl7.org/fhir/issue-type	invalid	structure	required	value	invariant	security	login	unknown	expired	forbidden	suppressed	processing	not-supported	duplicate	multiple-matches	not-found	deleted	too-long	code-invalid	extension	too-costly	business-rule	conflict	transient	lock-error	no-store	exception	timeout	incomplete	throttled	informational
+vs	http://hl7.org/fhir/ValueSet/item-type	http://hl7.org/fhir/item-type	group	display	question	boolean	decimal	integer	date	dateTime	time	string	text	url	choice	open-choice	attachment	reference	quantity
+vs	http://hl7.org/fhir/ValueSet/link-type	http://hl7.org/fhir/link-type	replaced-by	replaces	refer	seealso
+vs	http://hl7.org/fhir/ValueSet/linkage-type	http://hl7.org/fhir/linkage-type	source	alternate	historical
+vs	http://hl7.org/fhir/ValueSet/list-mode	http://hl7.org/fhir/list-mode	working	snapshot	changes
+vs	http://hl7.org/fhir/ValueSet/list-status	http://hl7.org/fhir/list-status	current	retired	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/location-mode	http://hl7.org/fhir/location-mode	instance	kind
+vs	http://hl7.org/fhir/ValueSet/location-status	http://hl7.org/fhir/location-status	active	suspended	inactive
+vs	http://hl7.org/fhir/ValueSet/map-context-type	http://hl7.org/fhir/map-context-type	type	variable
+vs	http://hl7.org/fhir/ValueSet/map-group-type-mode	http://hl7.org/fhir/map-group-type-mode	none	types	type-and-types
+vs	http://hl7.org/fhir/ValueSet/map-input-mode	http://hl7.org/fhir/map-input-mode	source	target
+vs	http://hl7.org/fhir/ValueSet/map-model-mode	http://hl7.org/fhir/map-model-mode	source	queried	target	produced
+vs	http://hl7.org/fhir/ValueSet/map-source-list-mode	http://hl7.org/fhir/map-source-list-mode	first	not_first	last	not_last	only_one
+vs	http://hl7.org/fhir/ValueSet/map-target-list-mode	http://hl7.org/fhir/map-target-list-mode	first	share	last	collate
+vs	http://hl7.org/fhir/ValueSet/map-transform	http://hl7.org/fhir/map-transform	create	copy	truncate	escape	cast	append	translate	reference	dateOp	uuid	pointer	evaluate	cc	c	qty	id	cp
+vs	http://hl7.org/fhir/ValueSet/measure-improvement-notation	http://terminology.hl7.org/CodeSystem/measure-improvement-notation	increase	decrease
+vs	http://hl7.org/fhir/ValueSet/measure-report-status	http://hl7.org/fhir/measure-report-status	complete	pending	error
+vs	http://hl7.org/fhir/ValueSet/measure-report-type	http://hl7.org/fhir/measure-report-type	individual	subject-list	summary	data-collection
+vs	http://hl7.org/fhir/ValueSet/medication-admin-status	http://terminology.hl7.org/CodeSystem/medication-admin-status	in-progress	not-done	on-hold	completed	entered-in-error	stopped	unknown
+vs	http://hl7.org/fhir/ValueSet/medication-statement-status	http://hl7.org/fhir/CodeSystem/medication-statement-status	active	completed	entered-in-error	intended	stopped	on-hold	unknown	not-taken
+vs	http://hl7.org/fhir/ValueSet/medication-status	http://hl7.org/fhir/CodeSystem/medication-status	active	inactive	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/medicationdispense-status	http://terminology.hl7.org/CodeSystem/medicationdispense-status	preparation	in-progress	cancelled	on-hold	completed	entered-in-error	stopped	declined	unknown
+vs	http://hl7.org/fhir/ValueSet/medicationknowledge-status	http://terminology.hl7.org/CodeSystem/medicationknowledge-status	active	inactive	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/medicationrequest-intent	http://hl7.org/fhir/CodeSystem/medicationrequest-intent	proposal	plan	order	original-order	reflex-order	filler-order	instance-order	option
+vs	http://hl7.org/fhir/ValueSet/medicationrequest-status	http://hl7.org/fhir/CodeSystem/medicationrequest-status	active	on-hold	cancelled	completed	entered-in-error	stopped	draft	unknown
+vs	http://hl7.org/fhir/ValueSet/message-significance-category	http://hl7.org/fhir/message-significance-category	consequence	currency	notification
+vs	http://hl7.org/fhir/ValueSet/messageheader-response-request	http://hl7.org/fhir/messageheader-response-request	always	on-error	never	on-success
+vs	http://hl7.org/fhir/ValueSet/metric-calibration-state	http://hl7.org/fhir/metric-calibration-state	not-calibrated	calibration-required	calibrated	unspecified
+vs	http://hl7.org/fhir/ValueSet/metric-calibration-type	http://hl7.org/fhir/metric-calibration-type	unspecified	offset	gain	two-point
+vs	http://hl7.org/fhir/ValueSet/metric-category	http://hl7.org/fhir/metric-category	measurement	setting	calculation	unspecified
+vs	http://hl7.org/fhir/ValueSet/metric-color	http://hl7.org/fhir/metric-color	black	red	green	yellow	blue	magenta	cyan	white
+vs	http://hl7.org/fhir/ValueSet/metric-operational-status	http://hl7.org/fhir/metric-operational-status	on	off	standby	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/name-use	http://hl7.org/fhir/name-use	usual	official	temp	nickname	anonymous	old	maiden
+vs	http://hl7.org/fhir/ValueSet/namingsystem-identifier-type	http://hl7.org/fhir/namingsystem-identifier-type	oid	uuid	uri	other
+vs	http://hl7.org/fhir/ValueSet/namingsystem-type	http://hl7.org/fhir/namingsystem-type	codesystem	identifier	root
+vs	http://hl7.org/fhir/ValueSet/narrative-status	http://hl7.org/fhir/narrative-status	generated	extensions	additional	empty
+vs	http://hl7.org/fhir/ValueSet/network-type	http://hl7.org/fhir/network-type	1	2	3	4	5
+vs	http://hl7.org/fhir/ValueSet/note-type	http://hl7.org/fhir/note-type	display	print	printoper
+vs	http://hl7.org/fhir/ValueSet/observation-range-category	http://hl7.org/fhir/observation-range-category	reference	critical	absolute
+vs	http://hl7.org/fhir/ValueSet/observation-status	http://hl7.org/fhir/observation-status	registered	preliminary	final	amended	corrected	cancelled	entered-in-error	unknown
+vs	http://hl7.org/fhir/ValueSet/operation-kind	http://hl7.org/fhir/operation-kind	operation	query
+vs	http://hl7.org/fhir/ValueSet/operation-parameter-use	http://hl7.org/fhir/operation-parameter-use	in	out
+vs	http://hl7.org/fhir/ValueSet/orientation-type	http://hl7.org/fhir/orientation-type	sense	antisense
+vs	http://hl7.org/fhir/ValueSet/participantrequired	http://hl7.org/fhir/participantrequired	required	optional	information-only
+vs	http://hl7.org/fhir/ValueSet/participationstatus	http://hl7.org/fhir/participationstatus	accepted	declined	tentative	needs-action
+vs	http://hl7.org/fhir/ValueSet/permitted-data-type	http://hl7.org/fhir/permitted-data-type	Quantity	CodeableConcept	string	boolean	integer	Range	Ratio	SampledData	time	dateTime	Period
+vs	http://hl7.org/fhir/ValueSet/product-category	http://hl7.org/fhir/product-category	organ	tissue	fluid	cells	biologicalAgent
+vs	http://hl7.org/fhir/ValueSet/product-status	http://hl7.org/fhir/product-status	available	unavailable
+vs	http://hl7.org/fhir/ValueSet/product-storage-scale	http://hl7.org/fhir/product-storage-scale	farenheit	celsius	kelvin
+vs	http://hl7.org/fhir/ValueSet/property-representation	http://hl7.org/fhir/property-representation	xmlAttr	xmlText	typeAttr	cdaText	xhtml
+vs	http://hl7.org/fhir/ValueSet/provenance-entity-role	http://hl7.org/fhir/provenance-entity-role	derivation	revision	quotation	source	removal
+vs	http://hl7.org/fhir/ValueSet/publication-status	http://hl7.org/fhir/publication-status	draft	active	retired	unknown
+vs	http://hl7.org/fhir/ValueSet/quality-type	http://hl7.org/fhir/quality-type	indel	snp	unknown
+vs	http://hl7.org/fhir/ValueSet/quantity-comparator	http://hl7.org/fhir/quantity-comparator	<	<=	>=	>
+vs	http://hl7.org/fhir/ValueSet/questionnaire-answers-status	http://hl7.org/fhir/questionnaire-answers-status	in-progress	completed	amended	entered-in-error	stopped
+vs	http://hl7.org/fhir/ValueSet/questionnaire-enable-behavior	http://hl7.org/fhir/questionnaire-enable-behavior	all	any
+vs	http://hl7.org/fhir/ValueSet/questionnaire-enable-operator	http://hl7.org/fhir/questionnaire-enable-operator	exists	=	!=	>	<	>=	<=
+vs	http://hl7.org/fhir/ValueSet/reaction-event-severity	http://hl7.org/fhir/reaction-event-severity	mild	moderate	severe
+vs	http://hl7.org/fhir/ValueSet/reference-handling-policy	http://hl7.org/fhir/reference-handling-policy	literal	logical	resolves	enforced	local
+vs	http://hl7.org/fhir/ValueSet/reference-version-rules	http://hl7.org/fhir/reference-version-rules	either	independent	specific
+vs	http://hl7.org/fhir/ValueSet/related-artifact-type	http://hl7.org/fhir/related-artifact-type	documentation	justification	citation	predecessor	successor	derived-from	depends-on	composed-of
+vs	http://hl7.org/fhir/ValueSet/relation-type	http://hl7.org/fhir/relation-type	triggers	is-replaced-by
+vs	http://hl7.org/fhir/ValueSet/remittance-outcome	http://hl7.org/fhir/remittance-outcome	queued	complete	error	partial
+vs	http://hl7.org/fhir/ValueSet/report-action-result-codes	http://hl7.org/fhir/report-action-result-codes	pass	skip	fail	warning	error
+vs	http://hl7.org/fhir/ValueSet/report-participant-type	http://hl7.org/fhir/report-participant-type	test-engine	client	server
+vs	http://hl7.org/fhir/ValueSet/report-result-codes	http://hl7.org/fhir/report-result-codes	pass	fail	pending
+vs	http://hl7.org/fhir/ValueSet/report-status-codes	http://hl7.org/fhir/report-status-codes	completed	in-progress	waiting	stopped	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/repository-type	http://hl7.org/fhir/repository-type	directlink	openapi	login	oauth	other
+vs	http://hl7.org/fhir/ValueSet/request-intent	http://hl7.org/fhir/request-intent	proposal	plan	directive	order	original-order	reflex-order	filler-order	instance-order	option
+vs	http://hl7.org/fhir/ValueSet/request-priority	http://hl7.org/fhir/request-priority	routine	urgent	asap	stat
+vs	http://hl7.org/fhir/ValueSet/request-resource-types	http://hl7.org/fhir/request-resource-types	Appointment	AppointmentResponse	CarePlan	Claim	CommunicationRequest	Contract	DeviceRequest	EnrollmentRequest	ImmunizationRecommendation	MedicationRequest	NutritionOrder	ServiceRequest	SupplyRequest	Task	VisionPrescription
+vs	http://hl7.org/fhir/ValueSet/request-status	http://hl7.org/fhir/request-status	draft	active	on-hold	revoked	completed	entered-in-error	unknown
+vs	http://hl7.org/fhir/ValueSet/research-element-type	http://hl7.org/fhir/research-element-type	population	exposure	outcome
+vs	http://hl7.org/fhir/ValueSet/research-study-status	http://hl7.org/fhir/research-study-status	active	administratively-completed	approved	closed-to-accrual	closed-to-accrual-and-intervention	completed	disapproved	in-review	temporarily-closed-to-accrual	temporarily-closed-to-accrual-and-intervention	withdrawn
+vs	http://hl7.org/fhir/ValueSet/research-subject-status	http://hl7.org/fhir/research-subject-status	candidate	eligible	follow-up	ineligible	not-registered	off-study	on-study	on-study-intervention	on-study-observation	pending-on-study	potential-candidate	screening	withdrawn
+vs	http://hl7.org/fhir/ValueSet/resource-aggregation-mode	http://hl7.org/fhir/resource-aggregation-mode	contained	referenced	bundled
+vs	http://hl7.org/fhir/ValueSet/resource-slicing-rules	http://hl7.org/fhir/resource-slicing-rules	closed	open	openAtEnd
+vs	http://hl7.org/fhir/ValueSet/resource-types	http://hl7.org/fhir/resource-types	Account	ActivityDefinition	AdverseEvent	AllergyIntolerance	Appointment	AppointmentResponse	AuditEvent	Basic	Binary	BiologicallyDerivedProduct	BodyStructure	Bundle	CapabilityStatement	CarePlan	CareTeam	CatalogEntry	ChargeItem	ChargeItemDefinition	Claim	ClaimResponse	ClinicalImpression	CodeSystem	Communication	CommunicationRequest	CompartmentDefinition	Composition	ConceptMap	Condition	Consent	Contract	Coverage	CoverageEligibilityRequest	CoverageEligibilityResponse	DetectedIssue	Device	DeviceDefinition	DeviceMetric	DeviceRequest	DeviceUseStatement	DiagnosticReport	DocumentManifest	DocumentReference	DomainResource	EffectEvidenceSynthesis	Encounter	Endpoint	EnrollmentRequest	EnrollmentResponse	EpisodeOfCare	EventDefinition	Evidence	EvidenceVariable	ExampleScenario	ExplanationOfBenefit	FamilyMemberHistory	Flag	Goal	GraphDefinition	Group	GuidanceResponse	HealthcareService	ImagingStudy	Immunization	ImmunizationEvaluation	ImmunizationRecommendation	ImplementationGuide	InsurancePlan	Invoice	Library	Linkage	List	Location	Measure	MeasureReport	Media	Medication	MedicationAdministration	MedicationDispense	MedicationKnowledge	MedicationRequest	MedicationStatement	MedicinalProduct	MedicinalProductAuthorization	MedicinalProductContraindication	MedicinalProductIndication	MedicinalProductIngredient	MedicinalProductInteraction	MedicinalProductManufactured	MedicinalProductPackaged	MedicinalProductPharmaceutical	MedicinalProductUndesirableEffect	MessageDefinition	MessageHeader	MolecularSequence	NamingSystem	NutritionOrder	Observation	ObservationDefinition	OperationDefinition	OperationOutcome	Organization	OrganizationAffiliation	Parameters	Patient	PaymentNotice	PaymentReconciliation	Person	PlanDefinition	Practitioner	PractitionerRole	Procedure	Provenance	Questionnaire	QuestionnaireResponse	RelatedPerson	RequestGroup	ResearchDefinition	ResearchElementDefinition	ResearchStudy	ResearchSubject	Resource	RiskAssessment	RiskEvidenceSynthesis	Schedule	SearchParameter	ServiceRequest	Slot	Specimen	SpecimenDefinition	StructureDefinition	StructureMap	Subscription	Substance	SubstanceNucleicAcid	SubstancePolymer	SubstanceProtein	SubstanceReferenceInformation	SubstanceSourceMaterial	SubstanceSpecification	SupplyDelivery	SupplyRequest	Task	TerminologyCapabilities	TestReport	TestScript	ValueSet	VerificationResult	VisionPrescription
+vs	http://hl7.org/fhir/ValueSet/response-code	http://hl7.org/fhir/response-code	ok	transient-error	fatal-error
+vs	http://hl7.org/fhir/ValueSet/restful-capability-mode	http://hl7.org/fhir/restful-capability-mode	client	server
+vs	http://hl7.org/fhir/ValueSet/search-comparator	http://hl7.org/fhir/search-comparator	eq	ne	gt	lt	ge	le	sa	eb	ap
+vs	http://hl7.org/fhir/ValueSet/search-entry-mode	http://hl7.org/fhir/search-entry-mode	match	include	outcome
+vs	http://hl7.org/fhir/ValueSet/search-modifier-code	http://hl7.org/fhir/search-modifier-code	missing	exact	contains	not	text	in	not-in	below	above	type	identifier	ofType
+vs	http://hl7.org/fhir/ValueSet/search-param-type	http://hl7.org/fhir/search-param-type	number	date	string	token	reference	composite	quantity	uri	special
+vs	http://hl7.org/fhir/ValueSet/search-xpath-usage	http://hl7.org/fhir/search-xpath-usage	normal	phonetic	nearby	distance	other
+vs	http://hl7.org/fhir/ValueSet/sequence-type	http://hl7.org/fhir/sequence-type	aa	dna	rna
+vs	http://hl7.org/fhir/ValueSet/slotstatus	http://hl7.org/fhir/slotstatus	busy	free	busy-unavailable	busy-tentative	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/sort-direction	http://hl7.org/fhir/sort-direction	ascending	descending
+vs	http://hl7.org/fhir/ValueSet/spdx-license	http://hl7.org/fhir/spdx-license	not-open-source	0BSD	AAL	Abstyles	Adobe-2006	Adobe-Glyph	ADSL	AFL-1.1	AFL-1.2	AFL-2.0	AFL-2.1	AFL-3.0	Afmparse	AGPL-1.0-only	AGPL-1.0-or-later	AGPL-3.0-only	AGPL-3.0-or-later	Aladdin	AMDPLPA	AML	AMPAS	ANTLR-PD	Apache-1.0	Apache-1.1	Apache-2.0	APAFML	APL-1.0	APSL-1.0	APSL-1.1	APSL-1.2	APSL-2.0	Artistic-1.0-cl8	Artistic-1.0-Perl	Artistic-1.0	Artistic-2.0	Bahyph	Barr	Beerware	BitTorrent-1.0	BitTorrent-1.1	Borceux	BSD-1-Clause	BSD-2-Clause-FreeBSD	BSD-2-Clause-NetBSD	BSD-2-Clause-Patent	BSD-2-Clause	BSD-3-Clause-Attribution	BSD-3-Clause-Clear	BSD-3-Clause-LBNL	BSD-3-Clause-No-Nuclear-License-2014	BSD-3-Clause-No-Nuclear-License	BSD-3-Clause-No-Nuclear-Warranty	BSD-3-Clause	BSD-4-Clause-UC	BSD-4-Clause	BSD-Protection	BSD-Source-Code	BSL-1.0	bzip2-1.0.5	bzip2-1.0.6	Caldera	CATOSL-1.1	CC-BY-1.0	CC-BY-2.0	CC-BY-2.5	CC-BY-3.0	CC-BY-4.0	CC-BY-NC-1.0	CC-BY-NC-2.0	CC-BY-NC-2.5	CC-BY-NC-3.0	CC-BY-NC-4.0	CC-BY-NC-ND-1.0	CC-BY-NC-ND-2.0	CC-BY-NC-ND-2.5	CC-BY-NC-ND-3.0	CC-BY-NC-ND-4.0	CC-BY-NC-SA-1.0	CC-BY-NC-SA-2.0	CC-BY-NC-SA-2.5	CC-BY-NC-SA-3.0	CC-BY-NC-SA-4.0	CC-BY-ND-1.0	CC-BY-ND-2.0	CC-BY-ND-2.5	CC-BY-ND-3.0	CC-BY-ND-4.0	CC-BY-SA-1.0	CC-BY-SA-2.0	CC-BY-SA-2.5	CC-BY-SA-3.0	CC-BY-SA-4.0	CC0-1.0	CDDL-1.0	CDDL-1.1	CDLA-Permissive-1.0	CDLA-Sharing-1.0	CECILL-1.0	CECILL-1.1	CECILL-2.0	CECILL-2.1	CECILL-B	CECILL-C	ClArtistic	CNRI-Jython	CNRI-Python-GPL-Compatible	CNRI-Python	Condor-1.1	CPAL-1.0	CPL-1.0	CPOL-1.02	Crossword	CrystalStacker	CUA-OPL-1.0	Cube	curl	D-FSL-1.0	diffmark	DOC	Dotseqn	DSDP	dvipdfm	ECL-1.0	ECL-2.0	EFL-1.0	EFL-2.0	eGenix	Entessa	EPL-1.0	EPL-2.0	ErlPL-1.1	EUDatagrid	EUPL-1.0	EUPL-1.1	EUPL-1.2	Eurosym	Fair	Frameworx-1.0	FreeImage	FSFAP	FSFUL	FSFULLR	FTL	GFDL-1.1-only	GFDL-1.1-or-later	GFDL-1.2-only	GFDL-1.2-or-later	GFDL-1.3-only	GFDL-1.3-or-later	Giftware	GL2PS	Glide	Glulxe	gnuplot	GPL-1.0-only	GPL-1.0-or-later	GPL-2.0-only	GPL-2.0-or-later	GPL-3.0-only	GPL-3.0-or-later	gSOAP-1.3b	HaskellReport	HPND	IBM-pibs	ICU	IJG	ImageMagick	iMatix	Imlib2	Info-ZIP	Intel-ACPI	Intel	Interbase-1.0	IPA	IPL-1.0	ISC	JasPer-2.0	JSON	LAL-1.2	LAL-1.3	Latex2e	Leptonica	LGPL-2.0-only	LGPL-2.0-or-later	LGPL-2.1-only	LGPL-2.1-or-later	LGPL-3.0-only	LGPL-3.0-or-later	LGPLLR	Libpng	libtiff	LiLiQ-P-1.1	LiLiQ-R-1.1	LiLiQ-Rplus-1.1	Linux-OpenIB	LPL-1.0	LPL-1.02	LPPL-1.0	LPPL-1.1	LPPL-1.2	LPPL-1.3a	LPPL-1.3c	MakeIndex	MirOS	MIT-0	MIT-advertising	MIT-CMU	MIT-enna	MIT-feh	MIT	MITNFA	Motosoto	mpich2	MPL-1.0	MPL-1.1	MPL-2.0-no-copyleft-exception	MPL-2.0	MS-PL	MS-RL	MTLL	Multics	Mup	NASA-1.3	Naumen	NBPL-1.0	NCSA	Net-SNMP	NetCDF	Newsletr	NGPL	NLOD-1.0	NLPL	Nokia	NOSL	Noweb	NPL-1.0	NPL-1.1	NPOSL-3.0	NRL	NTP	OCCT-PL	OCLC-2.0	ODbL-1.0	OFL-1.0	OFL-1.1	OGTSL	OLDAP-1.1	OLDAP-1.2	OLDAP-1.3	OLDAP-1.4	OLDAP-2.0.1	OLDAP-2.0	OLDAP-2.1	OLDAP-2.2.1	OLDAP-2.2.2	OLDAP-2.2	OLDAP-2.3	OLDAP-2.4	OLDAP-2.5	OLDAP-2.6	OLDAP-2.7	OLDAP-2.8	OML	OpenSSL	OPL-1.0	OSET-PL-2.1	OSL-1.0	OSL-1.1	OSL-2.0	OSL-2.1	OSL-3.0	PDDL-1.0	PHP-3.0	PHP-3.01	Plexus	PostgreSQL	psfrag	psutils	Python-2.0	Qhull	QPL-1.0	Rdisc	RHeCos-1.1	RPL-1.1	RPL-1.5	RPSL-1.0	RSA-MD	RSCPL	Ruby	SAX-PD	Saxpath	SCEA	Sendmail	SGI-B-1.0	SGI-B-1.1	SGI-B-2.0	SimPL-2.0	SISSL-1.2	SISSL	Sleepycat	SMLNJ	SMPPL	SNIA	Spencer-86	Spencer-94	Spencer-99	SPL-1.0	SugarCRM-1.1.3	SWL	TCL	TCP-wrappers	TMate	TORQUE-1.1	TOSL	Unicode-DFS-2015	Unicode-DFS-2016	Unicode-TOU	Unlicense	UPL-1.0	Vim	VOSTROM	VSL-1.0	W3C-19980720	W3C-20150513	W3C	Watcom-1.0	Wsuipa	WTFPL	X11	Xerox	XFree86-1.1	xinetd	Xnet	xpp	XSkat	YPL-1.0	YPL-1.1	Zed	Zend-2.0	Zimbra-1.3	Zimbra-1.4	zlib-acknowledgement	Zlib	ZPL-1.1	ZPL-2.0	ZPL-2.1
+vs	http://hl7.org/fhir/ValueSet/specimen-contained-preference	http://hl7.org/fhir/specimen-contained-preference	preferred	alternate
+vs	http://hl7.org/fhir/ValueSet/specimen-status	http://hl7.org/fhir/specimen-status	available	unavailable	unsatisfactory	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/strand-type	http://hl7.org/fhir/strand-type	watson	crick
+vs	http://hl7.org/fhir/ValueSet/structure-definition-kind	http://hl7.org/fhir/structure-definition-kind	primitive-type	complex-type	resource	logical
+vs	http://hl7.org/fhir/ValueSet/subscription-channel-type	http://hl7.org/fhir/subscription-channel-type	rest-hook	websocket	email	sms	message
+vs	http://hl7.org/fhir/ValueSet/subscription-status	http://hl7.org/fhir/subscription-status	requested	active	error	off
+vs	http://hl7.org/fhir/ValueSet/substance-status	http://hl7.org/fhir/substance-status	active	inactive	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/supplydelivery-status	http://hl7.org/fhir/supplydelivery-status	in-progress	completed	abandoned	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/supplydelivery-type	http://terminology.hl7.org/CodeSystem/supply-item-type	medication	device
+vs	http://hl7.org/fhir/ValueSet/supplyrequest-status	http://hl7.org/fhir/supplyrequest-status	draft	active	suspended	cancelled	completed	entered-in-error	unknown
+vs	http://hl7.org/fhir/ValueSet/system-restful-interaction	http://hl7.org/fhir/restful-interaction	transaction	batch	search-system	history-system
+vs	http://hl7.org/fhir/ValueSet/task-intent	http://hl7.org/fhir/task-intent	unknown
+vs	http://hl7.org/fhir/ValueSet/task-intent	http://hl7.org/fhir/request-intent	proposal	plan	order	original-order	reflex-order	filler-order	instance-order	option
+vs	http://hl7.org/fhir/ValueSet/task-status	http://hl7.org/fhir/task-status	draft	requested	received	accepted	rejected	ready	cancelled	in-progress	on-hold	failed	completed	entered-in-error
+vs	http://hl7.org/fhir/ValueSet/trigger-type	http://hl7.org/fhir/trigger-type	named-event	periodic	data-changed	data-added	data-modified	data-removed	data-accessed	data-access-ended
+vs	http://hl7.org/fhir/ValueSet/type-derivation-rule	http://hl7.org/fhir/type-derivation-rule	specialization	constraint
+vs	http://hl7.org/fhir/ValueSet/type-restful-interaction	http://hl7.org/fhir/restful-interaction	read	vread	update	patch	delete	history-instance	history-type	create	search-type
+vs	http://hl7.org/fhir/ValueSet/udi-entry-type	http://hl7.org/fhir/udi-entry-type	barcode	rfid	manual	card	self-reported	unknown
+vs	http://hl7.org/fhir/ValueSet/units-of-time	http://unitsofmeasure.org	s	min	h	d	wk	mo	a
+vs	http://hl7.org/fhir/ValueSet/variable-type	http://hl7.org/fhir/variable-type	dichotomous	continuous	descriptive
+vs	http://hl7.org/fhir/ValueSet/verificationresult-status	http://hl7.org/fhir/CodeSystem/status	attested	validated	in-process	req-revalid	val-fail	reval-fail
+vs	http://hl7.org/fhir/ValueSet/versioning-policy	http://hl7.org/fhir/versioning-policy	no-version	versioned	versioned-update
+vs	http://hl7.org/fhir/ValueSet/vision-base-codes	http://hl7.org/fhir/vision-base-codes	up	down	in	out
+vs	http://hl7.org/fhir/ValueSet/vision-eye-codes	http://hl7.org/fhir/vision-eye-codes	right	left
+vs	http://terminology.hl7.org/ValueSet/v3-ConfidentialityClassification	http://terminology.hl7.org/CodeSystem/v3-Confidentiality	U	L	M	N	R	V
+cs	http://hl7.org/fhir/CodeSystem/medication-statement-status	active	completed	entered-in-error	intended	stopped	on-hold	unknown	not-taken
+cs	http://hl7.org/fhir/CodeSystem/medication-status	active	inactive	entered-in-error
+cs	http://hl7.org/fhir/CodeSystem/medicationrequest-intent	proposal	plan	order	original-order	reflex-order	filler-order	instance-order	option
+cs	http://hl7.org/fhir/CodeSystem/medicationrequest-status	active	on-hold	cancelled	completed	entered-in-error	stopped	draft	unknown
+cs	http://hl7.org/fhir/CodeSystem/status	attested	validated	in-process	req-revalid	val-fail	reval-fail
+cs	http://hl7.org/fhir/FHIR-version	0.01	0.05	0.06	0.11	0.0.80	0.0.81	0.0.82	0.4.0	0.5.0	1.0.0	1.0.1	1.0.2	1.1.0	1.4.0	1.6.0	1.8.0	3.0.0	3.0.1	3.3.0	3.5.0	4.0.0	4.0.1
+cs	http://hl7.org/fhir/abstract-types	Type	Any
+cs	http://hl7.org/fhir/account-status	active	inactive	entered-in-error	on-hold	unknown
+cs	http://hl7.org/fhir/action-cardinality-behavior	single	multiple
+cs	http://hl7.org/fhir/action-condition-kind	applicability	start	stop
+cs	http://hl7.org/fhir/action-grouping-behavior	visual-group	logical-group	sentence-group
+cs	http://hl7.org/fhir/action-participant-type	patient	practitioner	related-person	device
+cs	http://hl7.org/fhir/action-precheck-behavior	yes	no
+cs	http://hl7.org/fhir/action-relationship-type	before-start	before	before-end	concurrent-with-start	concurrent	concurrent-with-end	after-start	after	after-end
+cs	http://hl7.org/fhir/action-required-behavior	must	could	must-unless-documented
+cs	http://hl7.org/fhir/action-selection-behavior	any	all	all-or-none	exactly-one	at-most-one	one-or-more
+cs	http://hl7.org/fhir/address-type	postal	physical	both
+cs	http://hl7.org/fhir/address-use	home	work	temp	old	billing
+cs	http://hl7.org/fhir/administrative-gender	male	female	other	unknown
+cs	http://hl7.org/fhir/adverse-event-actuality	actual	potential
+cs	http://hl7.org/fhir/allergy-intolerance-category	food	medication	environment	biologic
+cs	http://hl7.org/fhir/allergy-intolerance-criticality	low	high	unable-to-assess
+cs	http://hl7.org/fhir/allergy-intolerance-type	allergy	intolerance
+cs	http://hl7.org/fhir/appointmentstatus	proposed	pending	booked	arrived	fulfilled	cancelled	noshow	entered-in-error	checked-in	waitlist
+cs	http://hl7.org/fhir/assert-direction-codes	response	request
+cs	http://hl7.org/fhir/assert-operator-codes	equals	notEquals	in	notIn	greaterThan	lessThan	empty	notEmpty	contains	notContains	eval
+cs	http://hl7.org/fhir/assert-response-code-types	okay	created	noContent	notModified	bad	forbidden	notFound	methodNotAllowed	conflict	gone	preconditionFailed	unprocessable
+cs	http://hl7.org/fhir/audit-event-action	C	R	U	D	E
+cs	http://hl7.org/fhir/audit-event-outcome	0	4	8	12
+cs	http://hl7.org/fhir/binding-strength	required	extensible	preferred	example
+cs	http://hl7.org/fhir/bundle-type	document	message	transaction	transaction-response	batch	batch-response	history	searchset	collection
+cs	http://hl7.org/fhir/capability-statement-kind	instance	capability	requirements
+cs	http://hl7.org/fhir/care-plan-activity-status	not-started	scheduled	in-progress	on-hold	completed	cancelled	stopped	unknown	entered-in-error
+cs	http://hl7.org/fhir/care-team-status	proposed	active	suspended	inactive	entered-in-error
+cs	http://hl7.org/fhir/chargeitem-status	planned	billable	not-billable	aborted	billed	entered-in-error	unknown
+cs	http://hl7.org/fhir/claim-use	claim	preauthorization	predetermination
+cs	http://hl7.org/fhir/code-search-support	explicit	all
+cs	http://hl7.org/fhir/codesystem-content-mode	not-present	example	fragment	complete	supplement
+cs	http://hl7.org/fhir/codesystem-hierarchy-meaning	grouped-by	is-a	part-of	classified-with
+cs	http://hl7.org/fhir/compartment-type	Patient	Encounter	RelatedPerson	Practitioner	Device
+cs	http://hl7.org/fhir/composition-attestation-mode	personal	professional	legal	official
+cs	http://hl7.org/fhir/composition-status	preliminary	final	amended	entered-in-error
+cs	http://hl7.org/fhir/concept-map-equivalence	relatedto	equivalent	equal	wider	subsumes	narrower	specializes	inexact	unmatched	disjoint
+cs	http://hl7.org/fhir/concept-property-type	code	Coding	string	integer	boolean	dateTime	decimal
+cs	http://hl7.org/fhir/conceptmap-unmapped-mode	provided	fixed	other-map
+cs	http://hl7.org/fhir/conditional-delete-status	not-supported	single	multiple
+cs	http://hl7.org/fhir/conditional-read-status	not-supported	modified-since	not-match	full-support
+cs	http://hl7.org/fhir/consent-data-meaning	instance	related	dependents	authoredby
+cs	http://hl7.org/fhir/consent-provision-type	deny	permit
+cs	http://hl7.org/fhir/consent-state-codes	draft	proposed	active	rejected	inactive	entered-in-error
+cs	http://hl7.org/fhir/constraint-severity	error	warning
+cs	http://hl7.org/fhir/contact-point-system	phone	fax	email	pager	url	sms	other
+cs	http://hl7.org/fhir/contact-point-use	home	work	temp	old	mobile
+cs	http://hl7.org/fhir/contract-publicationstatus	amended	appended	cancelled	disputed	entered-in-error	executable	executed	negotiable	offered	policy	rejected	renewed	revoked	resolved	terminated
+cs	http://hl7.org/fhir/contract-status	amended	appended	cancelled	disputed	entered-in-error	executable	executed	negotiable	offered	policy	rejected	renewed	revoked	resolved	terminated
+cs	http://hl7.org/fhir/contributor-type	author	editor	reviewer	endorser
+cs	http://hl7.org/fhir/data-types	Address	Age	Annotation	Attachment	BackboneElement	CodeableConcept	Coding	ContactDetail	ContactPoint	Contributor	Count	DataRequirement	Distance	Dosage	Duration	Element	ElementDefinition	Expression	Extension	HumanName	Identifier	MarketingStatus	Meta	Money	MoneyQuantity	Narrative	ParameterDefinition	Period	Population	ProdCharacteristic	ProductShelfLife	Quantity	Range	Ratio	Reference	RelatedArtifact	SampledData	Signature	SimpleQuantity	SubstanceAmount	Timing	TriggerDefinition	UsageContext	base64Binary	boolean	canonical	code	date	dateTime	decimal	id	instant	integer	markdown	oid	positiveInt	string	time	unsignedInt	uri	url	uuid	xhtml
+cs	http://hl7.org/fhir/days-of-week	mon	tue	wed	thu	fri	sat	sun
+cs	http://hl7.org/fhir/detectedissue-severity	high	moderate	low
+cs	http://hl7.org/fhir/device-nametype	udi-label-name	user-friendly-name	patient-reported-name	manufacturer-name	model-name	other
+cs	http://hl7.org/fhir/device-statement-status	active	completed	entered-in-error	intended	stopped	on-hold
+cs	http://hl7.org/fhir/device-status	active	inactive	entered-in-error	unknown
+cs	http://hl7.org/fhir/diagnostic-report-status	registered	partial	preliminary	final	amended	corrected	appended	cancelled	entered-in-error	unknown
+cs	http://hl7.org/fhir/discriminator-type	value	exists	pattern	type	profile
+cs	http://hl7.org/fhir/document-mode	producer	consumer
+cs	http://hl7.org/fhir/document-reference-status	current	superseded	entered-in-error
+cs	http://hl7.org/fhir/document-relationship-type	replaces	transforms	signs	appends
+cs	http://hl7.org/fhir/eligibilityrequest-purpose	auth-requirements	benefits	discovery	validation
+cs	http://hl7.org/fhir/eligibilityresponse-purpose	auth-requirements	benefits	discovery	validation
+cs	http://hl7.org/fhir/encounter-location-status	planned	active	reserved	completed
+cs	http://hl7.org/fhir/encounter-status	planned	arrived	triaged	in-progress	onleave	finished	cancelled	entered-in-error	unknown
+cs	http://hl7.org/fhir/endpoint-status	active	suspended	error	off	entered-in-error	test
+cs	http://hl7.org/fhir/episode-of-care-status	planned	waitlist	active	onhold	finished	cancelled	entered-in-error
+cs	http://hl7.org/fhir/event-capability-mode	sender	receiver
+cs	http://hl7.org/fhir/event-status	preparation	in-progress	not-done	on-hold	stopped	completed	entered-in-error	unknown
+cs	http://hl7.org/fhir/event-timing	MORN	MORN.early	MORN.late	NOON	AFT	AFT.early	AFT.late	EVE	EVE.early	EVE.late	NIGHT	PHS
+cs	http://hl7.org/fhir/examplescenario-actor-type	person	entity
+cs	http://hl7.org/fhir/explanationofbenefit-status	active	cancelled	draft	entered-in-error
+cs	http://hl7.org/fhir/exposure-state	exposure	exposure-alternative
+cs	http://hl7.org/fhir/extension-context-type	fhirpath	element	extension
+cs	http://hl7.org/fhir/filter-operator	=	is-a	descendent-of	is-not-a	regex	in	not-in	generalizes	exists
+cs	http://hl7.org/fhir/flag-status	active	inactive	entered-in-error
+cs	http://hl7.org/fhir/fm-status	active	cancelled	draft	entered-in-error
+cs	http://hl7.org/fhir/goal-status	proposed	planned	accepted	active	on-hold	completed	cancelled	entered-in-error	rejected
+cs	http://hl7.org/fhir/graph-compartment-rule	identical	matching	different	custom
+cs	http://hl7.org/fhir/graph-compartment-use	condition	requirement
+cs	http://hl7.org/fhir/group-measure	mean	median	mean-of-mean	mean-of-median	median-of-mean	median-of-median
+cs	http://hl7.org/fhir/group-type	person	animal	practitioner	device	medication	substance
+cs	http://hl7.org/fhir/guidance-response-status	success	data-requested	data-required	in-progress	failure	entered-in-error
+cs	http://hl7.org/fhir/guide-page-generation	html	markdown	xml	generated
+cs	http://hl7.org/fhir/guide-parameter-code	apply	path-resource	path-pages	path-tx-cache	expansion-parameter	rule-broken-links	generate-xml	generate-json	generate-turtle	html-template
+cs	http://hl7.org/fhir/history-status	partial	completed	entered-in-error	health-unknown
+cs	http://hl7.org/fhir/http-operations	delete	get	options	patch	post	put	head
+cs	http://hl7.org/fhir/http-verb	GET	HEAD	POST	PUT	DELETE	PATCH
+cs	http://hl7.org/fhir/identifier-use	usual	official	temp	secondary	old
+cs	http://hl7.org/fhir/identity-assuranceLevel	level1	level2	level3	level4
+cs	http://hl7.org/fhir/imagingstudy-status	registered	available	cancelled	entered-in-error	unknown
+cs	http://hl7.org/fhir/invoice-priceComponentType	base	surcharge	deduction	discount	tax	informational
+cs	http://hl7.org/fhir/invoice-status	draft	issued	balanced	cancelled	entered-in-error
+cs	http://hl7.org/fhir/issue-severity	fatal	error	warning	information
+cs	http://hl7.org/fhir/issue-type	invalid	structure	required	value	invariant	security	login	unknown	expired	forbidden	suppressed	processing	not-supported	duplicate	multiple-matches	not-found	deleted	too-long	code-invalid	extension	too-costly	business-rule	conflict	transient	lock-error	no-store	exception	timeout	incomplete	throttled	informational
+cs	http://hl7.org/fhir/item-type	group	display	question	boolean	decimal	integer	date	dateTime	time	string	text	url	choice	open-choice	attachment	reference	quantity
+cs	http://hl7.org/fhir/link-type	replaced-by	replaces	refer	seealso
+cs	http://hl7.org/fhir/linkage-type	source	alternate	historical
+cs	http://hl7.org/fhir/list-mode	working	snapshot	changes
+cs	http://hl7.org/fhir/list-status	current	retired	entered-in-error
+cs	http://hl7.org/fhir/location-mode	instance	kind
+cs	http://hl7.org/fhir/location-status	active	suspended	inactive
+cs	http://hl7.org/fhir/map-context-type	type	variable
+cs	http://hl7.org/fhir/map-group-type-mode	none	types	type-and-types
+cs	http://hl7.org/fhir/map-input-mode	source	target
+cs	http://hl7.org/fhir/map-model-mode	source	queried	target	produced
+cs	http://hl7.org/fhir/map-source-list-mode	first	not_first	last	not_last	only_one
+cs	http://hl7.org/fhir/map-target-list-mode	first	share	last	collate
+cs	http://hl7.org/fhir/map-transform	create	copy	truncate	escape	cast	append	translate	reference	dateOp	uuid	pointer	evaluate	cc	c	qty	id	cp
+cs	http://hl7.org/fhir/measure-report-status	complete	pending	error
+cs	http://hl7.org/fhir/measure-report-type	individual	subject-list	summary	data-collection
+cs	http://hl7.org/fhir/message-significance-category	consequence	currency	notification
+cs	http://hl7.org/fhir/messageheader-response-request	always	on-error	never	on-success
+cs	http://hl7.org/fhir/metric-calibration-state	not-calibrated	calibration-required	calibrated	unspecified
+cs	http://hl7.org/fhir/metric-calibration-type	unspecified	offset	gain	two-point
+cs	http://hl7.org/fhir/metric-category	measurement	setting	calculation	unspecified
+cs	http://hl7.org/fhir/metric-color	black	red	green	yellow	blue	magenta	cyan	white
+cs	http://hl7.org/fhir/metric-operational-status	on	off	standby	entered-in-error
+cs	http://hl7.org/fhir/name-use	usual	official	temp	nickname	anonymous	old	maiden
+cs	http://hl7.org/fhir/namingsystem-identifier-type	oid	uuid	uri	other
+cs	http://hl7.org/fhir/namingsystem-type	codesystem	identifier	root
+cs	http://hl7.org/fhir/narrative-status	generated	extensions	additional	empty
+cs	http://hl7.org/fhir/network-type	1	2	3	4	5
+cs	http://hl7.org/fhir/note-type	display	print	printoper
+cs	http://hl7.org/fhir/observation-range-category	reference	critical	absolute
+cs	http://hl7.org/fhir/observation-status	registered	preliminary	final	amended	corrected	cancelled	entered-in-error	unknown
+cs	http://hl7.org/fhir/operation-kind	operation	query
+cs	http://hl7.org/fhir/operation-parameter-use	in	out
+cs	http://hl7.org/fhir/orientation-type	sense	antisense
+cs	http://hl7.org/fhir/participantrequired	required	optional	information-only
+cs	http://hl7.org/fhir/participationstatus	accepted	declined	tentative	needs-action
+cs	http://hl7.org/fhir/permitted-data-type	Quantity	CodeableConcept	string	boolean	integer	Range	Ratio	SampledData	time	dateTime	Period
+cs	http://hl7.org/fhir/product-category	organ	tissue	fluid	cells	biologicalAgent
+cs	http://hl7.org/fhir/product-status	available	unavailable
+cs	http://hl7.org/fhir/product-storage-scale	farenheit	celsius	kelvin
+cs	http://hl7.org/fhir/property-representation	xmlAttr	xmlText	typeAttr	cdaText	xhtml
+cs	http://hl7.org/fhir/provenance-entity-role	derivation	revision	quotation	source	removal
+cs	http://hl7.org/fhir/publication-status	draft	active	retired	unknown
+cs	http://hl7.org/fhir/quality-type	indel	snp	unknown
+cs	http://hl7.org/fhir/quantity-comparator	<	<=	>=	>
+cs	http://hl7.org/fhir/questionnaire-answers-status	in-progress	completed	amended	entered-in-error	stopped
+cs	http://hl7.org/fhir/questionnaire-enable-behavior	all	any
+cs	http://hl7.org/fhir/questionnaire-enable-operator	exists	=	!=	>	<	>=	<=
+cs	http://hl7.org/fhir/reaction-event-severity	mild	moderate	severe
+cs	http://hl7.org/fhir/reference-handling-policy	literal	logical	resolves	enforced	local
+cs	http://hl7.org/fhir/reference-version-rules	either	independent	specific
+cs	http://hl7.org/fhir/related-artifact-type	documentation	justification	citation	predecessor	successor	derived-from	depends-on	composed-of
+cs	http://hl7.org/fhir/relation-type	triggers	is-replaced-by
+cs	http://hl7.org/fhir/remittance-outcome	queued	complete	error	partial
+cs	http://hl7.org/fhir/report-action-result-codes	pass	skip	fail	warning	error
+cs	http://hl7.org/fhir/report-participant-type	test-engine	client	server
+cs	http://hl7.org/fhir/report-result-codes	pass	fail	pending
+cs	http://hl7.org/fhir/report-status-codes	completed	in-progress	waiting	stopped	entered-in-error
+cs	http://hl7.org/fhir/repository-type	directlink	openapi	login	oauth	other
+cs	http://hl7.org/fhir/request-intent	proposal	plan	directive	order	original-order	reflex-order	filler-order	instance-order	option
+cs	http://hl7.org/fhir/request-priority	routine	urgent	asap	stat
+cs	http://hl7.org/fhir/request-resource-types	Appointment	AppointmentResponse	CarePlan	Claim	CommunicationRequest	Contract	DeviceRequest	EnrollmentRequest	ImmunizationRecommendation	MedicationRequest	NutritionOrder	ServiceRequest	SupplyRequest	Task	VisionPrescription
+cs	http://hl7.org/fhir/request-status	draft	active	on-hold	revoked	completed	entered-in-error	unknown
+cs	http://hl7.org/fhir/research-element-type	population	exposure	outcome
+cs	http://hl7.org/fhir/research-study-status	active	administratively-completed	approved	closed-to-accrual	closed-to-accrual-and-intervention	completed	disapproved	in-review	temporarily-closed-to-accrual	temporarily-closed-to-accrual-and-intervention	withdrawn
+cs	http://hl7.org/fhir/research-subject-status	candidate	eligible	follow-up	ineligible	not-registered	off-study	on-study	on-study-intervention	on-study-observation	pending-on-study	potential-candidate	screening	withdrawn
+cs	http://hl7.org/fhir/resource-aggregation-mode	contained	referenced	bundled
+cs	http://hl7.org/fhir/resource-slicing-rules	closed	open	openAtEnd
+cs	http://hl7.org/fhir/resource-types	Account	ActivityDefinition	AdverseEvent	AllergyIntolerance	Appointment	AppointmentResponse	AuditEvent	Basic	Binary	BiologicallyDerivedProduct	BodyStructure	Bundle	CapabilityStatement	CarePlan	CareTeam	CatalogEntry	ChargeItem	ChargeItemDefinition	Claim	ClaimResponse	ClinicalImpression	CodeSystem	Communication	CommunicationRequest	CompartmentDefinition	Composition	ConceptMap	Condition	Consent	Contract	Coverage	CoverageEligibilityRequest	CoverageEligibilityResponse	DetectedIssue	Device	DeviceDefinition	DeviceMetric	DeviceRequest	DeviceUseStatement	DiagnosticReport	DocumentManifest	DocumentReference	DomainResource	EffectEvidenceSynthesis	Encounter	Endpoint	EnrollmentRequest	EnrollmentResponse	EpisodeOfCare	EventDefinition	Evidence	EvidenceVariable	ExampleScenario	ExplanationOfBenefit	FamilyMemberHistory	Flag	Goal	GraphDefinition	Group	GuidanceResponse	HealthcareService	ImagingStudy	Immunization	ImmunizationEvaluation	ImmunizationRecommendation	ImplementationGuide	InsurancePlan	Invoice	Library	Linkage	List	Location	Measure	MeasureReport	Media	Medication	MedicationAdministration	MedicationDispense	MedicationKnowledge	MedicationRequest	MedicationStatement	MedicinalProduct	MedicinalProductAuthorization	MedicinalProductContraindication	MedicinalProductIndication	MedicinalProductIngredient	MedicinalProductInteraction	MedicinalProductManufactured	MedicinalProductPackaged	MedicinalProductPharmaceutical	MedicinalProductUndesirableEffect	MessageDefinition	MessageHeader	MolecularSequence	NamingSystem	NutritionOrder	Observation	ObservationDefinition	OperationDefinition	OperationOutcome	Organization	OrganizationAffiliation	Parameters	Patient	PaymentNotice	PaymentReconciliation	Person	PlanDefinition	Practitioner	PractitionerRole	Procedure	Provenance	Questionnaire	QuestionnaireResponse	RelatedPerson	RequestGroup	ResearchDefinition	ResearchElementDefinition	ResearchStudy	ResearchSubject	Resource	RiskAssessment	RiskEvidenceSynthesis	Schedule	SearchParameter	ServiceRequest	Slot	Specimen	SpecimenDefinition	StructureDefinition	StructureMap	Subscription	Substance	SubstanceNucleicAcid	SubstancePolymer	SubstanceProtein	SubstanceReferenceInformation	SubstanceSourceMaterial	SubstanceSpecification	SupplyDelivery	SupplyRequest	Task	TerminologyCapabilities	TestReport	TestScript	ValueSet	VerificationResult	VisionPrescription
+cs	http://hl7.org/fhir/response-code	ok	transient-error	fatal-error
+cs	http://hl7.org/fhir/restful-capability-mode	client	server
+cs	http://hl7.org/fhir/restful-interaction	read	vread	update	patch	delete	history	history-instance	history-type	history-system	create	search	search-type	search-system	capabilities	transaction	batch	operation
+cs	http://hl7.org/fhir/search-comparator	eq	ne	gt	lt	ge	le	sa	eb	ap
+cs	http://hl7.org/fhir/search-entry-mode	match	include	outcome
+cs	http://hl7.org/fhir/search-modifier-code	missing	exact	contains	not	text	in	not-in	below	above	type	identifier	ofType
+cs	http://hl7.org/fhir/search-param-type	number	date	string	token	reference	composite	quantity	uri	special
+cs	http://hl7.org/fhir/search-xpath-usage	normal	phonetic	nearby	distance	other
+cs	http://hl7.org/fhir/sequence-type	aa	dna	rna
+cs	http://hl7.org/fhir/slotstatus	busy	free	busy-unavailable	busy-tentative	entered-in-error
+cs	http://hl7.org/fhir/sort-direction	ascending	descending
+cs	http://hl7.org/fhir/spdx-license	not-open-source	0BSD	AAL	Abstyles	Adobe-2006	Adobe-Glyph	ADSL	AFL-1.1	AFL-1.2	AFL-2.0	AFL-2.1	AFL-3.0	Afmparse	AGPL-1.0-only	AGPL-1.0-or-later	AGPL-3.0-only	AGPL-3.0-or-later	Aladdin	AMDPLPA	AML	AMPAS	ANTLR-PD	Apache-1.0	Apache-1.1	Apache-2.0	APAFML	APL-1.0	APSL-1.0	APSL-1.1	APSL-1.2	APSL-2.0	Artistic-1.0-cl8	Artistic-1.0-Perl	Artistic-1.0	Artistic-2.0	Bahyph	Barr	Beerware	BitTorrent-1.0	BitTorrent-1.1	Borceux	BSD-1-Clause	BSD-2-Clause-FreeBSD	BSD-2-Clause-NetBSD	BSD-2-Clause-Patent	BSD-2-Clause	BSD-3-Clause-Attribution	BSD-3-Clause-Clear	BSD-3-Clause-LBNL	BSD-3-Clause-No-Nuclear-License-2014	BSD-3-Clause-No-Nuclear-License	BSD-3-Clause-No-Nuclear-Warranty	BSD-3-Clause	BSD-4-Clause-UC	BSD-4-Clause	BSD-Protection	BSD-Source-Code	BSL-1.0	bzip2-1.0.5	bzip2-1.0.6	Caldera	CATOSL-1.1	CC-BY-1.0	CC-BY-2.0	CC-BY-2.5	CC-BY-3.0	CC-BY-4.0	CC-BY-NC-1.0	CC-BY-NC-2.0	CC-BY-NC-2.5	CC-BY-NC-3.0	CC-BY-NC-4.0	CC-BY-NC-ND-1.0	CC-BY-NC-ND-2.0	CC-BY-NC-ND-2.5	CC-BY-NC-ND-3.0	CC-BY-NC-ND-4.0	CC-BY-NC-SA-1.0	CC-BY-NC-SA-2.0	CC-BY-NC-SA-2.5	CC-BY-NC-SA-3.0	CC-BY-NC-SA-4.0	CC-BY-ND-1.0	CC-BY-ND-2.0	CC-BY-ND-2.5	CC-BY-ND-3.0	CC-BY-ND-4.0	CC-BY-SA-1.0	CC-BY-SA-2.0	CC-BY-SA-2.5	CC-BY-SA-3.0	CC-BY-SA-4.0	CC0-1.0	CDDL-1.0	CDDL-1.1	CDLA-Permissive-1.0	CDLA-Sharing-1.0	CECILL-1.0	CECILL-1.1	CECILL-2.0	CECILL-2.1	CECILL-B	CECILL-C	ClArtistic	CNRI-Jython	CNRI-Python-GPL-Compatible	CNRI-Python	Condor-1.1	CPAL-1.0	CPL-1.0	CPOL-1.02	Crossword	CrystalStacker	CUA-OPL-1.0	Cube	curl	D-FSL-1.0	diffmark	DOC	Dotseqn	DSDP	dvipdfm	ECL-1.0	ECL-2.0	EFL-1.0	EFL-2.0	eGenix	Entessa	EPL-1.0	EPL-2.0	ErlPL-1.1	EUDatagrid	EUPL-1.0	EUPL-1.1	EUPL-1.2	Eurosym	Fair	Frameworx-1.0	FreeImage	FSFAP	FSFUL	FSFULLR	FTL	GFDL-1.1-only	GFDL-1.1-or-later	GFDL-1.2-only	GFDL-1.2-or-later	GFDL-1.3-only	GFDL-1.3-or-later	Giftware	GL2PS	Glide	Glulxe	gnuplot	GPL-1.0-only	GPL-1.0-or-later	GPL-2.0-only	GPL-2.0-or-later	GPL-3.0-only	GPL-3.0-or-later	gSOAP-1.3b	HaskellReport	HPND	IBM-pibs	ICU	IJG	ImageMagick	iMatix	Imlib2	Info-ZIP	Intel-ACPI	Intel	Interbase-1.0	IPA	IPL-1.0	ISC	JasPer-2.0	JSON	LAL-1.2	LAL-1.3	Latex2e	Leptonica	LGPL-2.0-only	LGPL-2.0-or-later	LGPL-2.1-only	LGPL-2.1-or-later	LGPL-3.0-only	LGPL-3.0-or-later	LGPLLR	Libpng	libtiff	LiLiQ-P-1.1	LiLiQ-R-1.1	LiLiQ-Rplus-1.1	Linux-OpenIB	LPL-1.0	LPL-1.02	LPPL-1.0	LPPL-1.1	LPPL-1.2	LPPL-1.3a	LPPL-1.3c	MakeIndex	MirOS	MIT-0	MIT-advertising	MIT-CMU	MIT-enna	MIT-feh	MIT	MITNFA	Motosoto	mpich2	MPL-1.0	MPL-1.1	MPL-2.0-no-copyleft-exception	MPL-2.0	MS-PL	MS-RL	MTLL	Multics	Mup	NASA-1.3	Naumen	NBPL-1.0	NCSA	Net-SNMP	NetCDF	Newsletr	NGPL	NLOD-1.0	NLPL	Nokia	NOSL	Noweb	NPL-1.0	NPL-1.1	NPOSL-3.0	NRL	NTP	OCCT-PL	OCLC-2.0	ODbL-1.0	OFL-1.0	OFL-1.1	OGTSL	OLDAP-1.1	OLDAP-1.2	OLDAP-1.3	OLDAP-1.4	OLDAP-2.0.1	OLDAP-2.0	OLDAP-2.1	OLDAP-2.2.1	OLDAP-2.2.2	OLDAP-2.2	OLDAP-2.3	OLDAP-2.4	OLDAP-2.5	OLDAP-2.6	OLDAP-2.7	OLDAP-2.8	OML	OpenSSL	OPL-1.0	OSET-PL-2.1	OSL-1.0	OSL-1.1	OSL-2.0	OSL-2.1	OSL-3.0	PDDL-1.0	PHP-3.0	PHP-3.01	Plexus	PostgreSQL	psfrag	psutils	Python-2.0	Qhull	QPL-1.0	Rdisc	RHeCos-1.1	RPL-1.1	RPL-1.5	RPSL-1.0	RSA-MD	RSCPL	Ruby	SAX-PD	Saxpath	SCEA	Sendmail	SGI-B-1.0	SGI-B-1.1	SGI-B-2.0	SimPL-2.0	SISSL-1.2	SISSL	Sleepycat	SMLNJ	SMPPL	SNIA	Spencer-86	Spencer-94	Spencer-99	SPL-1.0	SugarCRM-1.1.3	SWL	TCL	TCP-wrappers	TMate	TORQUE-1.1	TOSL	Unicode-DFS-2015	Unicode-DFS-2016	Unicode-TOU	Unlicense	UPL-1.0	Vim	VOSTROM	VSL-1.0	W3C-19980720	W3C-20150513	W3C	Watcom-1.0	Wsuipa	WTFPL	X11	Xerox	XFree86-1.1	xinetd	Xnet	xpp	XSkat	YPL-1.0	YPL-1.1	Zed	Zend-2.0	Zimbra-1.3	Zimbra-1.4	zlib-acknowledgement	Zlib	ZPL-1.1	ZPL-2.0	ZPL-2.1
+cs	http://hl7.org/fhir/specimen-contained-preference	preferred	alternate
+cs	http://hl7.org/fhir/specimen-status	available	unavailable	unsatisfactory	entered-in-error
+cs	http://hl7.org/fhir/strand-type	watson	crick
+cs	http://hl7.org/fhir/structure-definition-kind	primitive-type	complex-type	resource	logical
+cs	http://hl7.org/fhir/subscription-channel-type	rest-hook	websocket	email	sms	message
+cs	http://hl7.org/fhir/subscription-status	requested	active	error	off
+cs	http://hl7.org/fhir/substance-status	active	inactive	entered-in-error
+cs	http://hl7.org/fhir/supplydelivery-status	in-progress	completed	abandoned	entered-in-error
+cs	http://hl7.org/fhir/supplyrequest-status	draft	active	suspended	cancelled	completed	entered-in-error	unknown
+cs	http://hl7.org/fhir/task-intent	unknown
+cs	http://hl7.org/fhir/task-status	draft	requested	received	accepted	rejected	ready	cancelled	in-progress	on-hold	failed	completed	entered-in-error
+cs	http://hl7.org/fhir/trigger-type	named-event	periodic	data-changed	data-added	data-modified	data-removed	data-accessed	data-access-ended
+cs	http://hl7.org/fhir/type-derivation-rule	specialization	constraint
+cs	http://hl7.org/fhir/udi-entry-type	barcode	rfid	manual	card	self-reported	unknown
+cs	http://hl7.org/fhir/variable-type	dichotomous	continuous	descriptive
+cs	http://hl7.org/fhir/versioning-policy	no-version	versioned	versioned-update
+cs	http://hl7.org/fhir/vision-base-codes	up	down	in	out
+cs	http://hl7.org/fhir/vision-eye-codes	right	left
+cs	http://terminology.hl7.org/CodeSystem/adverse-event-outcome	resolved	recovering	ongoing	resolvedWithSequelae	fatal	unknown
+cs	http://terminology.hl7.org/CodeSystem/adverse-event-severity	mild	moderate	severe
+cs	http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical	active	inactive	resolved
+cs	http://terminology.hl7.org/CodeSystem/allergyintolerance-verification	unconfirmed	confirmed	refuted	entered-in-error
+cs	http://terminology.hl7.org/CodeSystem/applicability	in-network	out-of-network	other
+cs	http://terminology.hl7.org/CodeSystem/condition-clinical	active	recurrence	relapse	inactive	remission	resolved
+cs	http://terminology.hl7.org/CodeSystem/condition-ver-status	unconfirmed	provisional	differential	confirmed	refuted	entered-in-error
+cs	http://terminology.hl7.org/CodeSystem/measure-improvement-notation	increase	decrease
+cs	http://terminology.hl7.org/CodeSystem/medication-admin-status	in-progress	not-done	on-hold	completed	entered-in-error	stopped	unknown
+cs	http://terminology.hl7.org/CodeSystem/medicationdispense-status	preparation	in-progress	cancelled	on-hold	completed	entered-in-error	stopped	declined	unknown
+cs	http://terminology.hl7.org/CodeSystem/medicationknowledge-status	active	inactive	entered-in-error
+cs	http://terminology.hl7.org/CodeSystem/supply-item-type	medication	device
+cs	http://terminology.hl7.org/CodeSystem/v3-Confidentiality	_Confidentiality	L	M	N	R	U	V	_ConfidentialityByAccessKind	B	D	I	_ConfidentialityByInfoType	ETH	HIV	PSY	SDV	_ConfidentialityModifiers	C	S	T
+cs	http://terminology.hl7.org/CodeSystem/v3-TimingEvent	AC	ACD	ACM	ACV	C	CD	CM	CV	HS	IC	ICD	ICM	ICV	PC	PCD	PCM	PCV	WAKE

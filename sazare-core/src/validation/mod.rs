@@ -8,7 +8,6 @@ pub mod bindings;
 pub mod phase1;
 pub mod structure;
 pub mod phase2;
-pub mod phase3;
 pub mod registry;
 
 pub use registry::{
@@ -132,9 +131,6 @@ fn validate_declared(
 
     // Phase 2: Extension validation + Profile-based validation
     let phase2_warnings = phase2::Phase2Validator::validate(resource, profile_registry)?;
-
-    // Phase 3: Terminology binding
-    phase3::Phase3Validator::validate(resource, terminology_registry)?;
 
     // Profile-driven required bindings (validated against embedded value sets).
     bindings::validate(resource, profile_registry, terminology_registry)?;

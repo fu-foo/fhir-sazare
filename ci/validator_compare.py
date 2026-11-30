@@ -54,13 +54,22 @@ NOT_BROKEN = {"Parameters"}
 BREAK_UP_TO = 16 * 1024
 
 # Files sazare refuses and the validator accepts, on purpose: name → reason.
-KNOWN_SAZARE_ONLY = {}
+KNOWN_SAZARE_ONLY = {
+    # The Subscription example's channel.payload (a MIME type, which R4 binds
+    # but the validator can't enumerate) put outside: sazare sends
+    # notifications as application/fhir+json only, and refuses a payload it
+    # can't send rather than store a Subscription that would never notify as
+    # asked (CLAUDE.md, rule 5).
+    "00684~binding-code-outside.2.json": "a Subscription payload sazare can't send is refused, not stored unmet",
+}
 
 FHIR_TYPE = "http://hl7.org/fhir/StructureDefinition/structuredefinition-fhir-type"
 PRIMITIVE = {"boolean", "integer", "positiveInt", "unsignedInt", "decimal", "string", "code", "id", "uri", "url",
              "canonical", "oid", "uuid", "markdown", "base64Binary", "date", "dateTime", "instant", "time", "xhtml"}
 
 T = {}  # path → (min, max, [types] or "@target")
+REQUIRED_BINDING = set()  # paths R4 binds `required` (whatever the value set)
+BINDINGS_TRIED = {}  # breakage kind → the bound paths broken so far
 DEFINED = set()
 
 
@@ -90,6 +99,8 @@ def load_definitions(*paths):
                             code = code.rsplit(".", 1)[-1].lower()  # System.String → string
                         types.append(ext or code)
                 T[path] = (int(el.get("min", 0)), el.get("max", "*"), types)
+                if el.get("binding", {}).get("strength") == "required":
+                    REQUIRED_BINDING.add(path)
     DEFINED.update(p.split(".")[0] for p in T)
 
 
@@ -179,6 +190,32 @@ def mutations(resource):
           lambda h, k, i: put(h, k, i, 5000000000))
     apply("code-double-space", lambda v, p, t: t == "code" and s(v) and v,
           lambda h, k, i: put(h, k, i, get(h, k, i) + "  x"))
+    # A code outside the value set R4 binds `required`: a code, and every
+    # coding of a CodeableConcept. Each at an element not broken so yet in
+    # the corpus (a copy each) — the first one found would be Narrative.status
+    # nearly every time — so every bound element the examples hold is tried.
+    for kind, ty in (("binding-code-outside", "code"), ("binding-coding-outside", "CodeableConcept")):
+        tried = BINDINGS_TRIED.setdefault(kind, set())
+        n = 0
+        while True:
+            r = copy.deepcopy(resource)
+            for holder, key, i, path, t in walk(r, r["resourceType"]):
+                v = get(holder, key, i)
+                if path not in REQUIRED_BINDING or path in tried or t != ty:
+                    continue
+                if ty == "code" and s(v):
+                    put(holder, key, i, "not-a-code")
+                elif ty == "CodeableConcept" and isinstance(v, dict) and v.get("coding"):
+                    for c in v["coding"]:
+                        c["code"] = "not-a-code"
+                else:
+                    continue
+                tried.add(path)
+                out.append((kind if n == 0 else f"{kind}.{n}", r))
+                n += 1
+                break
+            else:
+                break
     # A literal reference given a `type` other than the one its URL names.
     apply("reference-type-mismatch",
           lambda v, p, t: t == "Reference" and isinstance(v, dict) and "type" not in v
@@ -507,7 +544,7 @@ def compare(dirname, vpath, base, baseline_path=None):
         if not broken and not pair and s_ok and v_ok:
             accepted[name] = resource  # examples and controls
         kind = ("element pairs" if pair else "element controls" if control
-                else name.split("~")[1][:-5] if broken else "example")
+                else name.split("~")[1][:-5].split(".")[0] if broken else "example")
         tally[(kind, s_ok, v_ok)] += 1
         if v_ok and not s_ok and name not in KNOWN_SAZARE_ONLY:
             sazare_only.append(f"{name} ({resource['resourceType']}): {refusal}")

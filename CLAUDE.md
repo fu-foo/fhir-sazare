@@ -7,7 +7,7 @@ rule is in the change that taught it (CHANGELOG, the PR named).
 
 1. **Rules come from the specification, not by hand.** What a resource may hold is
    generated from the R4 definitions (`sazare-core/structure/generate.py` →
-   `r4.tsv`, `r4-primitives.tsv`; search parameters likewise); narrative rules follow
+   `r4.tsv`, `r4-primitives.tsv`, `r4-bindings.tsv`; search parameters likewise); narrative rules follow
    the HL7 validator. A hand-written list of rules is a sign something should be
    generated. (A hand-written list of required elements covered 17 types, top level
    only; one `min` column covers all of them, nested too.)

@@ -37,7 +37,7 @@ server.</p>
   Windows, or Docker. <a href="#start">Start</a></dd>
   <dt>Checked writes</dt>
   <dd>Every write is checked against the R4 definitions. CI compares those checks with the
-  HL7 FHIR validator on the R4 examples and on copies broken 28 ways, through all ten
+  HL7 FHIR validator on the R4 examples and on copies broken on purpose, through all ten
   write paths: on those files, sazare refuses nothing the validator accepts, and accepts
   no broken copy it refuses. The validator is stricter on some of the examples (example URLs,
   terminology, invariants sazare doesn't check), each counted. <a href="/conformance/#validator">The

@@ -246,145 +246,23 @@ impl TerminologyLoader {
 }
 
 impl TerminologyRegistry {
+    /// R4's own value sets and code systems (`structure/r4-bindings.tsv`,
+    /// generated from the definitions): a profile binding one of them is
+    /// checked, and an IG's value set may include one of the systems whole.
     pub fn new() -> Self {
         let mut registry = Self {
             value_sets: HashMap::new(),
             whole_systems: HashMap::new(),
             code_systems: HashMap::new(),
         };
-
-        // Add common FHIR terminologies
-        registry.add_value_set(ValueSet {
-            url: "http://hl7.org/fhir/ValueSet/administrative-gender".to_string(),
-            codes: vec![
-                "male".to_string(),
-                "female".to_string(),
-                "other".to_string(),
-                "unknown".to_string(),
-            ],
-        });
-
-        registry.add_value_set(ValueSet {
-            url: "http://hl7.org/fhir/ValueSet/observation-status".to_string(),
-            codes: vec![
-                "registered".to_string(),
-                "preliminary".to_string(),
-                "final".to_string(),
-                "amended".to_string(),
-                "corrected".to_string(),
-                "cancelled".to_string(),
-                "entered-in-error".to_string(),
-                "unknown".to_string(),
-            ],
-        });
-
-        registry.add_value_set(ValueSet {
-            url: "http://hl7.org/fhir/ValueSet/task-status".to_string(),
-            codes: vec![
-                "draft".to_string(),
-                "requested".to_string(),
-                "received".to_string(),
-                "accepted".to_string(),
-                "rejected".to_string(),
-                "ready".to_string(),
-                "cancelled".to_string(),
-                "in-progress".to_string(),
-                "on-hold".to_string(),
-                "failed".to_string(),
-                "completed".to_string(),
-                "entered-in-error".to_string(),
-            ],
-        });
-
-        // Common required code bindings (small, stable FHIR R4 value sets).
-        let vs = |url: &str, codes: &[&str]| ValueSet {
-            url: url.to_string(),
-            codes: codes.iter().map(|c| c.to_string()).collect(),
-        };
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/encounter-status",
-            &["planned", "arrived", "triaged", "in-progress", "onleave", "finished",
-              "cancelled", "entered-in-error", "unknown"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/medicationrequest-status",
-            &["active", "on-hold", "cancelled", "completed", "entered-in-error",
-              "stopped", "draft", "unknown"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/medicationrequest-intent",
-            &["proposal", "plan", "order", "original-order", "reflex-order",
-              "filler-order", "instance-order", "option"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/event-status",
-            &["preparation", "in-progress", "not-done", "on-hold", "stopped",
-              "completed", "entered-in-error", "unknown"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/immunization-status",
-            &["completed", "entered-in-error", "not-done"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/allergy-intolerance-criticality",
-            &["low", "high", "unable-to-assess"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/medicationdispense-status",
-            &["preparation", "in-progress", "cancelled", "on-hold", "completed",
-              "entered-in-error", "stopped", "declined", "unknown"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/request-status",
-            &["draft", "active", "on-hold", "revoked", "completed",
-              "entered-in-error", "unknown"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/request-intent",
-            &["proposal", "plan", "directive", "order", "original-order",
-              "reflex-order", "filler-order", "instance-order", "option"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/diagnostic-report-status",
-            &["registered", "partial", "preliminary", "final", "amended",
-              "corrected", "appended", "cancelled", "entered-in-error", "unknown"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/specimen-status",
-            &["available", "unavailable", "unsatisfactory", "entered-in-error"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/fm-status",
-            &["active", "cancelled", "draft", "entered-in-error"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/care-team-status",
-            &["proposed", "active", "suspended", "inactive", "entered-in-error"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/goal-status",
-            &["proposed", "planned", "accepted", "active", "on-hold", "completed",
-              "cancelled", "entered-in-error", "rejected"],
-        ));
-        // CodeableConcept-typed status bindings.
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/condition-clinical",
-            &["active", "recurrence", "relapse", "inactive", "remission", "resolved"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/condition-ver-status",
-            &["unconfirmed", "provisional", "differential", "confirmed", "refuted",
-              "entered-in-error"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/allergyintolerance-clinical",
-            &["active", "inactive", "resolved"],
-        ));
-        registry.add_value_set(vs(
-            "http://hl7.org/fhir/ValueSet/allergyintolerance-verification",
-            &["unconfirmed", "presumed", "confirmed", "refuted", "entered-in-error"],
-        ));
-
+        let r4 = &*super::structure::R4_TERMINOLOGY;
+        for (url, systems) in &r4.value_sets {
+            let codes = systems.iter().flat_map(|(_, c)| c.iter().map(|c| c.to_string())).collect();
+            registry.value_sets.insert(url.to_string(), codes);
+        }
+        for (url, codes) in &r4.code_systems {
+            registry.code_systems.insert(url.to_string(), codes.iter().map(|c| c.to_string()).collect());
+        }
         registry
     }
 

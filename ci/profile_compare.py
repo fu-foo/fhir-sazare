@@ -51,11 +51,7 @@ LEFT_OUT = vc.CONFORMANCE | {"Library", "Questionnaire", "Bundle", "CapabilitySt
 
 # Broken copies sazare is known to accept although the validator refuses
 # them, each with why — to be fixed, not to stay. (A miss not listed fails.)
-KNOWN_MISSED = {
-    "CarePlan-colonoscopy~not-in-vs-1.json":
-        "us-core-narrative-status draws its codes from R4's narrative-status code system, whose codes sazare "
-        "doesn't hold yet: R4's required bindings are to be generated from the R4 definitions",
-}
+KNOWN_MISSED = {}
 
 BROKEN = "zz-broken"
 US_CORE_VS = "http://hl7.org/fhir/us/core/ValueSet/"

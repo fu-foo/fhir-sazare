@@ -27,6 +27,15 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 - **A profile declared with its version** (`…/us-core-patient|8.0.0`, as US Core's own
   examples do) was not found, so not checked (a warning). It is now, when the version
   is the one built in; another version is still not found (a warning).
+- **A code outside the value set R4 binds `required` is refused** — `Address.use`,
+  `Narrative.status`, `Device.status`, a Condition's `clinicalStatus` (its coding's system
+  and code), 349 elements in all, generated from the R4 definitions
+  (`sazare-core/structure/r4-bindings.tsv`). Before, a hand-written list covered 22 of
+  them, a CodeableConcept by its code alone. Not checked: the bindings R4 doesn't
+  enumerate (MIME types, UCUM units, currencies). In the R4 comparison, a code (246
+  copies) and a CodeableConcept's codings (9) put outside: all refused by both, before
+  only by the validator. A declared profile's binding to an R4 value set is checked
+  against the same codes, so the US Core comparison has no known miss left.
 - **A write's warnings are answered.** A body stored with warnings — a declared profile
   that isn't loaded (another version, an unknown URL), violations of a profile in `warn`
   mode — was stored silently: the warnings were dropped on every write path but
