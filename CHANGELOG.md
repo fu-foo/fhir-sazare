@@ -34,7 +34,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   covered 22 elements, and a CodeableConcept by its code alone. Now a CodeableConcept needs
   a coding of the value set by system and code — text alone is no code — and a bound code
   given no value (only `_status` with a data-absent-reason) is refused, as the HL7
-  validator refuses both. Where R4 doesn't enumerate the codes (MIME types, UCUM units,
+  validator refuses both (data moved from a server that took `_status` with only a
+  data-absent-reason is refused for it: `sazare-server check` lists it). Where R4 doesn't enumerate the codes (MIME types, UCUM units,
   currencies) a code is still required, which one isn't checked. In the R4 comparison,
   copies put outside a required binding six ways: the validator refused 1,668 that sazare
   stored; now none (one listed difference: a Subscription payload sazare can't send).
@@ -43,7 +44,10 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   (`sazare-core/profiles/us-core-terminology.json`, generated from the package): a coding
   of another system, or text alone, is refused; a value set known only by its systems (a
   filter on LOINC) checks the system. Before, US Core's own value sets weren't there, and
-  a coding was matched by its code alone. The US Core comparison has no known miss left.
+  a coding was matched by its code alone. A value set listing one system's codes and
+  taking another's by a filter (DocumentReference.type: NullFlavor `UNK`, LOINC by scale)
+  checks each include on its own: NullFlavor `NI` is refused, any LOINC code taken. The
+  US Core comparison has no known miss left.
 - **A write's warnings are answered.** A body stored with warnings — a declared profile
   that isn't loaded (another version, an unknown URL), violations of a profile in `warn`
   mode — was stored silently: the warnings were dropped on every write path but
@@ -58,10 +62,10 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 - CI compares the checks of declared profiles with the HL7 validator
   (`ci/profile_compare.py`): the US Core 8.0.0 examples, and copies broken where US Core
   is stricter than R4 — required elements left out (405), elements limited to one
-  given twice (6), codes outside its value sets. On that corpus sazare refuses nothing
-  the validator accepts and accepts no broken copy it refuses, but one listed with why
-  (`KNOWN_MISSED`: a US Core value set drawing on an R4 code system sazare doesn't hold
-  yet). It found the changes above: before them, it accepted all 405 + 6. Also broken:
+  given twice (6), codes outside its value sets (a code, a coding by code or by system,
+  text alone, a code a value set's listed system doesn't list). On that corpus sazare
+  refuses nothing the validator accepts and accepts no broken copy it refuses. It found
+  the changes above: before them, it accepted all 405 + 6. Also broken:
   required slices, narrowed choices, patterns (23), forbidden elements (1), reference
   target types (accepted by both). The profiles' FHIRPath invariants (us-core-6...)
   are not evaluated (README, Limitations).

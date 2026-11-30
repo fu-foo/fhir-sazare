@@ -23,6 +23,11 @@ here — not from sazare's own reading of the profiles:
   coding-not-in-vs, coding-other-system, text-only
                 the same for a CodeableConcept or Coding: codes outside, the codes
                 under another system, text instead of codings
+  coding-unlisted
+                a value set that lists the codes of one system and takes another by a
+                filter (DocumentReference.type: NullFlavor UNK, LOINC by scale): a code
+                of the listed system it doesn't list (one the system has: NI, from
+                v3-codesystems.json beside profiles-resources.json)
   slice-missing a required slice told apart by a pattern on the element ($this), its
                 entries changed to match it no longer
   target-type   a reference to a type the element's targetProfile allows, pointed at one
@@ -71,10 +76,22 @@ def load_profiles(package):
         out[sd["url"]] = {e["path"]: e for e in sd["snapshot"]["element"] if ":" not in e["id"]}
         SLICES[sd["url"]] = sd["snapshot"]["element"]
         TYPE_OF[sd["url"]] = sd["type"]
+    for f in glob.glob(os.path.join(package, "ValueSet-*.json")):
+        vs = json.load(open(f))
+        inc = vs.get("compose", {}).get("include", [])
+        listed = collections.defaultdict(set)
+        for i in inc:
+            if "system" in i and "concept" in i:
+                listed[i["system"]] |= {c["code"] for c in i["concept"]}
+        open_ = {i.get("system") for i in inc if "concept" not in i}
+        if listed and open_:
+            LISTED_SYSTEMS[vs["url"]] = {s: c for s, c in listed.items() if s not in open_}
     return out
 
 
 SLICES = {}
+LISTED_SYSTEMS = {}  # value set url → {system: codes it lists}, where it also takes a system unlisted
+R4_CODES = {}  # R4 code system url → its codes (v3-codesystems.json)
 TYPE_OF = {}  # profile url → the resource type it constrains
 R4_TYPES = {}  # R4 element path → its types (for a choice, every one R4 allows)
 
@@ -88,6 +105,14 @@ SAMPLE = {
 
 
 def load_r4(path):
+    def codes(concepts):
+        for c in concepts:
+            yield c["code"]
+            yield from codes(c.get("concept", []))
+    for e in json.load(open(os.path.join(os.path.dirname(path) or ".", "v3-codesystems.json")))["entry"]:
+        cs = e["resource"]
+        if cs.get("resourceType") == "CodeSystem":
+            R4_CODES[cs["url"]] = list(codes(cs.get("concept", [])))
     for e in json.load(open(path))["entry"]:
         sd = e["resource"]
         if sd.get("resourceType") != "StructureDefinition" or sd.get("kind") != "resource":
@@ -356,6 +381,22 @@ def mutations(resource, profile):
                         h[k] = items[0]
                 if changed:
                     out.append((kind, r))
+            for system, listed in LISTED_SYSTEMS.get(binding["valueSet"].split("|")[0], {}).items():
+                # A code the system has (not one it doesn't: that's another
+                # check, the code's existence), outside the value set.
+                code = next((c for c in R4_CODES.get(system, []) if c not in listed), None)
+                if code is None:
+                    sys.exit(f"{system}: no code outside {binding['valueSet']} known (v3-codesystems.json)")
+                r = copy.deepcopy(resource)
+                changed = False
+                for h, k in locate(r, path):
+                    unlisted = {"system": system, "code": code}
+                    items = h[k] if isinstance(h[k], list) else [h[k]]
+                    items = [{"coding": [unlisted]} if types == ["CodeableConcept"] else unlisted for _ in items]
+                    h[k] = items if isinstance(h[k], list) else items[0]
+                    changed = True
+                if changed:
+                    out.append(("coding-unlisted", r))
     return out
 
 

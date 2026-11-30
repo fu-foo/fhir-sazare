@@ -293,7 +293,9 @@ mod tests {
                 {"id": "DocumentReference.type", "path": "DocumentReference.type", "type": [{"code": "CodeableConcept"}],
                  "binding": {"strength": "required", "valueSet": "http://x/vs/listed"}},
                 {"id": "DocumentReference.category", "path": "DocumentReference.category", "type": [{"code": "CodeableConcept"}],
-                 "binding": {"strength": "required", "valueSet": "http://x/vs/filtered"}}
+                 "binding": {"strength": "required", "valueSet": "http://x/vs/filtered"}},
+                {"id": "DocumentReference.securityLabel", "path": "DocumentReference.securityLabel", "type": [{"code": "CodeableConcept"}],
+                 "binding": {"strength": "required", "valueSet": "http://x/vs/mixed"}}
             ]}
         }));
         let mut terms = TerminologyRegistry::new();
@@ -302,6 +304,11 @@ mod tests {
                    "compose": {"include": [{"system": "http://x/a", "concept": [{"code": "1"}]}]}}),
             json!({"resourceType": "ValueSet", "url": "http://x/vs/filtered",
                    "compose": {"include": [{"system": "http://loinc.org", "filter": [{"property": "x", "op": "=", "value": "y"}]}]}}),
+            // US Core's DocumentReference type: NullFlavor UNK listed, LOINC by a filter.
+            json!({"resourceType": "ValueSet", "url": "http://x/vs/mixed",
+                   "compose": {"include": [
+                       {"system": "http://x/nullflavor", "concept": [{"code": "UNK"}]},
+                       {"system": "http://loinc.org", "filter": [{"property": "x", "op": "=", "value": "y"}]}]}}),
         ]);
         let doc = |ty: serde_json::Value, cat: serde_json::Value| {
             json!({"resourceType": "DocumentReference", "meta": {"profile": [PROFILE]}, "type": ty, "category": [cat]})
@@ -316,6 +323,17 @@ mod tests {
         bad(doc(json!({"text": "a note"}), loinc.clone()));
         bad(doc(json!({"coding": [{"system": "http://x/a", "code": "1"}]}), json!({"coding": [{"system": "http://other", "code": "1"}]})));
         bad(doc(json!({"coding": [{"system": "http://x/a", "code": "1"}]}), json!({"text": "x"})));
+        // A value set listing one system's codes and filtering another's:
+        // the listed system by code, the filtered one by system.
+        let mixed = |label: serde_json::Value| {
+            let mut r = doc(json!({"coding": [{"system": "http://x/a", "code": "1"}]}), loinc.clone());
+            r["securityLabel"] = json!([label]);
+            r
+        };
+        ok(mixed(json!({"coding": [{"system": "http://x/nullflavor", "code": "UNK"}]})));
+        ok(mixed(json!({"coding": [{"system": "http://loinc.org", "code": "anything"}]})));
+        bad(mixed(json!({"coding": [{"system": "http://x/nullflavor", "code": "NI"}]})));
+        bad(mixed(json!({"coding": [{"system": "http://other", "code": "UNK"}]})));
     }
 
     #[test]

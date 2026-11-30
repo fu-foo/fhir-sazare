@@ -66,8 +66,10 @@ resources into a `profiles/` directory next to the binary (see the README).
 
 This server implements **HL7 FHIR R4 (4.0.1)**. The FHIR specification material is
 published by HL7 International under CC0-1.0. No restrictively licensed code
-system content (e.g. SNOMED CT, LOINC) is embedded — profiles reference such code
-systems by canonical URL only, which carries no redistribution obligation.
+system (e.g. SNOMED CT, LOINC) is embedded: only the individual codes the bundled
+US Core profiles and value sets name (a vital sign's LOINC code in a pattern, say)
+appear, as they do in the CC0-1.0 package; the systems are referenced by canonical
+URL.
 
 ## Trademarks
 

@@ -122,9 +122,10 @@ pub struct TerminologyRegistry {
     /// ValueSet url → its enumerated codings, system and code (the codes of
     /// `value_sets` with their systems).
     codings: HashMap<String, HashSet<(String, String)>>,
-    /// ValueSet url → every code system it draws on — also for a value set
-    /// whose codes can't be listed (a filter on LOINC): a coding of another
-    /// system is in none of them.
+    /// ValueSet url → the code systems it draws on without listing their
+    /// codes (a filter on LOINC), for a value set whose codes can't all be
+    /// listed: a coding of such a system is taken by its system; one of a
+    /// system it lists, by its code (`codings`); one of any other, refused.
     systems: HashMap<String, Vec<String>>,
 }
 
@@ -270,7 +271,6 @@ impl TerminologyRegistry {
             registry.value_sets.insert(url.to_string(), codes);
             let pairs = systems.iter().flat_map(|(s, c)| c.iter().map(|c| (s.to_string(), c.to_string()))).collect();
             registry.codings.insert(url.to_string(), pairs);
-            registry.systems.insert(url.to_string(), systems.iter().map(|(s, _)| s.to_string()).collect());
         }
         for (url, codes) in &r4.code_systems {
             registry.code_systems.insert(url.to_string(), codes.iter().map(|c| c.to_string()).collect());
@@ -345,16 +345,30 @@ impl TerminologyRegistry {
         let mut codes: HashSet<String> = HashSet::new();
         let mut pairs: HashSet<(String, String)> = HashSet::new();
         let mut whole: Vec<String> = Vec::new();
-        let mut systems: Vec<String> = Vec::new();
 
         if let Some(compose) = vs.get("compose") {
-            // What it draws on, even where its codes can't be listed: every
-            // include names its system (none includes another value set).
+            // What it draws on, even where its codes can't all be listed
+            // (every include names its system, none includes another value
+            // set): each include on its own — the codes it lists, or, by a
+            // filter or whole, its system.
             let includes: Vec<&Value> = compose.get("include").and_then(|v| v.as_array()).into_iter().flatten().collect();
-            if includes.iter().all(|i| i.get("valueSet").is_none() && i.get("system").is_some()) {
-                let mut named: Vec<String> = includes.iter().filter_map(|i| i["system"].as_str().map(str::to_string)).collect();
-                named.dedup();
-                self.systems.insert(url.to_string(), named);
+            if compose.get("exclude").is_none()
+                && includes.iter().all(|i| i.get("valueSet").is_none() && i.get("system").is_some())
+            {
+                let mut open: Vec<String> = Vec::new();
+                let mut listed: HashSet<(String, String)> = HashSet::new();
+                for inc in &includes {
+                    let system = inc["system"].as_str().unwrap_or_default().to_string();
+                    match inc.get("concept").and_then(|v| v.as_array()) {
+                        Some(concepts) if inc.get("filter").is_none() => listed.extend(
+                            concepts.iter().filter_map(|c| c.get("code").and_then(|v| v.as_str())).map(|c| (system.clone(), c.to_string())),
+                        ),
+                        _ if !open.contains(&system) => open.push(system),
+                        _ => {}
+                    }
+                }
+                self.systems.insert(url.to_string(), open);
+                self.codings.insert(url.to_string(), listed);
             }
             if compose.get("exclude").is_some() {
                 return false;
@@ -364,7 +378,6 @@ impl TerminologyRegistry {
                     return false;
                 }
                 let Some(system) = inc.get("system").and_then(|v| v.as_str()) else { return false };
-                systems.push(system.to_string());
                 if let Some(concepts) = inc.get("concept").and_then(|v| v.as_array()) {
                     for code in concepts.iter().filter_map(|c| c.get("code").and_then(|v| v.as_str())) {
                         codes.insert(code.to_string());
@@ -380,28 +393,23 @@ impl TerminologyRegistry {
                 }
             }
         } else {
-            fn walk(contains: Option<&Value>, codes: &mut HashSet<String>, pairs: &mut HashSet<(String, String)>, systems: &mut Vec<String>) {
+            fn walk(contains: Option<&Value>, codes: &mut HashSet<String>, pairs: &mut HashSet<(String, String)>) {
                 for c in contains.and_then(|v| v.as_array()).into_iter().flatten() {
                     if let Some(code) = c.get("code").and_then(|v| v.as_str()) {
                         codes.insert(code.to_string());
                         if let Some(system) = c.get("system").and_then(|v| v.as_str()) {
                             pairs.insert((system.to_string(), code.to_string()));
-                            if !systems.iter().any(|s| s == system) {
-                                systems.push(system.to_string());
-                            }
                         }
                     }
-                    walk(c.get("contains"), codes, pairs, systems);
+                    walk(c.get("contains"), codes, pairs);
                 }
             }
-            walk(vs.get("expansion").and_then(|e| e.get("contains")), &mut codes, &mut pairs, &mut systems);
+            walk(vs.get("expansion").and_then(|e| e.get("contains")), &mut codes, &mut pairs);
         }
 
         if codes.is_empty() && whole.is_empty() {
             return false;
         }
-        systems.dedup();
-        self.systems.insert(url.to_string(), systems);
         self.codings.insert(url.to_string(), pairs);
         self.value_sets.insert(url.to_string(), codes);
         if !whole.is_empty() {
@@ -436,7 +444,8 @@ impl TerminologyRegistry {
 
     /// Whether a coding (its system and code) is in a value set bound
     /// `required`: `None` when nothing is known of the value set. Its codes
-    /// listed: the pair must be one of them; only its systems known (a filter
+    /// listed: the pair must be one of them; some taken by a filter (LOINC by
+    /// scale): the pair listed, or the system one taken by a filter
     /// on LOINC): the system must be one of them.
     pub fn coding_in_value_set(&self, value_set_url: &str, system: Option<&str>, code: Option<&str>) -> Option<bool> {
         if self.value_sets.contains_key(value_set_url) {
@@ -450,8 +459,10 @@ impl TerminologyRegistry {
                 && self.code_systems.get(system).is_some_and(|c| c.contains(code));
             return Some(listed || whole);
         }
-        let systems = self.systems.get(value_set_url)?;
-        Some(system.is_some_and(|s| systems.iter().any(|x| x == s)))
+        let open = self.systems.get(value_set_url)?;
+        let (Some(system), Some(code)) = (system, code) else { return Some(false) };
+        let listed = self.codings.get(value_set_url).is_some_and(|p| p.contains(&(system.to_string(), code.to_string())));
+        Some(listed || open.iter().any(|s| s == system))
     }
 
     /// Whether anything is known of a value set: its codes, or its systems.

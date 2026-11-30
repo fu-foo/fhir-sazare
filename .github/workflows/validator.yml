@@ -29,7 +29,7 @@ jobs:
       - run: cargo build --release
       - name: Corpus
         run: |
-          for f in examples-json.zip profiles-resources.json profiles-types.json extension-definitions.json; do
+          for f in examples-json.zip profiles-resources.json profiles-types.json extension-definitions.json v3-codesystems.json; do
             curl -sfL --retry 3 -o "$RUNNER_TEMP/$f" "https://hl7.org/fhir/R4/$f"
           done
           python3 ci/r4_examples.py "$RUNNER_TEMP/examples-json.zip" > "$RUNNER_TEMP/r4-examples.ndjson"
