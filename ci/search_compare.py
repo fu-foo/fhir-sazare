@@ -82,14 +82,6 @@ KNOWN_SAZARE_DEFECTS = {
     # for system|code, so a profile declared with its version isn't found.
     "Patient?_profile=http://example.org/StructureDefinition/sc-p|1.0":
         "a profile declared with its version (url|1.0) isn't found (found by Carbon's review)",
-    # Hand-written definitions (search_param_registry.rs) take precedence over
-    # the R4 expressions and leave parts of them out.
-    "DocumentReference?identifier=urn:ietf:rfc:3986|urn:oid:1.3.6.1.4.1.21367.2005.3.7":
-        "DocumentReference.masterIdentifier left out (hand-written definition)",
-    "Observation?combo-code=urn:oid:2.16.840.1.113883.6.24|131389":
-        "Observation.component.code left out (hand-written definition)",
-    "Organization?name=ABC Insurance": "Organization.alias left out (hand-written definition)",
-    "Procedure?date=ge2013-03-24T09:30:10+01:00": "Procedure.performedPeriod left out (hand-written definition)",
     # A Period with an end and no start ("Implicitly, a missing lower
     # boundary is 'less than' any actual date") is found by no date search.
     "CarePlan?date=ge2011-06-26": "a Period with only an end (CarePlan/example) isn't found",

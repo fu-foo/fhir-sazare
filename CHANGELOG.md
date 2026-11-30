@@ -6,6 +6,23 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Behavior changes
+- **Every built-in search parameter is generated from its definition**: R4's
+  (`search-parameters/r4.tsv`) and, for what R4 doesn't define, US Core's (`us-core.tsv`,
+  from the package) — none written by hand. 223 hand-written definitions of 31 types took
+  precedence over R4's expressions and left parts of them out; the search comparison
+  found four, and others followed: `Organization?name` now finds an `alias`,
+  `DocumentReference?identifier` a `masterIdentifier`, `Observation?combo-code` a
+  component's code, `Procedure?date` a `performedPeriod`, and `Encounter?date` is the
+  `period` as a range, not its start as a point. `patient` is no longer another name for
+  `subject`: it is R4's `subject.where(resolve() is Patient)`, so a reference to a Group
+  or Device isn't found by it (`subject` still finds every type). AllergyIntolerance's
+  `status`, which R4 doesn't define, is a 400 (unknown parameter); use `clinical-status`.
+  New: US Core's `race` and `ethnicity` on Patient. The search index is rebuilt in the
+  background on the first start (its parameters changed); searches use the old one until
+  then. Search times measured unchanged (`bench/run.sh 10000 5`: every query within
+  noise, import 8,900/s both).
+
 ### Added
 - CI compares search with HAPI FHIR 8.12 (`ci/search_compare.py`, design in
   `design/search-compare.md`): the R4 examples loaded into both, a search for every

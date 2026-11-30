@@ -10,7 +10,8 @@ rule is in the change that taught it (CHANGELOG, the PR named).
    `r4.tsv`, `r4-primitives.tsv`, `r4-bindings.tsv`; search parameters likewise); narrative rules follow
    the HL7 validator. A hand-written list of rules is a sign something should be
    generated. (A hand-written list of required elements covered 17 types, top level
-   only; one `min` column covers all of them, nested too.)
+   only; one `min` column covers all of them, nested too. 223 hand-written search
+   parameters left parts of R4's expressions out; `r4.tsv` and `us-core.tsv` replace them.)
 2. **Fix the cause of a hole, not the hole.** When a defect is found, ask why it could
    exist and remove that: a fix that adds a rule for one case is a patch; one that
    folds cases into a single mechanism is the right direction. (A string search for
