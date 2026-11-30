@@ -48,6 +48,27 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.22.0
+
+- **Nothing on disk changes**: replace the binary and restart.
+- **Writes are checked more strictly** (see the CHANGELOG, Behavior changes): a code
+  outside a value set R4 binds `required` (`Address.use`, a Condition's
+  `clinicalStatus`, the value of a core extension), a CodeableConcept there with text
+  alone, a bound code given only a data-absent-reason (`_status`); and, for a declared
+  US Core profile, what it inherits, its required slices and narrowed choices, and its
+  required bindings by system and code. Data already stored reads as before, but an
+  update of a resource that doesn't meet them is refused until it is fixed. Data moved
+  from another server is the likeliest to hold such resources. List them with the new
+  binary before upgrading — it now checks declared and default profiles too, as a write
+  does; read-only, safe while the old server runs:
+  ```bash
+  sazare-server check --config config.yaml
+  ```
+- **A client sending `Prefer: return=OperationOutcome`**, a Bundle, or `$import` now gets
+  the warnings a body was stored with (a declared profile that isn't loaded, a profile in
+  `warn` mode) — after the informational issue, in an entry's `response.outcome`, or by
+  line. Nothing that was accepted is refused for them.
+
 ### To 0.21.0
 
 - **Nothing on disk changes**: replace the binary and restart.
