@@ -249,8 +249,17 @@ results.
 2. Where the specification says one thing, it decides and HAPI's reading is listed
    (`KNOWN_HAPI_DIFFS`); where it says two or leaves it to the system, sazare's choice is
    listed (`KNOWN_SPEC_READINGS`).
-3. A date-only value, or a search value without an offset: **UTC**, no setting; written
-   in the README and in `KNOWN_SPEC_READINGS` against search.html's SHOULD.
+3. Time zones, no setting (revised 2026-11-30 after Opus's measurement, the maintainer
+   deciding): a value is compared by the **date and time as written**, in its own zone —
+   a search value with an offset as a point in time, as now; without one (a date, or a
+   time without an offset), with each stored value's own written date and time, as HAPI
+   does. Both without a zone: as written (UTC or local makes no difference then). Only a
+   date-only stored value against a search value with an offset needs a zone given to the
+   date: **UTC** (`KNOWN_SPEC_READINGS`). Why: sazare compared by the UTC date, so in
+   Japan a record made 00:00–09:00 was found as the day before
+   (`2026-01-01T08:00+09:00` by `date=2025-12-31`), and search.html says "Dates do not
+   have time zones, and time zones should not be considered". To fix in milestone 2 (the
+   index keeps each value's range as written too: a store change, a minor version).
 4. **Synthea** in milestone 3: pinned release and seed, a few dozen patients first.
 
 The reviews' reasoning, kept:

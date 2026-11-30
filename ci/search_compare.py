@@ -63,17 +63,30 @@ KNOWN_HAPI_DIFFS = {
 # reading sazare takes (design/search-compare.md, §1), each checked on a
 # search of the comparison's own resources whose answer follows the reading.
 KNOWN_SPEC_READINGS = {
-    "Observation?date=1931-01-02": "A date compared with a time that has a zone. search.html: \"Dates do not have "
-        "time zones, and time zones should not be considered. Where both search parameters and resource element "
-        "date times do not have time zones, the servers local time zone should be assumed.\" sazare reads the "
-        "date as a UTC day (the design, decision 3), so 1931-01-01T23:30-05:00 (04:30Z) is on 1931-01-02. HAPI "
-        "(even with TZ=UTC) compares the date the time is written on, 1931-01-01, and finds nothing — the zone "
-        "'not considered'. Both are readings of the same sentence.",
-    "Observation?date=1931-01-02T04:30:00": "A search value without an offset is read as UTC (as above; the "
-        "client \"SHOULD provide a time zone if the time part is present\").",
+    "Patient?birthdate=lt1931-01-01T08:00:00+09:00": "A date-only value compared with a time that has a zone: "
+        "the date is read as a UTC day (the design, decision 3). search.html: \"Where both search parameters and "
+        "resource element date times do not have time zones, the servers local time zone should be assumed\" — "
+        "here only one has a zone, and some zone must be given to the date: UTC, whatever the host, so "
+        "1931-01-01 starts at 00:00Z, after 1930-12-31T23:00Z.",
+    "Observation?date=1931-01-01T23:30:00": "A time without a zone against one with a zone: compared with the "
+        "time as written (decided: the design, decision 3), so it finds 1931-01-01T23:30-05:00. HAPI reads the "
+        "search value in the server's zone (UTC here, \"the servers local time zone should be assumed\") and "
+        "finds nothing; search.html speaks only of both without a zone.",
+    "Observation?date=1931-01-02T04:30:00": "As above: HAPI finds 1931-01-01T23:30-05:00 (04:30Z) by the UTC "
+        "time; read as written, nothing is at 04:30 on the 2nd.",
 }
 # sazare's defects, found by this comparison: to be fixed, not to stay.
 KNOWN_SAZARE_DEFECTS = {
+    # A time with a zone is compared by its UTC date, not the date it is
+    # written on: in Japan (+09:00) a record made between 00:00 and 09:00 is
+    # found as the day before — 2026-01-01T08:00+09:00 by date=2025-12-31, not
+    # by date=2026-01-01. search.html: "Dates do not have time zones, and time
+    # zones should not be considered." Decided (the design, decision 3):
+    # compare by the date and time as written; to fix in milestone 2.
+    "Observation?date=1931-01-01": "1931-01-01T23:30-05:00 isn't found on the date it is written on",
+    "Observation?date=1931-01-02": "1931-01-01T23:30-05:00 is found on 1931-01-02 (its UTC date)",
+    "Observation?date=1931-01-01T23:30:00": "a time without a zone isn't compared with the time as written",
+    "Observation?date=1931-01-02T04:30:00": "a time without a zone is compared with the UTC time",
     # A rule: a value with \, or \| (search.html, "Escaping Search
     # Parameters") is split on every comma and bar (index_v2.rs).
     # Provisional and broad: removed with its key when escapes are fixed.
@@ -115,11 +128,13 @@ OWN = [
     # A profile declared with its version (not loaded: stored with a warning).
     {"resourceType": "Patient", "id": "sc-profile",
      "meta": {"profile": ["http://example.org/StructureDefinition/sc-p|1.0"]}},
-    # 1931-01-02T04:30Z, written with an offset: found on 1931-01-02 when a
-    # date without a zone is read as UTC (KNOWN_SPEC_READINGS), not on a host
-    # west of Greenwich.
+    # A time written with an offset: on 1931-01-01 as written (04:30Z on the
+    # 2nd), compared by the date and time it is written with (decision 3).
     {"resourceType": "Observation", "id": "sc-utc", "status": "final", "code": {"text": "sc-utc"},
      "effectiveDateTime": "1931-01-01T23:30:00-05:00"},
+    # A date-only value against a time with a zone: the date is a UTC day
+    # (KNOWN_SPEC_READINGS).
+    {"resourceType": "Patient", "id": "sc-birth", "birthDate": "1931-01-01"},
 ]
 
 # Searches of the comparison's own resources, each with the answer search.html
@@ -136,8 +151,12 @@ OWN_SEARCHES = [
     ("Patient", "identifier", "token", r"urn:sazare:search|a\$b", {"sc-dollar"}),
     ("Patient", "identifier", "token", r"urn:sazare:search|a\\b", {"sc-backslash"}),
     ("Patient", "_profile", "token", "http://example.org/StructureDefinition/sc-p|1.0", {"sc-profile"}),
-    ("Observation", "date", "date", "1931-01-02", {"sc-utc"}),
-    ("Observation", "date", "date", "1931-01-02T04:30:00", {"sc-utc"}),
+    ("Observation", "date", "date", "1931-01-01", {"sc-utc"}),
+    ("Observation", "date", "date", "1931-01-02", set()),
+    ("Observation", "date", "date", "1931-01-01T23:30:00", {"sc-utc"}),
+    ("Observation", "date", "date", "1931-01-02T04:30:00", set()),
+    ("Patient", "birthdate", "date", "lt1931-01-01T08:00:00+09:00", set()),
+    ("Patient", "birthdate", "date", "lt1931-01-01T10:00:00+09:00", {"sc-birth"}),
 ]
 
 
