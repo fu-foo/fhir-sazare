@@ -5,5 +5,21 @@
  "reference": 485,
  "number": 14,
  "quantity": 19,
- "uri": 3
+ "uri": 3,
+ "_has": 301,
+ "chain": 301,
+ "chain untyped": 192,
+ "date :missing": 155,
+ "number :missing": 9,
+ "quantity :missing": 18,
+ "reference :Type": 485,
+ "reference :missing": 630,
+ "string :contains": 171,
+ "string :exact": 202,
+ "string :missing": 157,
+ "token :missing": 1113,
+ "token :not": 838,
+ "token code": 588,
+ "uri :missing": 6,
+ "token system|": 354
 }
