@@ -670,12 +670,21 @@ fn parse_has(key: &str, raw_value: &str, registry: &SearchParamRegistry) -> Opti
 /// Comma-separated values one parameter may have (each is a term of the SQL).
 pub const MAX_ALTERNATIVES: usize = 1000;
 
-/// A string as string search compares it: case- and accent-insensitive (FHIR:
-/// "after both have been normalized by case and accent"). `José` → `jose`,
-/// `Ñandú` → `nandu`; characters without accents (CJK, …) are unchanged.
+/// A string as string search compares it (search.html, "string"): "insensitive
+/// to casing and included combining characters, like accents or other
+/// diacritical marks. Punctuation and non-significant whitespace (e.g. repeated
+/// space characters, tab vs space) should also be ignored." Accents dropped
+/// (NFD, combining marks out), case folded by Unicode's CaseFolding (`Straße` is
+/// `strasse`, `ﬁ` is `fi`), punctuation out (`O'Brien` is `obrien`), runs of
+/// whitespace one space, none at the ends. `José` → `jose`; CJK unchanged.
 pub fn fold_string(value: &str) -> String {
     use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
-    value.nfd().filter(|c| !is_combining_mark(*c)).collect::<String>().to_lowercase()
+    static PUNCTUATION: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"\p{P}").expect("valid"));
+    let bare: String = value.nfd().filter(|c| !is_combining_mark(*c)).collect();
+    let folded = caseless::default_case_fold_str(&bare);
+    let unpunctuated = PUNCTUATION.replace_all(&folded, "");
+    unpunctuated.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Percent-decode one query-string key or value. Per
@@ -856,6 +865,17 @@ fn infer_with_registry(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// search.html's string folding: case (by case folding), accents,
+    /// punctuation and extra whitespace.
+    #[test]
+    fn strings_fold_as_search_html_says() {
+        for (a, b) in [("Straße", "strasse"), ("STRASSE", "strasse"), ("Müller", "muller"), ("O'Brien", "obrien"),
+                       ("Van  der\tBerg ", "van der berg"), ("ﬁsher", "fisher"), ("Smith-Jones", "smithjones"),
+                       ("Quiñones", "quinones"), ("山田", "山田"), ("Ǆemal", "ǆemal")] {
+            assert_eq!(fold_string(a), b, "{a}");
+        }
+    }
 
     #[test]
     fn test_parse_empty_query() {

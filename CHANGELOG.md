@@ -109,6 +109,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   by the R4 definitions, reached through the keys that led to the value) is now
   indexed as a point. The index format changed (8): it is rebuilt in the background on
   the first start.
+- **String search ignores punctuation and extra whitespace, and folds case fully**
+  (search.html: "insensitive to casing and included combining characters ...
+  Punctuation and non-significant whitespace (e.g. repeated space characters, tab vs
+  space) should also be ignored"). `family=obrien` didn't find `O'Brien`, `van der berg`
+  didn't find `Van  der Berg`, and `strasse` didn't find `Straße` (lower-casing leaves
+  `ß`; Unicode case folding makes it `ss`, and `ﬁ` `fi`). Strings are now compared
+  with accents dropped, case folded (Unicode CaseFolding, the `caseless` crate),
+  punctuation removed and whitespace runs as one space, none at the ends; `:exact`
+  is unchanged. The index format changed (9): it is rebuilt in the background on the
+  first start.
 
 ## 0.22.0 — 2026-11-30
 
