@@ -48,6 +48,33 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.23.0
+
+- **The search index is rebuilt once, in the background**: the search parameters are
+  generated from R4 and US Core, and the index format changed (7: each date is kept
+  both in UTC and as written). `resources.sqlite` is unchanged. As before, the old index
+  answers until the switch; until then dates are compared in UTC, as in 0.22, and what
+  only the new index holds (an `alias`, a Timing's bounds, …) isn't found yet. Plan disk
+  space for the old and the new index side by side.
+- **Date searches without a time zone find other records** (see the CHANGELOG, Fixed): a
+  date, or a time without an offset, is compared with each record's date and time as
+  written, not its UTC date. Where records carry an offset, a search by date now finds
+  those made late or early in the day on the day they are written on: in Japan
+  (+09:00), `2026-01-01T08:00:00+09:00` is found by `date=2026-01-01`, no longer by
+  `date=2025-12-31`. A client that shifted its dates to UTC to make up for it should
+  stop. A search value with an offset (`Z`, `+09:00`) is compared as before.
+- **Some searches answer differently** (see the CHANGELOG, Behavior changes): `patient`
+  finds only references to a Patient (`subject` finds every type);
+  `AllergyIntolerance?status` is a 400 (use `clinical-status`); parameters find what R4's
+  expressions cover (`Organization?name` an `alias`, `Procedure?date` a
+  `performedPeriod`, …); a Period with only an end, a Timing's bounds and `_profile=url|1.0`
+  are found; a `scheduledString` is not a date; `\,` `\|` `\$` `\\` in a value are the
+  characters, not separators.
+- **The CapabilityStatement declares `_profile` a `uri`** (it said `token`).
+- **To go back**, follow the procedure above (restore the backup, delete every
+  `search_index*` file). Started on the new index instead, 0.22 rebuilds it again in the
+  background (the format is part of what it compares), answering in UTC meanwhile.
+
 ### To 0.22.0
 
 - **Nothing on disk changes**: replace the binary and restart.
