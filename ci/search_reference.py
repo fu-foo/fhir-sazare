@@ -33,8 +33,9 @@ READINGS = {
         "number section: 'gt100 — Values that are greater than exactly 100', 'When a "
         "comparison prefix in the set lgt, lt, ge, le, sa & eb is provided, the implicit "
         "precision of the number is ignored'. The prefix table's range column would "
-        "take the range above [99.5, 100.5) instead — as HAPI does (gt0.8 doesn't find "
-        "0.8049 there). Confirmed in the maintainer's own review (a person's, 2026-12-01): "
+        "take the range above [99.5, 100.5) instead. (HAPI compares as points too; it "
+        "keeps a number to two decimal places — HFJ_SPIDX_NUMBER.SP_VALUE, scale 2 — so "
+        "gt0.8 doesn't find 0.8049 there, stored 0.80.) Confirmed in the maintainer's own review (a person's, 2026-12-01): "
         "'over 100' finding 100.4 is what is expected."),
     "number-target": (
         "A stored number is a point, not a range by its precision. 'Searches are always "

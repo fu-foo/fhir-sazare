@@ -93,7 +93,8 @@ KNOWN_HAPI_DIFFS = {
     "Practitioner?identifier:missing=false&_count=7": "HAPI pages a :missing search short: 7 ids in pages of 7, 13 at once",
     "RiskAssessment?probability=0.000168": "0.000168 has three significant figures: "
         "search.html, number: \"[parameter]=100 ... searching for values in the range [99.5 ... 100.5)\"; "
-        "RiskAssessment/genetic holds 0.000168, which HAPI doesn't find",
+        "RiskAssessment/genetic holds 0.000168, which HAPI doesn't find: it keeps a number to two "
+        "decimal places (HFJ_SPIDX_NUMBER.SP_VALUE, precision 19, scale 2), 0.000168 as 0.00",
     "RiskAssessment?probability=0.001089": "as 0.000168: RiskAssessment/genetic holds 0.001089",
     r"Patient?family=Zzsc\\Slash": r"HAPI finds nothing for an escaped backslash in a string (search.html, "
                                     r"Escaping: '\\' is a backslash); in a token (identifier=...|a\\b) it does",
