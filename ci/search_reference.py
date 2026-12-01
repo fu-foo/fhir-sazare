@@ -48,6 +48,12 @@ READINGS = {
         "says. Its own '1e2 ... [95 ... 105)' disagrees ('1 significant figures' is ± 50): "
         "the rule is taken, that example is not. ([95, 105) is what 1.0e2 would be: the "
         "example may mean that.)"),
+    "timing-eq": (
+        "A Timing by its outer limits: 'a schedule that specifies every second day between "
+        "31-Jan 2013 and 24-Mar 2013 includes 1-Feb 2013'. Taken as the Timing's range "
+        "holding that day, not as eq: eq2013-02-01 is 'the range of the search value fully "
+        "contains the range of the target value', and a day doesn't hold 31-Jan to "
+        "24-Mar; ap2013-02-01 (overlap) finds it. Decided by the maintainer, 2026-12-01."),
     "sa-eb-integers": (
         "'sa (starts-after) and eb (ends-before) are not used with integer values but are "
         "used for decimals.' Not used is not refused: on an integer, sa is gt and eb is lt "
@@ -58,15 +64,23 @@ READINGS = {
         "other values'; the range column: 'the range of the search value overlaps with "
         "the range of the target value'. Taken: a number within 10% of the search "
         "value, or within its implied range if that is wider; a date by the range "
-        "column, overlap ('now' would make the answer depend on when it runs)."),
+        "column, overlap ('now' would make the answer depend on when it runs). On a "
+        "number the range is closed, both ends in ('approximately'), where eq's implied "
+        "range is half-open: ap0 finds 0.5, eq0 doesn't. Decided by the maintainer, "
+        "2026-12-01."),
     "date-above-below": (
-        "The range above a date search value starts where its range ends; the range "
-        "below ends where it starts ('gt2013-01-14T10:00 — 2013-01-14 matches, because "
-        "it includes the part of 14-Jan 2013 after 10am'). The ranges table "
-        "('the range after 2015-08-12T05:23:45 includes any time after "
-        "2015-08-12T05:23:45.000000000000000') speaks of a value at full precision; the "
-        "date section never says a date's precision is ignored, as the number section "
-        "does for numbers."),
+        "Where a date's range above starts. The ranges table: 'The range after "
+        "2015-08-12T05:23:45 includes any time after 2015-08-12T05:23:45.000000000000000' "
+        "('The range before ... includes any time up to ...05:23:45.000...') — a value of "
+        "second precision, bounded at its start: precision ignored, as the number section "
+        "says for numbers. The prefix table: 'ge — the range above the search value "
+        "intersects ... or the range of the search value fully contains the range of the "
+        "target value' — the 'or' says something only if the range above starts where "
+        "the search value's range ends. Taken: the range above starts at the end of the "
+        "search value's range, the range below ends at its start (gt2013-01-14 is after "
+        "the 14th, as 'gt2013-01-14T10:00 — 2013-01-14 matches, because it includes the "
+        "part of 14-Jan 2013 after 10am' fits too). Decided by the maintainer, 2026-12-01, "
+        "after the external review pointed at the ranges table's example."),
     "date-zone": (
         "A search value without an offset is compared with each target's date and time "
         "as written; one with an offset as a point in time, where a date-only target "
@@ -473,6 +487,9 @@ def selftest():
     # 24-Mar 2013 includes 1-Feb 2013': a Timing by its outer limits.
     check("Timing outer limits", date_matches("eq2013-02-01", ("Period", "2013-01-31", "2013-03-24")), False)
     check("Timing outer limits, overlap", date_matches("ap2013-02-01", ("Period", "2013-01-31", "2013-03-24")), True)
+    check("Timing read as its outer limits", timing_period({"event": ["2013-03-24", "2013-01-31"]}), ("Period", "2013-01-31", "2013-03-24"))
+    # READINGS['ap']: closed on a number, where eq's range is half-open.
+    check("ap0 / 0.5", (number_matches("ap0", "0.5"), number_matches("eq0", "0.5")), (True, False))
     # An instant: width 0.
     check("instant", date_range("2013-01-14T10:00:00Z", instant=True), (date_range("2013-01-14T10:00:00Z")[0],) * 2)
     check("eq a second / instant", date_matches("eq2013-01-14T10:00:00Z", ("instant", "2013-01-14T10:00:00.5Z")), True)

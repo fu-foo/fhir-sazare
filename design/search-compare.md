@@ -276,8 +276,14 @@ results.
    none equals. Where sazare reads otherwise, that is a defect to fix, not a listed
    reading. The reference is reviewed against search.html before it is compared with
    sazare (§7). Deferred (the maintainer, 2026-12-01: no reviewer available): it was
-   compared with sazare unreviewed; the review stays owed, and a finding then is fixed in
-   the reference first, sazare after.
+   compared with sazare unreviewed, and reviewed after 0.23.0 (2026-12-01, sazare's
+   code unread). The review found two bugs in the reference (a string's alternatives
+   and escapes; a quantity's escapes removed twice), a reading explained by the wrong
+   sentence (where a date's range above starts: kept, the explanation rewritten), one
+   listed that wasn't one (`date-ge-le`), a Timing never tried, and corpus gaps; all
+   fixed in the reference first. sazare agreed with the corrected reference on every
+   search (1,893): it shared none of the bugs. Decided then: a Timing is not `eq` to a
+   day it holds (`timing-eq`), `ap` on a number is closed.
 
 The reviews' reasoning, kept:
 
