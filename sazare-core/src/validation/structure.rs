@@ -341,15 +341,37 @@ fn check_required(obj: &Map<String, Value>, base: &str, loc: &str, issues: &mut 
 /// `["effectiveInstant"]` → `instant`, `["component", "valueQuantity"]` →
 /// `Quantity`), by the R4 definitions; `None` where they don't say one type.
 pub fn element_type(resource_type: &str, keys: &[&str]) -> Option<&'static str> {
+    element_at(resource_type, keys).map(|(_, ty)| ty)
+}
+
+/// The definition path (`Account.status`, `Address.use`, a choice with its
+/// `[x]`) and type of the element reached by `keys`.
+fn element_at(resource_type: &str, keys: &[&str]) -> Option<(String, &'static str)> {
     let mut base = resource_type.to_string();
-    let mut ty = None;
+    let mut at = None;
     for key in keys {
         let (path, types, _) = resolve(&base, key)?;
         let [t] = types.as_slice() else { return None };
-        ty = Some(*t);
-        base = if matches!(*t, "BackboneElement" | "Element") { path } else { t.to_string() };
+        base = if matches!(*t, "BackboneElement" | "Element") { path.clone() } else { t.to_string() };
+        at = Some((path, *t));
     }
-    ty
+    at
+}
+
+/// The system a value of type `code` has implicitly (search.html, token:
+/// "code — (implicit) — the system is defined in the value set"): of the
+/// required value set the element is bound to, the code system holding the
+/// code. `Account.status` `active` → `http://hl7.org/fhir/account-status`.
+/// `None` for another type, an element not bound `required`, or a code the
+/// value set doesn't list.
+pub fn implicit_system(resource_type: &str, keys: &[&str], code: &str) -> Option<&'static str> {
+    let (path, ty) = element_at(resource_type, keys)?;
+    if ty != "code" {
+        return None;
+    }
+    let t = &*R4_TERMINOLOGY;
+    let vs = t.binds.get(path.as_str())?;
+    t.value_sets.get(vs)?.iter().find(|(_, codes)| codes.contains(code)).map(|(system, _)| *system)
 }
 
 /// The element `key` of `base`: its path (where its own children are, for a
@@ -713,6 +735,18 @@ mod tests {
         assert_eq!(element_type("Composition", &["date"]), Some("dateTime"));
         assert_eq!(element_type("Patient", &["birthDate"]), Some("date"));
         assert_eq!(element_type("Patient", &["nope"]), None);
+    }
+
+    /// A code's implicit system, from its required binding.
+    #[test]
+    fn implicit_systems_of_codes() {
+        use super::implicit_system;
+        assert_eq!(implicit_system("Account", &["status"], "active"), Some("http://hl7.org/fhir/account-status"));
+        assert_eq!(implicit_system("Patient", &["gender"], "female"), Some("http://hl7.org/fhir/administrative-gender"));
+        assert_eq!(implicit_system("Patient", &["address", "use"], "home"), Some("http://hl7.org/fhir/address-use"));
+        assert_eq!(implicit_system("Account", &["status"], "nope"), None);
+        // Not a code: an identifier's value has its own system, or none.
+        assert_eq!(implicit_system("Patient", &["identifier", "value"], "123"), None);
     }
 
     fn problems(v: serde_json::Value) -> Vec<String> {

@@ -53,7 +53,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 - **The search index is rebuilt once, in the background**: the search parameters are
   generated from R4 and US Core, and the index format changed (8: each date is kept
   both in UTC and as written; a fraction spans its digits, an instant is a point;
-  strings folded fully). `resources.sqlite` is unchanged. As before, the old index
+  strings folded fully; a `code` with the system of its value set). `resources.sqlite` is unchanged. As before, the old index
   answers until the switch; until then dates are compared in UTC, as in 0.22, and what
   only the new index holds (an `alias`, a Timing's bounds, …) isn't found yet. Plan disk
   space for the old and the new index side by side. Keeping each date twice makes the
@@ -80,6 +80,10 @@ into `data_dir`, delete every `search_index*` file — the index generations
   search value** (see the CHANGELOG, Behavior changes): a birth year `2000` is not
   `birthdate=ge2000-12`. A client that relied on it can search the coarser precision
   (`ge2000`) or combine `ge` with `eq`.
+- **A `code` searched with a system finds it; `|code` no longer does** (see the
+  CHANGELOG, Behavior changes): `Account?status=http://hl7.org/fhir/account-status|active`
+  finds active Accounts (it found nothing), `status=|active` doesn't (it did). A client
+  that searched `|code` on a `code` element should search the code alone.
 - **Number and date searches find a little differently at the edges** (see the
   CHANGELOG, Fixed): bounds are the decimals written (`probability=0.8` no longer finds
   0.85), `ne` leaves out a resource with any value equal, and a fraction of a second

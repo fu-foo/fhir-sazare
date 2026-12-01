@@ -29,8 +29,9 @@ pub const QUANTITY_SEP: char = '\u{1F}';
 /// only date types of a choice, a Timing by its outer limits, a Period's
 /// missing start as open. 7: dates as written too (`v_wdate`), zones dropped.
 /// 8: a fraction spans its last digit, an instant is a point. 9: strings
-/// case-folded, punctuation and extra whitespace out.
-pub const INDEX_FORMAT: u32 = 9;
+/// case-folded, punctuation and extra whitespace out. 10: a `code` with the
+/// system of its required value set.
+pub const INDEX_FORMAT: u32 = 10;
 
 /// The index parameter holding a resource's patient compartments
 /// (`Patient/<id>`); not a search parameter clients can use.
@@ -215,6 +216,14 @@ impl IndexBuilder {
                 SearchParamType::Token => {
                     if let Some(b) = node.as_bool() {
                         push(b.to_string(), None);
+                    } else if let Some(system) =
+                        node.as_str().and_then(|c| sazare_core::validation::structure::implicit_system(resource_type, &keys, c))
+                    {
+                        // A `code` has the system of its required value set
+                        // (search.html, token: "the system is defined in the
+                        // value set"): `status=http://hl7.org/fhir/account-status|active`
+                        // finds it, `status=|active` doesn't.
+                        push(node.as_str().unwrap_or_default().to_string(), Some(system.to_string()));
                     } else {
                         Self::push_token_node(node, name, param_type, indices);
                     }
