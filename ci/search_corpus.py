@@ -70,10 +70,20 @@ QUANTITIES = [("100", UCUM, "mm[Hg]", "mmHg"), ("100.0", UCUM, "mm[Hg]", "mmHg")
               ("99.5", UCUM, "mm[Hg]", "mmHg"), ("100.5", UCUM, "mm[Hg]", "mmHg"), ("99.4999", UCUM, "mm[Hg]", "mmHg"),
               ("-1", UCUM, "Cel", "°C"), ("0", UCUM, "Cel", "°C"), ("5.4", UCUM, "mg", "mg"),
               ("5.4", None, None, "mg"), ("5.4", UCUM, "kg", "kg"), ("5.35", UCUM, "mg", "mg"),
-              ("5.45", UCUM, "mg", "mg"), ("5.9", UCUM, "mg", "mg"), ("110", UCUM, "mm[Hg]", "mmHg")]
+              ("5.45", UCUM, "mg", "mg"), ("5.9", UCUM, "mg", "mg"), ("110", UCUM, "mm[Hg]", "mmHg"),
+              # A system with a bar: searched escaped ('\\|').
+              ("5.4", "urn:a|b", "mg", "mg")]
+# Integers (MolecularSequence.variant.start): 'sa and eb are not used with
+# integer values' (READINGS['sa-eb-integers']).
+VARIANT_STARTS = [[99], [100], [101], [100, 250]]
+# Timings: 'only the outer limits matter' — events, bounds, both, open.
+TIMINGS = [{"event": ["2013-01-31", "2013-03-24"]},
+           {"repeat": {"boundsPeriod": {"start": "2013-01-31", "end": "2013-03-24"}, "frequency": 1, "period": 2, "periodUnit": "d"}},
+           {"event": ["2012-12-01T10:00:00Z"], "repeat": {"boundsPeriod": {"start": "2013-01-31"}}},
+           {"repeat": {"boundsPeriod": {"end": "2013-01-21"}}}]
 FAMILIES = ["Müller", "Muller", "MÜLLER", "Mueller", "Straße", "Strasse", "O'Brien", "OBrien", "van der Berg",
             "Van  der Berg", "Carreno Quinones", "Quiñones", "山田", "山田川", "Ève", "Evelyn", "Severine",
-            "Smith-Jones", "Smith Jones", "Ǆemal", "ﬁsher"]
+            "Smith-Jones", "Smith Jones", "Ǆemal", "ﬁsher", "Smith,Jr"]
 
 
 def resources():
@@ -89,6 +99,11 @@ def resources():
         out.append(_obs(f"in{i}", effectiveInstant=d))
     for i, (s, e) in enumerate(PERIODS):
         out.append(_obs(f"pe{i}", effectivePeriod={k: v for k, v in (("start", s), ("end", e)) if v}))
+    for i, t in enumerate(TIMINGS):
+        out.append(_obs(f"ti{i}", effectiveTiming=t))
+    for i, starts in enumerate(VARIANT_STARTS):
+        out.append({"resourceType": "MolecularSequence", "id": f"bc-ms-{i}", "coordinateSystem": 0,
+                    "variant": [{"start": n} for n in starts]})
     for i, (v, system, code, unit) in enumerate(QUANTITIES):
         q = {"value": v, "unit": unit}
         if system:
@@ -131,6 +146,9 @@ def targets(rt, param, r):
         if "effectivePeriod" in r:
             p = r["effectivePeriod"]
             return [("Period", p.get("start"), p.get("end"))]
+        if "effectiveTiming" in r:
+            t = ref.timing_period(r["effectiveTiming"])
+            return [t] if t else []
         return []
     if (rt, param) == ("Encounter", "date"):
         p = r.get("period")
@@ -138,6 +156,8 @@ def targets(rt, param, r):
     if (rt, param) == ("Observation", "value-quantity"):
         q = r.get("valueQuantity")
         return [{"value": q["value"], "system": q.get("system"), "code": q.get("code"), "unit": q.get("unit")}] if q else []
+    if (rt, param) == ("MolecularSequence", "variant-start"):
+        return [str(v["start"]) for v in r.get("variant", []) if "start" in v]
     if (rt, param) == ("RiskAssessment", "probability"):
         return [p["probabilityDecimal"] for p in r.get("prediction", []) if "probabilityDecimal" in p]
     raise KeyError((rt, param))
@@ -155,13 +175,18 @@ DATE_SEARCH_VALUES = [
     "2013-01-14T09:59:59Z", "2013-01-14T10:00:01Z", "2013-01-14T10:00:00.5Z", "2013-01-14T10:00:00.55Z",
     "2013-01-14T19:00:00+09:00", "2013-01-15T04:30:00Z", "2013-01-14T23:30:00", "2026-01-01T08:00:00",
     "2025-12-31T23:00:00Z", "2026-01-01T08:00:00+09:00", "2013-03-14T00:00:00Z",
+    # The day after an end: a Period ending 2013-01-21 ends where this starts (eb).
+    "2013-01-22", "2013-02-01", "2013-03-24", "2013-03-25",
 ]
 NUMBER_SEARCH_VALUES = ["0.8", "0.80", "8e-1", "0.81", "0.805", "1", "1.0", "0", "0.000168", "1.68e-4", "0.75"]
 QUANTITY_SEARCH_VALUES = ["100", "100.0", "100.00", "1e2", "99.95", "-1", "0", "5.4", "5.40e0", "110"]
-QUANTITY_UNITS = ["", f"|{UCUM}|mm[Hg]", f"|{UCUM}|mg", "||mg", "||mmHg", f"|{UCUM}|"]
+QUANTITY_UNITS = ["", f"|{UCUM}|mm[Hg]", f"|{UCUM}|mg", "||mg", "||mmHg", f"|{UCUM}|", "|urn:a\\|b|mg"]
+INTEGER_SEARCH_VALUES = ["100", "100.0", "1e2", "99", "101", "250"]
 STRING_SEARCH_VALUES = ["muller", "Müller", "MÜLLER", "mül", "strasse", "Straße", "STRASSE", "obrien", "O'Brien",
                         "van der berg", "van  der", "quinones", "Quiñones", "山田", "山", "eve", "Eve", "ève",
-                        "severine", "smith jones", "smith-jones", "dzemal", "fisher", "ﬁ"]
+                        "severine", "smith jones", "smith-jones", "dzemal", "fisher", "ﬁ",
+                        # Alternatives, and an escaped comma (search.html, Escaping).
+                        "smith,jones", "Smith\\,Jr", "smith\\,jr", "muller,quinones"]
 
 
 def searches():
@@ -174,6 +199,9 @@ def searches():
     for v in NUMBER_SEARCH_VALUES:
         for p in PREFIXES:
             out.append(("RiskAssessment", "probability", "number", None, p + v))
+    for v in INTEGER_SEARCH_VALUES:
+        for p in PREFIXES:
+            out.append(("MolecularSequence", "variant-start", "number", None, p + v))
     for v in QUANTITY_SEARCH_VALUES:
         for unit in QUANTITY_UNITS:
             for p in PREFIXES:
@@ -192,10 +220,7 @@ def expected(corpus, rt, param, kind, modifier, value):
         ts = targets(rt, param, r)
         if not ts:
             continue
-        if kind == "string":
-            hit = any(ref.string_matches(value, t, modifier) for t in ts)
-        else:
-            hit = ref.resource_matches(kind, value, ts)
+        hit = ref.resource_matches(kind, value, ts, modifier)
         if hit:
             ids.add(r["id"])
     return ids

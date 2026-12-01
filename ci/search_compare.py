@@ -124,7 +124,7 @@ KNOWN_SPEC_READINGS = {
     "Observation?date=1931-01-02T04:30:00": "As above: HAPI finds 1931-01-01T23:30-05:00 (04:30Z) by the UTC "
         "time; read as written, nothing is at 04:30 on the 2nd.",
     "MedicationAdministration?effective-time=ge2015-01-15T14:30:00+01:00": "A date's ge by the prefix table "
-        "(design, decision 5; ci/search_reference.py, READINGS['date-ge-le']): 'the range above the search value "
+        "(design, decision 5; ci/search_reference.py, by_prefix, the table's sentence): 'the range above the search value "
         "intersects ... or the range of the search value fully contains the range of the target value'. A Period "
         "ending at 14:30:00 (its end spans that second) neither reaches past the search value's second nor lies "
         "inside it: medadmin0302-0308 (04:30 to 14:30) aren't ge. HAPI takes any period ending at or after it.",
@@ -456,7 +456,11 @@ def build(defs, loaded, sazare, hapi):
             if kind in ("date", "number", "quantity") and not chosen[0][:2].isalpha():
                 import search_reference as ref
                 targets = {r["id"]: reference_targets(r, rt, name, kind, sp) for r in by_type[rt]}
-                if all(t is not None for t in targets.values()):
+                unread = [i for i, t in targets.items() if t is None]
+                if unread:
+                    # Said, not dropped: the values the reference can't read.
+                    PREFIXES_NOT_SEARCHED[f"{rt}?{name}"] = f"{len(unread)} unread, e.g. {rt}/{unread[0]}"
+                else:
                     for prefix in PREFIX_FORMS:
                         want = {i for i, t in targets.items() if ref.resource_matches(kind, prefix + chosen[0], t)}
                         searches.append((rt, name, f"{kind} {prefix}", prefix + chosen[0], want))
@@ -760,6 +764,11 @@ def reference_targets(r, rt, name, kind, sp):
                     out.append((et, v))
                 elif et == "Period" and isinstance(v, dict):
                     out.append(("Period", v.get("start"), v.get("end")))
+                elif et == "Timing" and isinstance(v, dict):
+                    import search_reference as ref
+                    t = ref.timing_period(v)
+                    if t:
+                        out.append(t)
                 else:
                     return None
             elif kind == "number":
@@ -774,6 +783,8 @@ def reference_targets(r, rt, name, kind, sp):
 
 
 PREFIX_FORMS = ("gt", "lt", "ge", "le", "ne", "sa", "eb")
+# Parameters whose prefixes aren't searched, and why (reported).
+PREFIXES_NOT_SEARCHED = {}
 
 
 # --- Synthea -----------------------------------------------------------------
@@ -1020,6 +1031,10 @@ def compare(defs, sazare, hapi, out, baseline=None, synthea=False):
     print("\nCompared as the data writes each value: a date as written (a Period by its start, with ge), a "
           "number or quantity equal. Other prefixes, modifiers, and a token's code alone, |code or "
           "system| aren't compared yet.")
+    if PREFIXES_NOT_SEARCHED:
+        print(f"\nPrefixes not searched ({len(PREFIXES_NOT_SEARCHED)}: a value the reference doesn't read — "
+              "an element of more than one type, a shape it doesn't know): "
+              + "; ".join(f"{k} ({v})" for k, v in sorted(PREFIXES_NOT_SEARCHED.items())))
     print(f"\nParameters with nothing found to search ({len(empty)}), by type: "
           + ", ".join(f"{k} {n}" for k, n in sorted(collections.Counter(empty.values()).items())))
     json.dump({"rows": rows, "problems": problems, "nothing_found": empty},
