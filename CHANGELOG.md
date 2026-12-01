@@ -34,6 +34,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   Period that may reach past it still match. Search times are unchanged within 10%
   (`bench/run.sh 10000 5`: `birthdate=ge1980` 2.8 → 3.1 ms, `date=ge2020-01-01`
   4.4 → 4.7 ms; a first version as a union of `gt` and `eq` doubled them).
+- **A `code` has the system of its value set** (search.html, token: for the `code` type,
+  "the system is defined in the value set"). A value of type `code` (`Account.status`,
+  `Patient.gender`, `Address.use`, …) was indexed with no system, so
+  `Account?status=http://hl7.org/fhir/account-status|active` found nothing, silently,
+  and `status=|active` ("has no system") found it. It is now indexed with the system of
+  the code system its required value set draws on (from the R4 definitions, as the
+  validator checks the binding): the system form finds it, `|active` doesn't, the code
+  alone (`status=active`) as before. An element not bound `required` keeps no system.
+  Found by the search comparison (`|code`, milestone 3), where HAPI answers so. The index
+  format changed (10).
 
 ### Added
 - CI compares search with HAPI FHIR 8.12 (`ci/search_compare.py`, design in

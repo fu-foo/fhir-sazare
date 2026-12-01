@@ -887,3 +887,24 @@ fn fractions_span_their_digits_and_instants_are_points() {
         &json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "meta": {"lastUpdated": "2024-06-01T12:00:00Z"}}));
     assert!(rows.iter().any(|(n, _, v, _)| n == "_lastUpdated" && v == "2024-06-01T12:00:00.000000Z"), "{rows:?}");
 }
+
+/// A `code` has the system of its required value set (search.html, token:
+/// "the system is defined in the value set"): found with it, not as a code
+/// with no system.
+#[test]
+fn a_code_has_the_system_of_its_value_set() {
+    let registry = SearchParamRegistry::new();
+    let index = IndexV2::open(":memory:").unwrap();
+    let a = json!({"resourceType": "Account", "id": "a1", "status": "active"});
+    let entries = IndexBuilder::extract_indices_with_registry(&registry, "Account", &a);
+    index.replace_many(&[IndexUpdate { resource_type: "Account".into(), resource_id: "a1".into(), entries, text: resource_text(&a) }]).unwrap();
+    let found = |q: &str| -> Vec<String> {
+        let q = SearchQuery::parse_with_registry(q, Some("Account"), &registry).unwrap();
+        index.search("Account", &q).unwrap()
+    };
+    assert_eq!(found("status=active"), ["a1"]);
+    assert_eq!(found("status=http://hl7.org/fhir/account-status|active"), ["a1"]);
+    assert_eq!(found("status=http://hl7.org/fhir/account-status|"), ["a1"]);
+    assert!(found("status=|active").is_empty());
+    assert!(found("status=http://example.org/other|active").is_empty());
+}
