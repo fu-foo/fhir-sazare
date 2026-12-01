@@ -31,8 +31,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `birthdate=ge2000-12` (it was: any overlap with the search value or after counted),
   an Observation dated `2013` is not `date=le2013-01`, a Period ending on 14 March is not
   `ge2013-03-14`. A value inside the search range, one reaching past it, and an open
-  Period that may reach past it still match. `ge` is `gt` or `eq`, `le` is `lt` or `eq`,
-  each with its index.
+  Period that may reach past it still match. Search times are unchanged within 10%
+  (`bench/run.sh 10000 5`: `birthdate=ge1980` 2.8 → 3.1 ms, `date=ge2020-01-01`
+  4.4 → 4.7 ms; a first version as a union of `gt` and `eq` doubled them).
 
 ### Added
 - CI compares search with HAPI FHIR 8.12 (`ci/search_compare.py`, design in
@@ -82,8 +83,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `2026-01-01T08:00:00+09:00` by `date=2025-12-31`, not by `date=2026-01-01`. A search
   value without an offset (a date, or a time without one) is now compared with each
   value's date and time as written, as HAPI FHIR does; one with an offset stays a point
-  in time, where a date-only value is a UTC day. The index keeps each date's range as
-  written too (format 7, a new table `v_wdate`): it is rebuilt in the background on the
+  in time, where a date-only value is a UTC day. A Period or Timing whose limits are
+  in order in time but not as written (two zones) is, as written, the span of both.
+  The index keeps each date's range as written too (format 7, a new table `v_wdate`): it is rebuilt in the background on the
   first start, and until then searches are answered in UTC, as before.
 - **Number and quantity bounds are the decimals written**, and **`ne` means none equal**
   (found by the boundary corpus against the reference written from search.html,

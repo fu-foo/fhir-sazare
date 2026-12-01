@@ -1098,20 +1098,6 @@ impl IndexV2 {
                 }
                 continue;
             }
-            if kind == "date" && matches!(prefix.as_deref(), Some("ge" | "le")) {
-                // The prefix table: "ge — the range above the search value
-                // intersects (i.e. overlaps) with the range of the target
-                // value, or the range of the search value fully contains the
-                // range of the target value" — gt or eq; le likewise lt or eq.
-                // A birth year 2000 is not ge2000-12: it neither reaches past
-                // December nor lies inside it.
-                let beyond = if prefix.as_deref() == Some("ge") { "gt" } else { "lt" };
-                for part in [beyond, "eq"] {
-                    let alt = SearchParameter { prefix: Some(part.into()), ..p.clone() };
-                    alternatives.extend(self.condition(pid, &kind, &alt, &v)?);
-                }
-                continue;
-            }
             let alt = SearchParameter { prefix, ..p.clone() };
             alternatives.extend(self.condition(pid, &kind, &alt, &v)?);
             let v = sazare_core::search_param::unescape(&v);
@@ -1208,6 +1194,16 @@ impl IndexV2 {
                 let (cond, args, index): (&str, Vec<i64>, Option<&'static str>) = match p.prefix.as_deref().unwrap_or("eq") {
                     "gt" => ("hi > ?", vec![qe], h),
                     "lt" => ("lo < ?", vec![qs], None),
+                    // The prefix table: "ge — the range above the search value
+                    // intersects (i.e. overlaps) with the range of the target
+                    // value, or the range of the search value fully contains
+                    // the range of the target value": gt (hi > qe) or eq
+                    // (lo >= qs AND hi <= qe). Both imply hi > qs, the seek;
+                    // le likewise lt or eq, both lo < qe. A birth year 2000 is
+                    // not ge2000-12: it neither reaches past December nor lies
+                    // inside it.
+                    "ge" => ("hi > ? AND (hi > ? OR lo >= ?)", vec![qs, qe, qs], h),
+                    "le" => ("lo < ? AND (lo < ? OR hi <= ?)", vec![qe, qs, qe], None),
                     "sa" => ("lo >= ?", vec![qe], None),
                     "eb" => ("hi <= ?", vec![qs], h),
                     // Overlaps: a closed range starts at most `span` before;

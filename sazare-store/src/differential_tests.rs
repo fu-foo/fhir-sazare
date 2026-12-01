@@ -162,7 +162,12 @@ fn dataset(rng: &mut Rng, patients: usize, observations: usize, dangling: bool) 
         match rng.below(7) {
             0 => {}
             1 => o["effectivePeriod"] = json!({"start": date(rng)}),
-            2 => o["effectivePeriod"] = json!({"start": "2020-01-01", "end": date(rng)}),
+            // Start and end in order (R4's per-1: start <= end).
+            2 => {
+                let (a, b) = (date(rng), date(rng));
+                let (start, end) = if fhir_date_range(&a).map(|r| r.0) <= fhir_date_range(&b).map(|r| r.0) { (a, b) } else { (b, a) };
+                o["effectivePeriod"] = json!({"start": start, "end": end});
+            }
             // Only an end: open before it.
             3 => o["effectivePeriod"] = json!({"end": date(rng)}),
             // A Timing: by its outer limits.
@@ -339,6 +344,12 @@ fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
                 }
                 let (s, e) = match value.split_once('/') {
                     Some(("", "")) => (None, None),
+                    // Limits in order in time can be out of order as written
+                    // (two zones): then the span of both.
+                    Some((lo, hi)) if !lo.is_empty() && !hi.is_empty() => match (range(lo), range(hi)) {
+                        (Some(a), Some(b)) if a.0 > b.1 => (Some(a.0.min(b.0)), Some(a.1.max(b.1))),
+                        (a, b) => (a.map(|r| r.0), b.map(|r| r.1)),
+                    },
                     Some((lo, hi)) => (
                         if lo.is_empty() { Some(i64::MIN) } else { range(lo).map(|r| r.0) },
                         if hi.is_empty() { Some(i64::MAX) } else { range(hi).map(|r| r.1) },
