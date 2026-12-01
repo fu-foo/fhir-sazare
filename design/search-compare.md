@@ -263,6 +263,19 @@ results.
    fixed after milestone 1: index format 7 keeps each date's range as written too
    (`v_wdate`; a store change, a minor version).
 4. **Synthea** in milestone 3: pinned release and seed, a few dozen patients first.
+5. **The reference's readings** (the maintainer, 2026-12-01, milestone 2): where
+   search.html says two things or leaves the choice, the reference takes the readings in
+   `ci/search_reference.py`, `READINGS`: a number's comparison prefixes against the
+   search value as a point, a stored number a point, the implied range from the last
+   digit written (its own `1e2` example disagrees and is not taken); `ap` within 10% or
+   the implied range on a number, overlap on a date; a date's `ge`/`le` by the prefix
+   table (a target that starts before the search range and ends inside it is neither),
+   the range above or below from the end or start of the search value's range; a
+   fraction's precision as written, an instant a point; string punctuation and extra
+   whitespace ignored, case by Unicode case folding; `ne` on several values only when
+   none equals. Where sazare reads otherwise, that is a defect to fix, not a listed
+   reading. The reference is reviewed against search.html before it is compared with
+   sazare (§7).
 
 The reviews' reasoning, kept:
 
