@@ -36,10 +36,15 @@ pub fn indexed_date_range_as_written(value: &str) -> Option<(i64, i64)> {
 fn indexed_range_by(value: &str, range: fn(&str) -> Option<(i64, i64)>) -> Option<(i64, i64)> {
     match value.split_once('/') {
         Some(("", "")) => None,
-        Some((lo, hi)) => Some((
-            if lo.is_empty() { i64::MIN } else { range(lo)?.0 },
-            if hi.is_empty() { i64::MAX } else { range(hi)?.1 },
-        )),
+        Some(("", hi)) => Some((i64::MIN, range(hi)?.1)),
+        Some((lo, "")) => Some((range(lo)?.0, i64::MAX)),
+        // The limits are in order in time; as written, two zones can put
+        // them the other way round (`2022-01-01T08:00+09:00` is before
+        // `2021-12-31T23:30-05:00`): then the span of both.
+        Some((lo, hi)) => {
+            let (a, b) = (range(lo)?, range(hi)?);
+            Some(if a.0 <= b.1 { (a.0, b.1) } else { (a.0.min(b.0), a.1.max(b.1)) })
+        }
         None => range(value),
     }
 }

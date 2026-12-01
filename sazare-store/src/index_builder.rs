@@ -924,6 +924,13 @@ mod tests {
         assert_eq!(dates(&plan(none)), Vec::<String>::new());
         assert_eq!(crate::sqlite_index::indexed_date_range("/2012-01-01").map(|r| r.0), Some(i64::MIN));
         assert_eq!(crate::sqlite_index::indexed_date_range("/"), None);
+        // In order in time, out of order as written (two zones): as written,
+        // the span of both, not an inverted range.
+        let w = crate::sqlite_index::indexed_date_range_as_written("2022-01-01T08:00:00+09:00/2021-12-31T23:30:00-05:00").unwrap();
+        let r = |v| sazare_core::date::fhir_date_range(v).unwrap();
+        assert_eq!(w, (r("2021-12-31T23:30:00Z").0, r("2022-01-01T08:00:00Z").1));
+        let t = crate::sqlite_index::indexed_date_range("2022-01-01T08:00:00+09:00/2021-12-31T23:30:00-05:00").unwrap();
+        assert_eq!(t, (r("2021-12-31T23:00:00Z").0, r("2022-01-01T04:30:00Z").1));
     }
 
     #[test]
