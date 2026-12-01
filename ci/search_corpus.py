@@ -6,9 +6,11 @@ at, before and after them, each answered by the reference
 
   python3 ci/search_corpus.py list
       the corpus's resources and searches, and how many of each kind.
-  python3 ci/search_corpus.py check <sazare base> [<hapi base>] [baseline.json]
+  python3 ci/search_corpus.py check <sazare base | -> [<hapi base>] [baseline.json]
       PUT the corpus into each server (ids `bc-…`), send every search, follow
       every page, and compare the corpus ids found with the reference's answer.
+      `-` leaves sazare out (until the reference is reviewed, §7, CI runs it on
+      HAPI alone: the harness runs, and sazare's answers aren't seen).
       Exit 1 when sazare differs from the reference anywhere, or checks fewer
       searches than the baseline. HAPI's differences are reported, by prefix and
       type, not failed on (§5: the specification decides; HAPI's readings are
@@ -228,7 +230,7 @@ def found(base, rt, query):
 def check(sazare, hapi=None, baseline=None):
     corpus = resources()
     failed = False
-    servers = [("sazare", sazare)] + ([("HAPI", hapi)] if hapi else [])
+    servers = ([("sazare", sazare)] if sazare else []) + ([("HAPI", hapi)] if hapi else [])
     left_out = set()
     for name, base in servers:
         refused = load(base, corpus)
@@ -300,7 +302,7 @@ if __name__ == "__main__":
     elif args and args[0] == "check" and 2 <= len(args) <= 4:
         hapi = args[2] if len(args) > 2 and not args[2].endswith(".json") else None
         baseline = next((a for a in args[2:] if a.endswith(".json")), None)
-        sys.exit(check(args[1], hapi, baseline))
+        sys.exit(check(None if args[1] == "-" else args[1], hapi, baseline))
     else:
         print(__doc__)
         sys.exit(2)

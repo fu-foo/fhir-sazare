@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: The reference (search.html's own examples)
+        run: python3 ci/search_reference.py selftest
       - name: HAPI
         # Its configuration: ci/hapi/application.yaml (each setting with why);
         # dates without a zone read as UTC on both sides (the design, §10).
@@ -46,6 +48,16 @@ jobs:
             http://127.0.0.1:18090/fhir "$RUNNER_TEMP/search" | tee -a "$GITHUB_STEP_SUMMARY"
           python3 ci/search_compare.py compare "$RUNNER_TEMP/search-parameters.json" http://127.0.0.1:18080 \
             http://127.0.0.1:18090/fhir "$RUNNER_TEMP/search" ci/search_baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Boundary corpus
+        # The range rules against the reference (design/search-compare.md,
+        # milestone 2), after the comparison above so its searches don't meet
+        # the corpus. On HAPI alone, reported, until the reference is reviewed
+        # against search.html (§7): then sazare too, failing on a difference.
+        run: |
+          set -o pipefail
+          echo "### Boundary corpus (HAPI against the reference)" >> "$GITHUB_STEP_SUMMARY"
+          python3 ci/search_corpus.py check - http://127.0.0.1:18090/fhir | tee "$RUNNER_TEMP/search/corpus.txt" \
+            | sed -n '/^| type/,/^$/p' >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         run: docker logs --tail 80 hapi || true
       - if: always()
