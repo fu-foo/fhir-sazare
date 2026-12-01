@@ -36,7 +36,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   outer limits, one reading's explanation (where a date's range above starts: the reading
   kept, the ranges table's example cited), and the corpus's gaps — the day after a
   Period's end, strings with commas and escapes, a quantity system with a bar, integers,
-  Timings, several values in one resource (1,629 → 2,046 searches). sazare answers every one as the corrected reference
+  Timings, several values in one resource (1,629 → 2,154 searches). sazare answers every one as the corrected reference
   does. The search comparison names the parameters whose prefixes it can't search.
 - README: "on a day" is `ge` and `le` (or `ap`), not `eq`, which means "inside that day";
   `meta.lastUpdated` and the time zone it's written in.

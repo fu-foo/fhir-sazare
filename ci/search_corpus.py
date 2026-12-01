@@ -63,7 +63,9 @@ DATE_TIMES = ["2013-01-14T00:00:00Z", "2013-01-14T10:00:00Z", "2013-01-14T09:59:
 INSTANTS = ["2013-01-14T10:00:00Z", "2013-01-14T10:00:00.5Z", "2013-01-14T09:59:59.999Z"]
 PERIODS = [("2013-01-21", None), (None, "2013-01-21"), ("2013-03-15", None), ("2013-01-31", "2013-03-24"),
            ("2013-03-13T20:00:00Z", "2013-03-14T02:00:00Z"), ("2013-03-14T00:00:00Z", "2013-03-14T23:59:59Z"),
-           ("2013-01-14T10:00:00Z", "2013-01-14T10:00:00Z"), ("2025-12-31T20:00:00-05:00", None)]
+           ("2013-01-14T10:00:00Z", "2013-01-14T10:00:00Z"), ("2025-12-31T20:00:00-05:00", None),
+           # In order in time (23:00Z, 04:30Z), out of order as written: the span of both.
+           ("2022-01-01T08:00:00+09:00", "2021-12-31T23:30:00-05:00")]
 # Numbers with different precisions, negative, zero.
 PROBABILITIES = ["0.8", "0.81", "0.795", "0.805", "0.8049", "0.75", "0.85", "1", "0", "0.000168", "0.80"]
 QUANTITIES = [("100", UCUM, "mm[Hg]", "mmHg"), ("100.0", UCUM, "mm[Hg]", "mmHg"), ("99.95", UCUM, "mm[Hg]", "mmHg"),
@@ -86,7 +88,8 @@ VARIANT_STARTS = [[99], [100], [101], [100, 250]]
 TIMINGS = [{"event": ["2013-01-31", "2013-03-24"]},
            {"repeat": {"boundsPeriod": {"start": "2013-01-31", "end": "2013-03-24"}, "frequency": 1, "period": 2, "periodUnit": "d"}},
            {"event": ["2012-12-01T10:00:00Z"], "repeat": {"boundsPeriod": {"start": "2013-01-31"}}},
-           {"repeat": {"boundsPeriod": {"end": "2013-01-21"}}}]
+           {"repeat": {"boundsPeriod": {"end": "2013-01-21"}}},
+           {"event": ["2022-01-01T08:00:00+09:00", "2021-12-31T23:30:00-05:00"]}]
 FAMILIES = ["Müller", "Muller", "MÜLLER", "Mueller", "Straße", "Strasse", "O'Brien", "OBrien", "van der Berg",
             "Van  der Berg", "Carreno Quinones", "Quiñones", "山田", "山田川", "Ève", "Evelyn", "Severine",
             "Smith-Jones", "Smith Jones", "Ǆemal", "ﬁsher", "Smith,Jr"]
@@ -198,6 +201,8 @@ DATE_SEARCH_VALUES = [
     "2025-12-31T23:00:00Z", "2026-01-01T08:00:00+09:00", "2013-03-14T00:00:00Z",
     # The day after an end: a Period ending 2013-01-21 ends where this starts (eb).
     "2013-01-22", "2013-02-01", "2013-03-24", "2013-03-25",
+    # Around the Period and Timing in two zones.
+    "2021-12-31", "2022-01-01", "2022", "2021-12-31T23:00:00Z",
 ]
 NUMBER_SEARCH_VALUES = ["0.8", "0.80", "8e-1", "0.81", "0.805", "1", "1.0", "0", "0.000168", "1.68e-4", "0.75"]
 QUANTITY_SEARCH_VALUES = ["100", "100.0", "100.00", "1e2", "99.95", "-1", "0", "5.4", "5.40e0", "110"]

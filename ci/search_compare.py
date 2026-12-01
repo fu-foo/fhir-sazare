@@ -1030,9 +1030,10 @@ def compare(defs, sazare, hapi, out, baseline=None, synthea=False):
     print("\nchecked: sazare's answer is HAPI's, both with matches, or the answer known from the data "
           "(a reference or profile as written; the comparison's own resources). A listed difference is "
           "not counted as checked. Pages: an answer of more than 7 fetched again with _count=7.")
-    print("\nCompared as the data writes each value: a date as written (a Period by its start, with ge), a "
-          "number or quantity equal. Other prefixes, modifiers, and a token's code alone, |code or "
-          "system| aren't compared yet.")
+    print("\nEach value found in the data is searched as written and in its other forms: a string's :exact "
+          "and :contains, a token's code, |code, system| and :not, a reference's type, :missing; chains, "
+          "_has, includes and sorts from the references in the data; every prefix on the first date, "
+          "number and quantity value, answered by the reference (ci/search_reference.py).")
     if PREFIXES_NOT_SEARCHED:
         print(f"\nPrefixes not searched ({len(PREFIXES_NOT_SEARCHED)}: a value the reference doesn't read — "
               "an element of more than one type, a shape it doesn't know): "

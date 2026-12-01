@@ -98,7 +98,9 @@ READINGS = {
         "have time zones, the servers local time zone should be assumed.'). Decided: "
         "design/search-compare.md, decision 3. Confirmed in the maintainer's own review "
         "(a person's, 2026-12-01), with what it showed: a value written in UTC (Z) is a "
-        "UTC day as written, so sazare writes meta.lastUpdated with the host's offset."),
+        "UTC day as written, so sazare writes meta.lastUpdated with the host's offset. "
+        "A Period or Timing whose limits are in order in time but not as written (two "
+        "zones) is, as written, the span of both, not an inverted range."),
     "ne-several": (
         "A resource with several values: 'ne — the value for the parameter in the resource "
         "is not equal to the provided value' doesn't say. Taken: as every other prefix, a "
@@ -323,6 +325,12 @@ def target_range(target, as_written):
     any actual date.')."""
     if target[0] == "Period":
         start, end = target[1], target[2]
+        if start and end:
+            # In order in time, its limits can be out of order as written
+            # (two zones: 2022-01-01T08:00+09:00 to 2021-12-31T23:30-05:00):
+            # then the span of both (READINGS['date-zone']), not an inverted range.
+            a, b = date_range(start, as_written), date_range(end, as_written)
+            return (a[0], b[1]) if a[0] <= b[1] else (min(a[0], b[0]), max(a[1], b[1]))
         return (date_range(start, as_written)[0] if start else None,
                 date_range(end, as_written)[1] if end else None)
     return date_range(target[1], as_written, instant=target[0] == "instant")
@@ -513,6 +521,11 @@ def selftest():
     check("in time: date=2025-12-31T23:00:00Z", date_matches("2025-12-31T23:00:00Z", jp), True)
     check("a date against a zone: UTC day", date_matches("lt1931-01-01T08:00:00+09:00", ("date", "1931-01-01")), False)
     check("a date against a zone: UTC day", date_matches("lt1931-01-01T10:00:00+09:00", ("date", "1931-01-01")), True)
+    # In order in time, out of order as written: the span of both as written.
+    two_zones = ("Period", "2022-01-01T08:00:00+09:00", "2021-12-31T23:30:00-05:00")
+    check("two zones, as written: not eq a day", date_matches("eq2022-01-01", two_zones), False)
+    check("two zones, as written: ap", date_matches("ap2022-01-01", two_zones), True)
+    check("two zones, as written: within 2021-12-31..2022-01-01", date_matches("ge2021-12-31", two_zones), True)
     # ge/le by the prefix table (the sentence decides; with READINGS['date-above-below']).
     across = ("Period", "2013-03-13T20:00:00Z", "2013-03-14T02:00:00Z")
     check("ge: starts before, ends inside", date_matches("ge2013-03-14", across), False)

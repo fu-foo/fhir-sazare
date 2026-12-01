@@ -610,7 +610,7 @@ The range rules are checked apart, against a reference written from search.html
 things, the reading is listed in `READINGS`): a boundary corpus (`ci/search_corpus.py`)
 of dates at every precision with offsets, instants, open Periods, numbers and
 quantities at their implied ranges, and strings with case, accents, punctuation and
-CJK, Timings, integers, several values in one resource, searched with every prefix and string modifier — 2,046 searches, each of which
+CJK, Timings, integers, several values in one resource, searched with every prefix and string modifier — 2,154 searches, each of which
 sazare must answer as the reference does. The reference was reviewed against search.html by
 an AI in a separate session (Claude Opus, the same family as its author, sazare's code
 unread, search.html read through a page-fetching tool's summaries and quotations); what it
