@@ -51,6 +51,26 @@ KNOWN_HAPI_DIFFS = {
     # as written, which is what search.html asks ("[parameter]=[type]/[id]
     # the logical [id] of a resource of a specified type").
     "dangling-reference": "a reference to a resource not loaded: HAPI doesn't index it",
+    # A rule: :missing on a parameter read from meta (_id, _tag, _profile,
+    # _security) has an answer known from the data — whether the resource has
+    # an id (always), a meta.tag, a meta.profile, a meta.security. HAPI keeps
+    # meta apart from its search index and doesn't answer it: _id:missing=false
+    # finds nothing, _tag:missing=true finds resources with tags,
+    # _profile:missing finds everything either way.
+    "meta-missing": "HAPI's :missing on _id, _tag, _profile and _security doesn't follow meta",
+    # A rule: _tag=system| and _security=system| ("[parameter]=[system]|: any
+    # ... where the value of system matches", search.html, token) are refused
+    # by HAPI (HAPI-1218: "must supply a value/code and not just a system").
+    # Their answer is known from the data: the resources with a tag of that system.
+    "meta-system-only": "HAPI refuses _tag and _security with a system alone",
+    # A rule: :missing on a reference parameter. A reference to a contained
+    # resource (#careteam) or to one not loaded is a value ("resources that do
+    # not have a value" are missing); HAPI indexes neither (no placeholders,
+    # contained resources not indexed: ci/hapi/application.yaml) and takes the
+    # resource as missing it. The answer is known from the data.
+    "reference-missing": "HAPI doesn't count a contained reference or one to a resource not loaded for :missing",
+    # HAPI's paging of a :missing search: in pages of 7 it gives fewer than at once.
+    "Practitioner?identifier:missing=false&_count=7": "HAPI pages a :missing search short: 7 ids in pages of 7, 13 at once",
     "RiskAssessment?probability=0.000168": "0.000168 has three significant figures: "
         "search.html, number: \"[parameter]=100 ... searching for values in the range [99.5 ... 100.5)\"; "
         "RiskAssessment/genetic holds 0.000168, which HAPI doesn't find",
@@ -410,11 +430,35 @@ def build(defs, loaded, sazare, hapi):
             for v in dict.fromkeys(chosen):
                 searches.append((rt, name, kind, v, holders.get((rt, name, v))))
                 for form, n, value, expected in variants(rt, name, kind, v, holders):
+                    if form == "system|" and name in ("_tag", "_security"):
+                        system = re.sub(r"\\(.)", r"\1", value[:-1])
+                        expected = {r["id"] for r in by_type[rt] if any(c.get("system") == system for c in r.get("meta", {}).get(name[1:], []))}
                     searches.append((rt, n, f"{kind} {form}", value, expected))
-            # :missing, once a parameter (search.html, "Handling Missing Data").
+            # :missing, once a parameter (search.html, "Handling Missing Data");
+            # from meta, or a reference held as a Reference, its answer is
+            # known from the data: the resources with a value for it.
+            has = META_HAS.get(name)
+            with_it = {r["id"] for r in by_type[rt] if has(r)} if has else None
+            if kind == "reference" and sp.get((rt, name), {}).get("expression"):
+                paths = parts(sp[(rt, name)]["expression"], rt)
+                nodes = [v for r in by_type[rt] for segs, ty, _ in paths for v in walk(r, segs, ty)]
+                # Not where a target type narrows it (an absolute URL's type is
+                # a reading) or a value isn't a Reference (a canonical).
+                if all(isinstance(v, dict) for v in nodes) and not any(t for _, _, t in paths):
+                    with_it = {r["id"] for r in by_type[rt] if refs_as_written(r, sp[(rt, name)], rt, kind)}
             for flag in ("true", "false"):
-                searches.append((rt, f"{name}:missing", f"{kind} :missing", flag, None))
+                known = None if with_it is None else ({r["id"] for r in by_type[rt]} - with_it if flag == "true" else with_it)
+                searches.append((rt, f"{name}:missing", f"{kind} :missing", flag, known))
     return searches, empty
+
+
+# The parameters read from meta, and whether a resource has a value for each.
+META_HAS = {
+    "_id": lambda r: bool(r.get("id")),
+    "_tag": lambda r: bool(r.get("meta", {}).get("tag")),
+    "_profile": lambda r: bool(r.get("meta", {}).get("profile")),
+    "_security": lambda r: bool(r.get("meta", {}).get("security")),
+}
 
 
 def variants(rt, name, kind, v, holders):
@@ -479,6 +523,12 @@ def explain(p, loaded):
                 return name, search
         if p["kind"] == "reference" and value not in loaded:
             return "KNOWN_HAPI_DIFFS", "dangling-reference"
+        if re.search(r"\?(_id|_tag|_profile|_security):missing=", search):
+            return "KNOWN_HAPI_DIFFS", "meta-missing"
+        if re.search(r"\?(_tag|_security)=[^|]*\|$", search) and str(p.get("HAPI", "")).startswith("400 HAPI-1218"):
+            return "KNOWN_HAPI_DIFFS", "meta-system-only"
+        if p["kind"] == "reference :missing":
+            return "KNOWN_HAPI_DIFFS", "reference-missing"
         if p["kind"] == "reference :Type":
             name = search.split("?", 1)[1].split("=", 1)[0]
             if f"{name.split(':')[1]}/{value}" not in loaded:
