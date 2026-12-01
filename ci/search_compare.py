@@ -83,6 +83,15 @@ KNOWN_HAPI_DIFFS = {
 # reading sazare takes (design/search-compare.md, §1), each checked on a
 # search of the comparison's own resources whose answer follows the reading.
 KNOWN_SPEC_READINGS = {
+    # A rule: an untyped chain whose reference may point at several types that
+    # each have the chained parameter. search.html, Chained parameters:
+    # "Because the Diagnostic Report subject can be one of a set of different
+    # resources, it's necessary to limit the search to a particular type"
+    # (subject:Patient.name), and "Servers SHOULD reject a search where the
+    # logical id refers to more than one matching resource across different
+    # types". sazare refuses it (400, "name the type", rule 5); HAPI searches
+    # every target type.
+    "untyped-chain-ambiguous": "sazare refuses an untyped chain that may reach several types; HAPI takes them all",
     "Patient?birthdate=lt1931-01-01T08:00:00+09:00": "A date-only value compared with a time that has a zone: "
         "the date is read as a UTC day (the design, decision 3). search.html: \"Where both search parameters and "
         "resource element date times do not have time zones, the servers local time zone should be assumed\" — "
@@ -388,6 +397,8 @@ def build(defs, loaded, sazare, hapi):
             sp[(b, p["code"])] = p
     caps = capability(sazare), capability(hapi)
     searches, empty = [], {}
+    # (type, parameter) -> {id: the values searched for it}: for chains and _has.
+    values_by = collections.defaultdict(dict)
     # A reference or a profile is matched as written: the resources holding
     # it are the answer, known from the data.
     holders = collections.defaultdict(set)
@@ -399,23 +410,8 @@ def build(defs, loaded, sazare, hapi):
                 continue
             found = []
             for r in by_type[rt]:
-                if name == "_id":
-                    vals = [r["id"]]
-                elif name == "_profile":
-                    vals = [p for p in r.get("meta", {}).get("profile", []) if "," not in p]
-                elif name in ("_tag", "_security"):
-                    vals = [x for c in r.get("meta", {}).get(name[1:], []) for x in search_values("token", c, None)]
-                elif (rt, name) in sp and sp[(rt, name)].get("expression"):
-                    vals = []
-                    for segs, ty, target in parts(sp[(rt, name)]["expression"], rt):
-                        for v in walk(r, segs, ty):
-                            if target and kind == "reference":
-                                ref = v.get("reference", "") if isinstance(v, dict) else ""
-                                if not ref.startswith(target + "/"):
-                                    continue
-                            vals += search_values(kind, v, target)
-                else:
-                    vals = []
+                vals = param_values(r, rt, name, kind, sp)
+                values_by[(rt, name)][r["id"]] = vals
                 found += [v for v in vals if v not in found]
                 if kind == "reference" or name == "_profile":
                     # A versioned reference (Patient/x/_history/1) is
@@ -449,7 +445,68 @@ def build(defs, loaded, sazare, hapi):
             for flag in ("true", "false"):
                 known = None if with_it is None else ({r["id"] for r in by_type[rt]} - with_it if flag == "true" else with_it)
                 searches.append((rt, f"{name}:missing", f"{kind} :missing", flag, known))
+    searches += chains(by_type, values_by, caps)
     return searches, empty
+
+
+def chains(by_type, values_by, caps):
+    """Chains and _has from the references in the data (design §4): for a
+    reference parameter, the first resource whose reference points at a
+    loaded resource holding a token or string value, searched as a typed
+    chain (`subject:Patient.family=X`), an untyped one (`subject.family=X`),
+    and from the other side (`Patient?_has:Observation:subject:code=Y`, Y a
+    value of the referring resource). Compared with HAPI."""
+    ids = {rt: {r["id"] for r in rs} for rt, rs in by_type.items()}
+
+    def simple(rt, n):
+        both = n in caps[0].get(rt, {}) and n in caps[1].get(rt, {})
+        return both and caps[0][rt][n] in ("token", "string") and not n.startswith("_")
+
+    def first_value(rt, rid):
+        for (t, n), vals in sorted(values_by.items()):
+            if t == rt and simple(rt, n) and vals.get(rid):
+                return n, vals[rid][0]
+        return None
+
+    out = []
+    for (rt, name), by_id in sorted(values_by.items()):
+        if caps[0].get(rt, {}).get(name) != "reference":
+            continue
+        for rid, refs in sorted(by_id.items()):
+            hit = None
+            for ref in refs:
+                ty, _, tid = ref.partition("/")
+                if tid in ids.get(ty, ()) and (target := first_value(ty, tid)) and (mine := first_value(rt, rid)):
+                    hit = (ty, target, mine)
+                    break
+            if hit:
+                ty, target, mine = hit
+                out.append((rt, f"{name}:{ty}.{target[0]}", "chain", target[1], None))
+                out.append((rt, f"{name}.{target[0]}", "chain untyped", target[1], None))
+                out.append((ty, f"_has:{rt}:{name}:{mine[0]}", "_has", mine[1], None))
+                break
+    return out
+
+
+def param_values(r, rt, name, kind, sp):
+    """The values a resource holds for a parameter, as they are searched."""
+    if name == "_id":
+        return [r["id"]]
+    if name == "_profile":
+        return [p for p in r.get("meta", {}).get("profile", []) if "," not in p]
+    if name in ("_tag", "_security"):
+        return [x for c in r.get("meta", {}).get(name[1:], []) for x in search_values("token", c, None)]
+    if (rt, name) in sp and sp[(rt, name)].get("expression"):
+        vals = []
+        for segs, ty, target in parts(sp[(rt, name)]["expression"], rt):
+            for v in walk(r, segs, ty):
+                if target and kind == "reference":
+                    ref = v.get("reference", "") if isinstance(v, dict) else ""
+                    if not ref.startswith(target + "/"):
+                        continue
+                vals += search_values(kind, v, target)
+        return vals
+    return []
 
 
 # The parameters read from meta, and whether a resource has a value for each.
@@ -536,6 +593,8 @@ def explain(p, loaded):
         return None
     if search in KNOWN_SAZARE_DEFECTS:
         return "KNOWN_SAZARE_DEFECTS", search
+    if who == "sazare" and p["kind"] == "chain untyped" and "is ambiguous" in str(p.get("sazare", "")):
+        return "KNOWN_SPEC_READINGS", "untyped-chain-ambiguous"
     if who == "both":
         for name, known in (("KNOWN_HAPI_DIFFS", KNOWN_HAPI_DIFFS), ("KNOWN_SPEC_READINGS", KNOWN_SPEC_READINGS)):
             if search in known:
