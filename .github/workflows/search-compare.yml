@@ -51,13 +51,13 @@ jobs:
       - name: Boundary corpus
         # The range rules against the reference (design/search-compare.md,
         # milestone 2), after the comparison above so its searches don't meet
-        # the corpus. On HAPI alone, reported, until the reference is reviewed
-        # against search.html (§7): then sazare too, failing on a difference.
+        # the corpus. sazare fails on any difference from the reference, or
+        # fewer agreeing than the baseline; HAPI's differences are reported.
         run: |
           set -o pipefail
-          echo "### Boundary corpus (HAPI against the reference)" >> "$GITHUB_STEP_SUMMARY"
-          python3 ci/search_corpus.py check - http://127.0.0.1:18090/fhir | tee "$RUNNER_TEMP/search/corpus.txt" \
-            | sed -n '/^| type/,/^$/p' >> "$GITHUB_STEP_SUMMARY"
+          echo "### Boundary corpus (against the reference)" >> "$GITHUB_STEP_SUMMARY"
+          python3 ci/search_corpus.py check http://127.0.0.1:18080 http://127.0.0.1:18090/fhir ci/search_corpus_baseline.json \
+            | tee "$RUNNER_TEMP/search/corpus.txt" | sed -n '/^| type/,/^$/p' >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         run: docker logs --tail 80 hapi || true
       - if: always()
