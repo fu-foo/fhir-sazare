@@ -44,7 +44,9 @@ fix (§5, `KNOWN_SPEC_READINGS`):
   "SHOULD provide a time zone if the time part is present"). search.html: "Dates do not
   have time zones, and time zones should not be considered. Where both search parameters
   and resource element date times do not have time zones, the servers local time zone
-  should be assumed." sazare takes UTC, whatever the host's zone.
+  should be assumed." sazare compares a search value without an offset with each value
+  as written, and one with an offset as a point in time, where a date-only value is a
+  UTC day, whatever the host's zone (decision 3; fixed after milestone 1).
 - String search folds case and accents (NFD, combining marks dropped).
 - Escapes ("search.html, Escaping Search Parameters"): `\,` `\|` `\$` `\\` are the
   characters. On 0.22.0 they weren't honoured (found from Carbon's review): a value was
@@ -257,8 +259,9 @@ results.
    date: **UTC** (`KNOWN_SPEC_READINGS`). Why: sazare compared by the UTC date, so in
    Japan a record made 00:00–09:00 was found as the day before
    (`2026-01-01T08:00+09:00` by `date=2025-12-31`), and search.html says "Dates do not
-   have time zones, and time zones should not be considered". To fix in milestone 2 (the
-   index keeps each value's range as written too: a store change, a minor version).
+   have time zones, and time zones should not be considered". Planned for milestone 2,
+   fixed after milestone 1: index format 7 keeps each date's range as written too
+   (`v_wdate`; a store change, a minor version).
 4. **Synthea** in milestone 3: pinned release and seed, a few dozen patients first.
 
 The reviews' reasoning, kept:

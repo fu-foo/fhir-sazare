@@ -46,6 +46,11 @@ CREATE INDEX IF NOT EXISTS v_string_r ON v_string (rid, pid);
 CREATE TABLE IF NOT EXISTS v_date (pid INT, lo INT, hi INT, rid INT, PRIMARY KEY (pid, lo, hi, rid)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS v_date_h ON v_date (pid, hi, lo);
 CREATE INDEX IF NOT EXISTS v_date_r ON v_date (rid, pid);
+-- The same values by the date and time as written, zones dropped (format 7):
+-- what a search value without a zone is compared with.
+CREATE TABLE IF NOT EXISTS v_wdate (pid INT, lo INT, hi INT, rid INT, PRIMARY KEY (pid, lo, hi, rid)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS v_wdate_h ON v_wdate (pid, hi, lo);
+CREATE INDEX IF NOT EXISTS v_wdate_r ON v_wdate (rid, pid);
 CREATE TABLE IF NOT EXISTS v_number (pid INT, val REAL, rid INT, PRIMARY KEY (pid, val, rid)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS v_number_r ON v_number (rid, pid);
 CREATE TABLE IF NOT EXISTS v_quantity (pid INT, val REAL, rid INT, sid INT, code TEXT, unit TEXT,
@@ -59,7 +64,7 @@ CREATE INDEX IF NOT EXISTS v_ref_text_r ON v_ref_text (rid, pid);
 CREATE TABLE IF NOT EXISTS index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 "#;
 
-const VALUE_TABLES: [&str; 7] = ["v_token", "v_string", "v_date", "v_number", "v_quantity", "v_ref", "v_ref_text"];
+const VALUE_TABLES: [&str; 8] = ["v_token", "v_string", "v_date", "v_wdate", "v_number", "v_quantity", "v_ref", "v_ref_text"];
 
 /// `index_meta` key: the store change the index last matched.
 const SYNCED_KEY: &str = "store_synced";
@@ -442,11 +447,19 @@ impl IndexV2 {
                 self.conn.prepare_cached("INSERT OR IGNORE INTO v_string (pid, norm, rid, exact) VALUES (?1, ?2, ?3, ?4)")?.execute(params![pid, sazare_core::search_param::fold_string(value), rid, value])?;
             }
             "date" => {
-                let Some((lo, hi)) = crate::sqlite_index::indexed_date_range(value) else { return Ok(false) };
+                // In time (v_date) and as written (v_wdate): both, or neither.
+                let (Some((lo, hi)), Some((wlo, whi))) =
+                    (crate::sqlite_index::indexed_date_range(value), crate::sqlite_index::indexed_date_range_as_written(value))
+                else {
+                    return Ok(false);
+                };
                 self.conn.prepare_cached("INSERT OR IGNORE INTO v_date (pid, lo, hi, rid) VALUES (?1, ?2, ?3, ?4)")?.execute(params![pid, lo, hi, rid])?;
-                // The span `ap` reaches back by: closed ranges only.
+                self.conn.prepare_cached("INSERT OR IGNORE INTO v_wdate (pid, lo, hi, rid) VALUES (?1, ?2, ?3, ?4)")?.execute(params![pid, wlo, whi, rid])?;
+                // The span `ap` reaches back by, either way: closed ranges
+                // only (a Period's two zones can make them differ).
                 if lo != i64::MIN && hi != i64::MAX {
-                    self.conn.prepare_cached("UPDATE param SET max_span = ?2 WHERE pid = ?1 AND max_span < ?2")?.execute(params![pid, hi - lo])?;
+                    let span = (hi - lo).max(whi - wlo);
+                    self.conn.prepare_cached("UPDATE param SET max_span = ?2 WHERE pid = ?1 AND max_span < ?2")?.execute(params![pid, span])?;
                 }
             }
             "number" => {
@@ -1122,7 +1135,7 @@ impl IndexV2 {
         p: &SearchParameter,
         v: &str,
     ) -> Result<Option<(&'static str, String, Vec<Arg>, Option<&'static str>, bool)>> {
-        let t = table_for(kind);
+        let mut t = table_for(kind);
         let written = v;
         let v = &sazare_core::search_param::unescape(written);
         let v = v.as_str();
@@ -1147,15 +1160,24 @@ impl IndexV2 {
             },
             "date" => {
                 let Some((qs, qe)) = fhir_date_range(v) else { return Ok(None) };
+                // A value with a zone is a point in time; without one, it is
+                // compared with each stored value's date and time as written
+                // (design/search-compare.md, decision 3). An index before
+                // format 7, serving while its replacement is built, has only
+                // the first.
+                let (by_time, by_time_h) = ("v_date", Some("v_date_h"));
+                let (as_written, as_written_h) = ("v_wdate", Some("v_wdate_h"));
+                let h;
+                (t, h) = if sazare_core::date::has_zone(v) || self.format < 7 { (by_time, by_time_h) } else { (as_written, as_written_h) };
                 let span: i64 = self.conn.query_row("SELECT max_span FROM param WHERE pid = ?1", params![pid], |r| r.get(0))?;
                 let (cond, args, index): (&str, Vec<i64>, Option<&'static str>) = match p.prefix.as_deref().unwrap_or("eq") {
                     "ne" => ("(lo < ? OR hi > ?)", vec![qs, qe], None),
-                    "gt" => ("hi > ?", vec![qe], Some("v_date_h")),
-                    "ge" => ("hi > ?", vec![qs], Some("v_date_h")),
+                    "gt" => ("hi > ?", vec![qe], h),
+                    "ge" => ("hi > ?", vec![qs], h),
                     "lt" => ("lo < ?", vec![qs], None),
                     "le" => ("lo < ?", vec![qe], None),
                     "sa" => ("lo >= ?", vec![qe], None),
-                    "eb" => ("hi <= ?", vec![qs], Some("v_date_h")),
+                    "eb" => ("hi <= ?", vec![qs], h),
                     // Overlaps: a closed range starts at most `span` before;
                     // an open one is found by its other side.
                     "ap" => (

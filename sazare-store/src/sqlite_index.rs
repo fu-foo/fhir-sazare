@@ -24,13 +24,23 @@ pub enum StringMatch {
 /// extractor as `start/end`, from its start to its end, either side open
 /// when missing (i64::MIN, i64::MAX). `None`: not a date.
 pub fn indexed_date_range(value: &str) -> Option<(i64, i64)> {
+    indexed_range_by(value, fhir_date_range)
+}
+
+/// [`indexed_date_range`] by the date and time as written, each side's zone
+/// dropped ([`sazare_core::date::fhir_date_range_as_written`]).
+pub fn indexed_date_range_as_written(value: &str) -> Option<(i64, i64)> {
+    indexed_range_by(value, sazare_core::date::fhir_date_range_as_written)
+}
+
+fn indexed_range_by(value: &str, range: fn(&str) -> Option<(i64, i64)>) -> Option<(i64, i64)> {
     match value.split_once('/') {
         Some(("", "")) => None,
         Some((lo, hi)) => Some((
-            if lo.is_empty() { i64::MIN } else { fhir_date_range(lo)?.0 },
-            if hi.is_empty() { i64::MAX } else { fhir_date_range(hi)?.1 },
+            if lo.is_empty() { i64::MIN } else { range(lo)?.0 },
+            if hi.is_empty() { i64::MAX } else { range(hi)?.1 },
         )),
-        None => fhir_date_range(value),
+        None => range(value),
     }
 }
 

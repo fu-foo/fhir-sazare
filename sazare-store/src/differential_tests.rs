@@ -79,6 +79,9 @@ const CATEGORIES: &[&str] = &["vital-signs", "laboratory", "survey"];
 const ID_SYSTEMS: &[&str] = &["urn:mrn", "urn:ssn"];
 const DATES: &[&str] = &[
     "2019", "2020-03", "2020-03-15", "2020-03-15T10:00:00Z", "2021-12-31", "2022-06-01T08:30:00+09:00", "2023",
+    // Across a date as written and in UTC: 2022-01-01 in Japan, 2021-12-31
+    // in UTC; 2021-12-31 in New York, 2022-01-01 in UTC; a time without a zone.
+    "2022-01-01T08:00:00+09:00", "2021-12-31T23:30:00-05:00", "2022-01-01", "2022-01-01T04:30:00",
 ];
 
 fn date(rng: &mut Rng) -> String {
@@ -198,6 +201,24 @@ thread_local! {
     /// The engine under test folds accents in string search (v2) or only case
     /// (v1, serving only during an upgrade).
     static FOLD_ACCENTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The engine compares a search date without a zone with each value's
+    /// date and time as written (v2), or every date in UTC (v1).
+    static AS_WRITTEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The model's range of a date as written: the zone after the time (`Z`,
+/// `+hh:mm`, `-hh:mm`) cut off, the rest read as UTC.
+fn model_written_range(v: &str) -> Option<(i64, i64)> {
+    fhir_date_range(v)?;
+    let Some(t) = v.find('T') else { return fhir_date_range(v) };
+    let cut = if v.ends_with('Z') {
+        v.len() - 1
+    } else if v.len() > t + 6 && matches!(v.as_bytes()[v.len() - 6], b'+' | b'-') && v.as_bytes()[v.len() - 3] == b':' {
+        v.len() - 6
+    } else {
+        v.len()
+    };
+    fhir_date_range(&format!("{}Z", &v[..cut]))
 }
 
 /// The model's string normalization (written apart from the engine's).
@@ -274,13 +295,23 @@ fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
             SearchParamType::Reference => *value == model_restore(v),
             SearchParamType::Date => {
                 let Some((qs, qe)) = fhir_date_range(v) else { return false };
+                // A search value with a zone (or on v1, any): in time; else
+                // each stored value as written. Stored: in time and as
+                // written alike, or not at all.
+                let zoned = v.contains('T') && (v.ends_with('Z') || v[v.find('T').unwrap()..].contains(['+', '-']));
+                let range: fn(&str) -> Option<(i64, i64)> =
+                    if zoned || !AS_WRITTEN.with(|f| f.get()) { fhir_date_range } else { model_written_range };
+                let parses = |x: &str| x.is_empty() || (fhir_date_range(x).is_some() && model_written_range(x).is_some());
+                if !value.split('/').all(parses) {
+                    return false;
+                }
                 let (s, e) = match value.split_once('/') {
                     Some(("", "")) => (None, None),
                     Some((lo, hi)) => (
-                        if lo.is_empty() { Some(i64::MIN) } else { fhir_date_range(lo).map(|r| r.0) },
-                        if hi.is_empty() { Some(i64::MAX) } else { fhir_date_range(hi).map(|r| r.1) },
+                        if lo.is_empty() { Some(i64::MIN) } else { range(lo).map(|r| r.0) },
+                        if hi.is_empty() { Some(i64::MAX) } else { range(hi).map(|r| r.1) },
                     ),
-                    None => match fhir_date_range(value) {
+                    None => match range(value) {
                         Some((a, b)) => (Some(a), Some(b)),
                         None => (None, None),
                     },
@@ -505,6 +536,7 @@ enum Which {
 
 fn run(which: Which, seed: u64, patients: usize, observations: usize, queries: usize) {
     FOLD_ACCENTS.with(|f| f.set(matches!(which, Which::V2)));
+    AS_WRITTEN.with(|f| f.set(matches!(which, Which::V2)));
     let mut rng = Rng(seed.max(1));
     let registry = SearchParamRegistry::new();
     let resources = dataset(&mut rng, patients, observations, matches!(which, Which::V2));
@@ -591,6 +623,7 @@ fn sort_key(entries: &Entries, param: &str, descending: bool) -> Option<String> 
 
 fn run_sorted(which: Which, seed: u64, patients: usize, observations: usize, queries: usize) {
     FOLD_ACCENTS.with(|f| f.set(matches!(which, Which::V2)));
+    AS_WRITTEN.with(|f| f.set(matches!(which, Which::V2)));
     let mut rng = Rng(seed.max(1));
     let registry = SearchParamRegistry::new();
     let resources = dataset(&mut rng, patients, observations, matches!(which, Which::V2));
@@ -669,4 +702,44 @@ fn index_v2_sorts_and_pages_like_the_model() {
     for seed in 1..=6u64 {
         run_sorted(Which::V2, seed * 104_729, 50, 200, 60);
     }
+}
+
+/// A search date without a zone is compared with each value's date and time
+/// as written: 08:00 in Japan on 2026-01-01 is on 2026-01-01, not on
+/// 2025-12-31 (its UTC date). An index before format 7, serving while its
+/// replacement is built, keeps comparing in UTC: it holds nothing else.
+#[test]
+fn dates_as_written_and_an_older_index_in_utc() {
+    let path = std::env::temp_dir().join(format!("sazare-wdate-{}-{:?}.sqlite", std::process::id(), std::thread::current().id()));
+    let fts = path.with_extension("fts.sqlite");
+    let _ = (std::fs::remove_file(&path), std::fs::remove_file(&fts));
+    let registry = SearchParamRegistry::new();
+    let o = json!({"resourceType": "Observation", "id": "jp", "status": "final", "code": {"text": "x"},
+        "effectiveDateTime": "2026-01-01T08:00:00+09:00"});
+    let found = |index: &IndexV2, q: &str| -> Vec<String> {
+        let q = SearchQuery::parse_with_registry(q, Some("Observation"), &registry).unwrap();
+        index.search("Observation", &q).unwrap()
+    };
+    {
+        let index = IndexV2::open(&path).unwrap();
+        let entries = IndexBuilder::extract_indices_with_registry(&registry, "Observation", &o);
+        index.replace_many(&[IndexUpdate { resource_type: "Observation".into(), resource_id: "jp".into(), entries, text: resource_text(&o) }]).unwrap();
+        assert_eq!(found(&index, "date=2026-01-01"), ["jp"]);
+        assert_eq!(found(&index, "date=2026-01-01T08:00:00"), ["jp"]);
+        assert!(found(&index, "date=2025-12-31").is_empty());
+        // With a zone: the point in time.
+        assert_eq!(found(&index, "date=2025-12-31T23:00:00Z"), ["jp"]);
+        assert!(found(&index, "date=2026-01-01T08:00:00Z").is_empty());
+    }
+    // As format 6 wrote it: no rows as written.
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute("UPDATE index_meta SET value = '6' WHERE key = 'index_format'", []).unwrap();
+    assert!(db.execute("DELETE FROM v_wdate", []).unwrap() > 0);
+    drop(db);
+    let index = IndexV2::open(&path).unwrap();
+    assert_eq!(index.format(), 6);
+    assert_eq!(found(&index, "date=2025-12-31"), ["jp"]);
+    assert!(found(&index, "date=2026-01-01").is_empty());
+    drop(index);
+    let _ = (std::fs::remove_file(&path), std::fs::remove_file(&fts));
 }

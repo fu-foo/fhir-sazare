@@ -77,16 +77,6 @@ KNOWN_SPEC_READINGS = {
 }
 # sazare's defects, found by this comparison: to be fixed, not to stay.
 KNOWN_SAZARE_DEFECTS = {
-    # A time with a zone is compared by its UTC date, not the date it is
-    # written on: in Japan (+09:00) a record made between 00:00 and 09:00 is
-    # found as the day before — 2026-01-01T08:00+09:00 by date=2025-12-31, not
-    # by date=2026-01-01. search.html: "Dates do not have time zones, and time
-    # zones should not be considered." Decided (the design, decision 3):
-    # compare by the date and time as written; to fix in milestone 2.
-    "Observation?date=1931-01-01": "1931-01-01T23:30-05:00 isn't found on the date it is written on",
-    "Observation?date=1931-01-02": "1931-01-01T23:30-05:00 is found on 1931-01-02 (its UTC date)",
-    "Observation?date=1931-01-01T23:30:00": "a time without a zone isn't compared with the time as written",
-    "Observation?date=1931-01-02T04:30:00": "a time without a zone is compared with the UTC time",
 }
 
 # Resources of the comparison's own: values with the characters search escapes
