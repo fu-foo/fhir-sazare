@@ -2,6 +2,7 @@ pub mod compartment;
 pub mod date;
 pub mod error;
 pub mod fhirpath;
+pub mod number;
 pub mod operation_outcome;
 pub mod profile_loader;
 pub mod r4_types;

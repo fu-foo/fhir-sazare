@@ -1077,6 +1077,27 @@ impl IndexV2 {
         let mut alternatives = Vec::new();
         // Each alternative with its own prefix (`gt140,lt90`).
         for (prefix, v) in sazare_core::search_param::prefixed_alternatives(p) {
+            if prefix.as_deref() == Some("ne") && matches!(kind.as_str(), "number" | "quantity" | "date") {
+                // ne: of the resource's values (of the given unit, for a
+                // quantity: "matches a quantity with the given unit"), at
+                // least one, and none eq ("the value for the parameter in the
+                // resource is not equal to the provided value"): a resource
+                // holding 0.8 and 0.3 isn't ne0.8.
+                let eq = SearchParameter { prefix: Some("eq".into()), ..p.clone() };
+                if let Some((t, cond, args, _, _)) = self.condition(pid, &kind, &eq, &v)? {
+                    let (unit, mut outer) = match kind.as_str() {
+                        "quantity" => match self.quantity_unit_condition(&v)? {
+                            Some(u) => u,
+                            None => continue,
+                        },
+                        _ => ("1".into(), vec![]),
+                    };
+                    outer.extend(args);
+                    let cond = format!("{unit} AND NOT EXISTS (SELECT 1 FROM {t} x WHERE x.rid = {t}.rid AND x.pid = {t}.pid AND {cond})");
+                    alternatives.push((t, cond, outer, None, false));
+                }
+                continue;
+            }
             let alt = SearchParameter { prefix, ..p.clone() };
             alternatives.extend(self.condition(pid, &kind, &alt, &v)?);
             let v = sazare_core::search_param::unescape(&v);
@@ -1171,7 +1192,6 @@ impl IndexV2 {
                 (t, h) = if sazare_core::date::has_zone(v) || self.format < 7 { (by_time, by_time_h) } else { (as_written, as_written_h) };
                 let span: i64 = self.conn.query_row("SELECT max_span FROM param WHERE pid = ?1", params![pid], |r| r.get(0))?;
                 let (cond, args, index): (&str, Vec<i64>, Option<&'static str>) = match p.prefix.as_deref().unwrap_or("eq") {
-                    "ne" => ("(lo < ? OR hi > ?)", vec![qs, qe], None),
                     "gt" => ("hi > ?", vec![qe], h),
                     "ge" => ("hi > ?", vec![qs], h),
                     "lt" => ("lo < ?", vec![qs], None),
@@ -1187,9 +1207,7 @@ impl IndexV2 {
                     ),
                     _ => ("lo >= ? AND hi <= ?", vec![qs, qe], None),
                 };
-                // `ne` is an OR across the whole parameter: no seek.
-                let seek = p.prefix.as_deref() != Some("ne");
-                (cond.into(), args.into_iter().map(Arg::Int).collect(), index, seek)
+                (cond.into(), args.into_iter().map(Arg::Int).collect(), index, true)
             }
             "number" => {
                 let Some((cond, args, seek)) = number_condition(p.prefix.as_deref(), v) else { return Ok(None) };
@@ -1198,26 +1216,11 @@ impl IndexV2 {
             "quantity" => {
                 // `number[|system|code]`; `number||code` matches the code or
                 // the unit in any system.
-                let parts = sazare_core::search_param::split_unescaped(written, '|');
-                let part = |i: usize| parts.get(i).map(|s| sazare_core::search_param::unescape(s)).unwrap_or_default();
-                let Some((mut cond, mut args, seek)) = number_condition(p.prefix.as_deref(), &part(0)) else { return Ok(None) };
-                match (part(1).as_str(), part(2).as_str()) {
-                    ("", "") => {}
-                    ("", code) => {
-                        cond = format!("{cond} AND (code = ? OR unit = ?)");
-                        args.extend([Arg::Text(code.into()), Arg::Text(code.into())]);
-                    }
-                    (sys, code) => {
-                        let Some(sid) = self.sid(Some(sys), false)? else { return Ok(None) };
-                        cond = format!("{cond} AND sid = ?");
-                        args.push(Arg::Int(sid));
-                        if !code.is_empty() {
-                            cond = format!("{cond} AND code = ?");
-                            args.push(Arg::Text(code.into()));
-                        }
-                    }
-                }
-                (cond, args, None, seek)
+                let number = sazare_core::search_param::unescape(sazare_core::search_param::split_unescaped(written, '|')[0]);
+                let Some((cond, mut args, seek)) = number_condition(p.prefix.as_deref(), &number) else { return Ok(None) };
+                let Some((unit, unit_args)) = self.quantity_unit_condition(written)? else { return Ok(None) };
+                args.extend(unit_args);
+                (format!("{cond} AND {unit}"), args, None, seek)
             }
             "reference" => match local_reference(v) {
                 Some((ttype, id)) => {
@@ -1252,6 +1255,26 @@ impl IndexV2 {
             },
         }))
         .map(|o| o.map(|(cond, args, index, seek): (String, Vec<Arg>, Option<&'static str>, bool)| (t, cond, args, index, seek)))
+    }
+
+    /// A quantity search value's unit part: `|system|code`, `||code` (the
+    /// code or the unit, any system), or none (`1`). `None`: a system the
+    /// index has never seen, so nothing has it.
+    fn quantity_unit_condition(&self, written: &str) -> Result<Option<(String, Vec<Arg>)>> {
+        let parts = sazare_core::search_param::split_unescaped(written, '|');
+        let part = |i: usize| parts.get(i).map(|s| sazare_core::search_param::unescape(s)).unwrap_or_default();
+        Ok(Some(match (part(1).as_str(), part(2).as_str()) {
+            ("", "") => ("1".into(), vec![]),
+            ("", code) => ("(code = ? OR unit = ?)".into(), vec![Arg::Text(code.into()), Arg::Text(code.into())]),
+            (sys, code) => {
+                let Some(sid) = self.sid(Some(sys), false)? else { return Ok(None) };
+                if code.is_empty() {
+                    ("sid = ?".into(), vec![Arg::Int(sid)])
+                } else {
+                    ("sid = ? AND code = ?".into(), vec![Arg::Int(sid), Arg::Text(code.into())])
+                }
+            }
+        }))
     }
 
     /// `_text` (narrative) / `_content` (whole resource): every term (or
@@ -1396,19 +1419,16 @@ fn walk_by_probe(_matches: f64, want: f64, _size: f64) -> bool {
 
 /// The condition on `val` for a number (`prefix`, FHIR's implicit precision:
 /// `eq100` is [99.5, 100.5)), its arguments and whether it seeks.
+/// A number's condition by its prefix; `ne` is built from `eq` by the caller.
 fn number_condition(prefix: Option<&str>, v: &str) -> Option<(String, Vec<Arg>, bool)> {
-    let (val, half) = number_with_precision(v.trim())?;
+    let b = sazare_core::number::number_bounds(v)?;
     let (cond, args): (&str, Vec<f64>) = match prefix.unwrap_or("eq") {
-        "ne" => ("(val < ? OR val >= ?)", vec![val - half, val + half]),
-        "gt" | "sa" => ("val > ?", vec![val]),
-        "ge" => ("val >= ?", vec![val]),
-        "lt" | "eb" => ("val < ?", vec![val]),
-        "le" => ("val <= ?", vec![val]),
-        "ap" => {
-            let d = (val.abs() * 0.1).max(half);
-            ("val >= ? AND val <= ?", vec![val - d, val + d])
-        }
-        _ => ("val >= ? AND val < ?", vec![val - half, val + half]),
+        "gt" | "sa" => ("val > ?", vec![b.value]),
+        "ge" => ("val >= ?", vec![b.value]),
+        "lt" | "eb" => ("val < ?", vec![b.value]),
+        "le" => ("val <= ?", vec![b.value]),
+        "ap" => ("val >= ? AND val <= ?", vec![b.ap_lo, b.ap_hi]),
+        _ => ("val >= ? AND val < ?", vec![b.lo, b.hi]),
     };
     Some((cond.to_string(), args.into_iter().map(Arg::Real).collect(), prefix != Some("ne")))
 }
@@ -1465,19 +1485,4 @@ fn local_reference(v: &str) -> Option<(&str, &str)> {
 
 fn escape_like(s: &str) -> String {
     s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
-}
-
-fn number_with_precision(value: &str) -> Option<(f64, f64)> {
-    let v: f64 = value.parse().ok().filter(|n: &f64| n.is_finite())?;
-    let lower = value.to_ascii_lowercase();
-    let (mantissa, exp) = match lower.split_once('e') {
-        Some((m, e)) => (m, e.parse::<i32>().ok()?),
-        None => (lower.as_str(), 0),
-    };
-    let decimals = mantissa.split_once('.').map_or(0, |(_, f)| f.len() as i32);
-    // At least the spacing of floats near `v`: beyond 2^53 the half unit is
-    // below it, `v ± half` is `v`, and `eq` (`[v - half, v + half)`) was
-    // empty — `value-quantity=123456789012345678901234567890` found nothing.
-    let ulp = f64::from_bits(v.abs().to_bits() + 1) - v.abs();
-    Some((v, (0.5 * 10f64.powi(exp - decimals)).max(ulp)))
 }

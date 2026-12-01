@@ -956,20 +956,18 @@ impl V1Index {
         prefix: &str,
         value: &str,
     ) -> Result<Vec<String>> {
-        let Some((v, half)) = number_with_precision(value) else {
+        let Some(b) = sazare_core::number::number_bounds(value) else {
             return Ok(Vec::new());
         };
+        let v = b.value;
         let (lo, hi, cond) = match prefix {
-            "ne" => (v - half, v + half, "(value_number < ?3 OR value_number >= ?4)"),
+            "ne" => (b.lo, b.hi, "(value_number < ?3 OR value_number >= ?4)"),
             "gt" | "sa" => (v, v, "value_number > ?3 AND ?4 = ?4"),
             "ge" => (v, v, "value_number >= ?3 AND ?4 = ?4"),
             "lt" | "eb" => (v, v, "value_number < ?3 AND ?4 = ?4"),
             "le" => (v, v, "value_number <= ?3 AND ?4 = ?4"),
-            "ap" => {
-                let d = (v.abs() * 0.1).max(half);
-                (v - d, v + d, "value_number >= ?3 AND value_number <= ?4")
-            }
-            _ => (v - half, v + half, "value_number >= ?3 AND value_number < ?4"),
+            "ap" => (b.ap_lo, b.ap_hi, "value_number >= ?3 AND value_number <= ?4"),
+            _ => (b.lo, b.hi, "value_number >= ?3 AND value_number < ?4"),
         };
         let query = format!(
             "SELECT resource_id FROM search_index
@@ -979,23 +977,6 @@ impl V1Index {
         let mut stmt = self.prepare_param_query(resource_type, &query)?;
         collect_distinct_ids(&mut stmt, params![resource_type, param_name, lo, hi])
     }
-}
-
-/// Parse a FHIR number search value into (value, half of its precision step):
-/// `100` → (100, 0.5), `100.25` → (100.25, 0.005), `1e2` → (100, 50).
-fn number_with_precision(value: &str) -> Option<(f64, f64)> {
-    let v: f64 = value.parse().ok().filter(|n: &f64| n.is_finite())?;
-    let lower = value.to_ascii_lowercase();
-    let (mantissa, exp) = match lower.split_once('e') {
-        Some((m, e)) => (m, e.parse::<i32>().ok()?),
-        None => (lower.as_str(), 0),
-    };
-    let decimals = mantissa.split_once('.').map_or(0, |(_, frac)| frac.len() as i32);
-    // At least the spacing of floats near `v`: beyond 2^53 the half unit is
-    // below it, `v ± half` is `v`, and `eq` (`[v - half, v + half)`) was
-    // empty — `value-quantity=123456789012345678901234567890` found nothing.
-    let ulp = f64::from_bits(v.abs().to_bits() + 1) - v.abs();
-    Some((v, (0.5 * 10f64.powi(exp - decimals)).max(ulp)))
 }
 
 #[cfg(test)]
@@ -1339,14 +1320,6 @@ mod tests {
         assert_eq!(split_text_terms("\"x y\" z"), vec!["x y", "z"]);
         assert_eq!(split_text_terms("\"open"), vec!["open"]);
         assert!(split_text_terms("   ").is_empty());
-    }
-
-    #[test]
-    fn test_number_with_precision() {
-        assert_eq!(number_with_precision("100"), Some((100.0, 0.5)));
-        assert_eq!(number_with_precision("-2.50"), Some((-2.5, 0.005)));
-        assert_eq!(number_with_precision("1e2"), Some((100.0, 50.0)));
-        assert_eq!(number_with_precision("NaN"), None);
     }
 
     #[test]

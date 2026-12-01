@@ -204,6 +204,9 @@ thread_local! {
     /// The engine compares a search date without a zone with each value's
     /// date and time as written (v2), or every date in UTC (v1).
     static AS_WRITTEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// `ne` on a date, number or quantity: the resource has a value and none
+    /// of them is `eq` (v2), or some value isn't (v1).
+    static NE_NONE_EQUAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The model's range of a date as written: the zone after the time (`Z`,
@@ -280,6 +283,19 @@ fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
     model_alternatives.into_iter().any(|(prefix, v)| {
         let v = v.as_str();
         let p = &SearchParameter { prefix, ..p.clone() };
+        let ranged = matches!(p.param_type, SearchParamType::Date | SearchParamType::Number | SearchParamType::Quantity);
+        if ranged && p.prefix.as_deref() == Some("ne") && NE_NONE_EQUAL.with(|f| f.get()) {
+            // Of the values (of the unit, for a quantity): one, none eq.
+            let eq = SearchParameter { prefix: Some("eq".into()), value: v.to_string(), ..p.clone() };
+            let of_unit: Entries = entries
+                .iter()
+                .filter(|(n, _, value, system)| {
+                    *n == p.name && (p.param_type != SearchParamType::Quantity || model_units_match(value, system, v))
+                })
+                .cloned()
+                .collect();
+            return !of_unit.is_empty() && !param_matches(&of_unit, &eq);
+        }
         entries.iter().filter(|(n, _, _, _)| *n == p.name).any(|(_, _, value, system)| match p.param_type {
             SearchParamType::Token => match v.split_once('|') {
                 Some(("", code)) => *value == model_restore(code) && system.is_none(),
@@ -334,14 +350,8 @@ fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
                 // Index rows: number, code, unit (U+001F between) + system.
                 let mut row = value.splitn(3, '\u{1F}');
                 let val: f64 = row.next().unwrap().parse().unwrap();
-                let (code, unit) = (row.next().unwrap_or(""), row.next().unwrap_or(""));
-                let mut q = v.splitn(3, '|');
-                let number = q.next().unwrap();
-                let units_match = match (q.next().unwrap_or(""), q.next().unwrap_or("")) {
-                    ("", "") => true,
-                    ("", c) => code == c || unit == c,
-                    (sys, c) => system.as_deref() == Some(sys) && (c.is_empty() || code == c),
-                };
+                let number = v.split('|').next().unwrap();
+                let units_match = model_units_match(value, system, v);
                 // FHIR's implicit precision: `120` is [119.5, 120.5).
                 // With an exponent, the mantissa's digits count (`1e2`: one
                 // significant figure, [50, 150)), as for number parameters.
@@ -364,6 +374,20 @@ fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
             }
         })
     })
+}
+
+/// A quantity row (number, code, unit, U+001F between; its system apart)
+/// against a search value's `|system|code`: the system and code, `||code`
+/// the code or the unit, none any.
+fn model_units_match(value: &str, system: &Option<String>, v: &str) -> bool {
+    let mut row = value.splitn(3, '\u{1F}').skip(1);
+    let (code, unit) = (row.next().unwrap_or(""), row.next().unwrap_or(""));
+    let mut q = v.splitn(3, '|').skip(1);
+    match (q.next().unwrap_or(""), q.next().unwrap_or("")) {
+        ("", "") => true,
+        ("", c) => code == c || unit == c,
+        (sys, c) => system.as_deref() == Some(sys) && (c.is_empty() || code == c),
+    }
 }
 
 /// The reference model for a whole query: every parameter, every chain (one
@@ -537,6 +561,7 @@ enum Which {
 fn run(which: Which, seed: u64, patients: usize, observations: usize, queries: usize) {
     FOLD_ACCENTS.with(|f| f.set(matches!(which, Which::V2)));
     AS_WRITTEN.with(|f| f.set(matches!(which, Which::V2)));
+    NE_NONE_EQUAL.with(|f| f.set(matches!(which, Which::V2)));
     let mut rng = Rng(seed.max(1));
     let registry = SearchParamRegistry::new();
     let resources = dataset(&mut rng, patients, observations, matches!(which, Which::V2));
@@ -624,6 +649,7 @@ fn sort_key(entries: &Entries, param: &str, descending: bool) -> Option<String> 
 fn run_sorted(which: Which, seed: u64, patients: usize, observations: usize, queries: usize) {
     FOLD_ACCENTS.with(|f| f.set(matches!(which, Which::V2)));
     AS_WRITTEN.with(|f| f.set(matches!(which, Which::V2)));
+    NE_NONE_EQUAL.with(|f| f.set(matches!(which, Which::V2)));
     let mut rng = Rng(seed.max(1));
     let registry = SearchParamRegistry::new();
     let resources = dataset(&mut rng, patients, observations, matches!(which, Which::V2));
@@ -742,4 +768,48 @@ fn dates_as_written_and_an_older_index_in_utc() {
     assert!(found(&index, "date=2026-01-01").is_empty());
     drop(index);
     let _ = (std::fs::remove_file(&path), std::fs::remove_file(&fts));
+}
+
+/// ne: of a resource's values (of the given unit, for a quantity), at least
+/// one, and none eq. A RiskAssessment holding 0.8 and 0.3 isn't ne0.8; an
+/// Observation of 5.4 kg isn't ne5.4 mg (it has no mg), one of 6 mg is. And
+/// bounds are the decimals written: eq0.8 is [0.75, 0.85), so 0.85 is out.
+#[test]
+fn ne_is_none_equal_and_bounds_are_exact() {
+    let registry = SearchParamRegistry::new();
+    let index = IndexV2::open(":memory:").unwrap();
+    let ucum = "http://unitsofmeasure.org";
+    let resources = [
+        json!({"resourceType": "RiskAssessment", "id": "two", "status": "final", "subject": {"reference": "Patient/p"},
+               "prediction": [{"probabilityDecimal": 0.8}, {"probabilityDecimal": 0.3}]}),
+        json!({"resourceType": "RiskAssessment", "id": "low", "status": "final", "subject": {"reference": "Patient/p"},
+               "prediction": [{"probabilityDecimal": 0.3}]}),
+        json!({"resourceType": "RiskAssessment", "id": "edge", "status": "final", "subject": {"reference": "Patient/p"},
+               "prediction": [{"probabilityDecimal": 0.85}]}),
+        json!({"resourceType": "Observation", "id": "kg", "status": "final", "code": {"text": "x"},
+               "valueQuantity": {"value": 5.4, "system": ucum, "code": "kg", "unit": "kg"}}),
+        json!({"resourceType": "Observation", "id": "six", "status": "final", "code": {"text": "x"},
+               "valueQuantity": {"value": 6, "system": ucum, "code": "mg", "unit": "mg"}}),
+        json!({"resourceType": "Observation", "id": "low-edge", "status": "final", "code": {"text": "x"},
+               "valueQuantity": {"value": 5.35, "system": ucum, "code": "mg", "unit": "mg"}}),
+    ];
+    let updates: Vec<IndexUpdate> = resources
+        .iter()
+        .map(|r| {
+            let rt = r["resourceType"].as_str().unwrap();
+            IndexUpdate { resource_type: rt.into(), resource_id: r["id"].as_str().unwrap().into(),
+                entries: IndexBuilder::extract_indices_with_registry(&registry, rt, r), text: resource_text(r) }
+        })
+        .collect();
+    index.replace_many(&updates).unwrap();
+    let found = |rt: &str, q: &str| -> BTreeSet<String> {
+        let q = SearchQuery::parse_with_registry(q, Some(rt), &registry).unwrap();
+        index.search(rt, &q).unwrap().into_iter().collect()
+    };
+    let set = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+    assert_eq!(found("RiskAssessment", "probability=ne0.8"), set(&["edge", "low"]));
+    assert_eq!(found("RiskAssessment", "probability=eq0.8"), set(&["two"]));
+    assert_eq!(found("Observation", &format!("value-quantity=ne5.4|{ucum}|mg")), set(&["six"]));
+    assert_eq!(found("Observation", "value-quantity=ne5.4"), set(&["six"]));
+    assert_eq!(found("Observation", &format!("value-quantity=5.4|{ucum}|mg")), set(&["low-edge"]));
 }
