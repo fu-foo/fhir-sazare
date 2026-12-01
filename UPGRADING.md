@@ -55,7 +55,8 @@ into `data_dir`, delete every `search_index*` file — the index generations
   both in UTC and as written). `resources.sqlite` is unchanged. As before, the old index
   answers until the switch; until then dates are compared in UTC, as in 0.22, and what
   only the new index holds (an `alias`, a Timing's bounds, …) isn't found yet. Plan disk
-  space for the old and the new index side by side.
+  space for the old and the new index side by side. Keeping each date twice makes the
+  data directory about 7% larger (CI's bench, 60,000 resources: 178 MB to 190 MB).
 - **Date searches without a time zone find other records** (see the CHANGELOG, Fixed): a
   date, or a time without an offset, is compared with each record's date and time as
   written, not its UTC date. Where records carry an offset, a search by date now finds
