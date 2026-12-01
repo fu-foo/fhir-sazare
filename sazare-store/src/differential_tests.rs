@@ -209,9 +209,9 @@ thread_local! {
     /// The engine compares a search date without a zone with each value's
     /// date and time as written (v2), or every date in UTC (v1).
     static AS_WRITTEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// `ne` on a date, number or quantity: the resource has a value and none
-    /// of them is `eq` (v2), or some value isn't (v1). With it (v2), a date's
-    /// `ge`/`le` by the prefix table.
+    /// v2's readings: `ne` on a date, number or quantity is a value not `eq`
+    /// (of the given unit, for a quantity); a date's `ge`/`le` by the prefix
+    /// table. v1: `ne` outside the range, any unit; `ge`/`le` by overlap.
     static NE_NONE_EQUAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -306,7 +306,7 @@ fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
         let p = &SearchParameter { prefix, ..p.clone() };
         let ranged = matches!(p.param_type, SearchParamType::Date | SearchParamType::Number | SearchParamType::Quantity);
         if ranged && p.prefix.as_deref() == Some("ne") && NE_NONE_EQUAL.with(|f| f.get()) {
-            // Of the values (of the unit, for a quantity): one, none eq.
+            // A value (of the unit, for a quantity) not eq: any of them.
             let eq = SearchParameter { prefix: Some("eq".into()), value: v.to_string(), ..p.clone() };
             let of_unit: Entries = entries
                 .iter()
@@ -315,7 +315,7 @@ fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
                 })
                 .cloned()
                 .collect();
-            return !of_unit.is_empty() && !param_matches(&of_unit, &eq);
+            return of_unit.iter().any(|e| !param_matches(&vec![e.clone()], &eq));
         }
         entries.iter().filter(|(n, _, _, _)| *n == p.name).any(|(_, _, value, system)| match p.param_type {
             SearchParamType::Token => match v.split_once('|') {
@@ -804,12 +804,12 @@ fn dates_as_written_and_an_older_index_in_utc() {
     let _ = (std::fs::remove_file(&path), std::fs::remove_file(&fts));
 }
 
-/// ne: of a resource's values (of the given unit, for a quantity), at least
-/// one, and none eq. A RiskAssessment holding 0.8 and 0.3 isn't ne0.8; an
+/// ne: a value not eq, any of the resource's (of the given unit, for a
+/// quantity). A RiskAssessment holding 0.8 and 0.3 is ne0.8 (by 0.3); an
 /// Observation of 5.4 kg isn't ne5.4 mg (it has no mg), one of 6 mg is. And
 /// bounds are the decimals written: eq0.8 is [0.75, 0.85), so 0.85 is out.
 #[test]
-fn ne_is_none_equal_and_bounds_are_exact() {
+fn ne_is_any_value_not_equal_and_bounds_are_exact() {
     let registry = SearchParamRegistry::new();
     let index = IndexV2::open(":memory:").unwrap();
     let ucum = "http://unitsofmeasure.org";
@@ -841,7 +841,9 @@ fn ne_is_none_equal_and_bounds_are_exact() {
         index.search(rt, &q).unwrap().into_iter().collect()
     };
     let set = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
-    assert_eq!(found("RiskAssessment", "probability=ne0.8"), set(&["edge", "low"]));
+    assert_eq!(found("RiskAssessment", "probability=ne0.8"), set(&["edge", "low", "two"]));
+    // "None equal" is :not.
+    assert_eq!(found("RiskAssessment", "probability:not=0.8"), set(&["edge", "low"]));
     assert_eq!(found("RiskAssessment", "probability=eq0.8"), set(&["two"]));
     assert_eq!(found("Observation", &format!("value-quantity=ne5.4|{ucum}|mg")), set(&["six"]));
     assert_eq!(found("Observation", "value-quantity=ne5.4"), set(&["six"]));
