@@ -1081,8 +1081,9 @@ impl IndexV2 {
                 // ne: a value not eq ("the value for the parameter in the
                 // resource is not equal to the provided value"), any of the
                 // resource's as for every prefix — 120/80 is ne120 by its 80;
-                // "none equal" is :not. A quantity's, among its values of the
-                // given unit ("matches a quantity with the given unit").
+                // "none equal" has no form in R4 (:not is a token's). A
+                // quantity's, among its values of the given unit ("matches a
+                // quantity with the given unit").
                 let eq = SearchParameter { prefix: Some("eq".into()), ..p.clone() };
                 if let Some((t, cond, args, _, _)) = self.condition(pid, &kind, &eq, &v)? {
                     let (unit, mut outer) = match kind.as_str() {
