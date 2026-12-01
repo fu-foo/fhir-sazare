@@ -624,6 +624,13 @@ def compare(defs, sazare, hapi, out, baseline=None):
             continue
         if eb:
             problems.append({"search": search, "kind": kind, "who": "HAPI", "HAPI": eb, "sazare": sorted(a)[:10]})
+            # With a known answer, sazare is checked against it all the same.
+            if expected is not None:
+                if a == expected:
+                    row["checked: known answer"] += 1
+                else:
+                    problems.append({"search": search, "kind": kind, "who": "sazare", "expected": sorted(expected)[:10],
+                                     "sazare": sorted(a)[:10]})
             continue
         if expected is not None:
             # A known answer: sazare is checked against it, HAPI too.
