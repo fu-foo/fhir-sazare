@@ -75,6 +75,10 @@ into `data_dir`, delete every `search_index*` file — the index generations
 - **To go back**, follow the procedure above (restore the backup, delete every
   `search_index*` file). Started on the new index instead, 0.22 rebuilds it again in the
   background (the format is part of what it compares), answering in UTC meanwhile.
+- **A date's `ge` and `le` no longer find a coarser value that only begins before the
+  search value** (see the CHANGELOG, Behavior changes): a birth year `2000` is not
+  `birthdate=ge2000-12`. A client that relied on it can search the coarser precision
+  (`ge2000`) or combine `ge` with `eq`.
 - **Number and date searches find a little differently at the edges** (see the
   CHANGELOG, Fixed): bounds are the decimals written (`probability=0.8` no longer finds
   0.85), `ne` leaves out a resource with any value equal, and a fraction of a second

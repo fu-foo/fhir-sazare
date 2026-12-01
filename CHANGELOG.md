@@ -23,6 +23,17 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   then. Search times measured unchanged (`bench/run.sh 10000 5`: every query within
   noise, import 8,900/s both).
 
+- **A date's `ge` and `le` follow search.html's prefix table** (design/search-compare.md,
+  decision 5): "ge — the range above the search value intersects (i.e. overlaps) with
+  the range of the target value, or the range of the search value fully contains the
+  range of the target value"; `le` likewise below. A value that starts before the search
+  value's range and ends inside it is neither: a birth year `2000` is not
+  `birthdate=ge2000-12` (it was: any overlap with the search value or after counted),
+  an Observation dated `2013` is not `date=le2013-01`, a Period ending on 14 March is not
+  `ge2013-03-14`. A value inside the search range, one reaching past it, and an open
+  Period that may reach past it still match. `ge` is `gt` or `eq`, `le` is `lt` or `eq`,
+  each with its index.
+
 ### Added
 - CI compares search with HAPI FHIR 8.12 (`ci/search_compare.py`, design in
   `design/search-compare.md`): the R4 examples loaded into both, a search for every
