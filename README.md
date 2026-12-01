@@ -71,7 +71,7 @@ Know these before you rely on sazare:
   written (no unit conversion). Not supported: `uri`/`composite` parameters, `_filter`,
   `_list`, `_query`, `_contained`, `_include:iterate`, nested `_has`,
   `:above`/`:below`/`:in`/`:text`/`:identifier`/`:of-type` modifiers, `:not` on other types
-  than token, conditional reads (`If-Modified-Since`, `If-None-Match` answer the resource,
+  than token, a modifier on the last parameter of `_has` (`_has:Observation:patient:code:not`), conditional reads (`If-Modified-Since`, `If-None-Match` answer the resource,
   not 304). What isn't supported
   is a 400 — an unknown parameter, modifier or `_` parameter is never silently ignored
   (that would answer a broader search than the one asked).

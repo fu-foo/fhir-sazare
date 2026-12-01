@@ -52,11 +52,18 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 - **Nothing on disk changes from 0.23**: the search index's format and parameters are
   the same, so it isn't rebuilt (from an older version, see To 0.23.0: it is).
-- **`meta.lastUpdated` is written with the host's offset** (it was UTC): resources written
-  from now on carry the local time, those written before keep theirs (the same instant).
-  In Docker, set `TZ` (`-e TZ=Asia/Tokyo`) or the container writes UTC as before. A
-  client that read `lastUpdated` as UTC by its `Z` should read the offset written.
-- **`ne` finds a resource with any value not equal** (0.23: none equal).
+- **`meta.lastUpdated` is written with the host's offset, to the microsecond**
+  (`2026-01-01T08:30:00.123456+09:00`; it was UTC, `…Z`). Resources written from now on
+  carry the local time; those written before keep theirs (the same instant). So, until
+  a resource is written again, `_lastUpdated=2026-01-01` finds an old one by its UTC
+  date and a new one by its local date. Changing the host's `TZ` later changes only what
+  is written after. In Docker, set `TZ` (`-e TZ=Asia/Tokyo`) or the container writes UTC
+  as before. A client that parsed `lastUpdated` expecting a `Z` must read any offset.
+  Sorting, `_since`, `Last-Modified` and `$export?_since` compare instants, whatever the
+  offsets.
+- **`ne` finds a resource with any value not equal** (0.23: none equal): a search with
+  `ne` on a parameter with several values per resource (a blood pressure's components)
+  finds more.
 - **`:not` is a 400 on a type other than token** (R4 defines it for tokens only): a
   client that used it on a date, number, quantity or string must drop it.
 
