@@ -275,7 +275,9 @@ results.
    whitespace ignored, case by Unicode case folding; `ne` on several values only when
    none equals. Where sazare reads otherwise, that is a defect to fix, not a listed
    reading. The reference is reviewed against search.html before it is compared with
-   sazare (§7).
+   sazare (§7). Deferred (the maintainer, 2026-12-01: no reviewer available): it was
+   compared with sazare unreviewed; the review stays owed, and a finding then is fixed in
+   the reference first, sazare after.
 
 The reviews' reasoning, kept:
 

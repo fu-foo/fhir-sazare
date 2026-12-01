@@ -268,7 +268,7 @@ def check(sazare, hapi=None, baseline=None):
         print(f"| {kind} | {prefix} | " + " | ".join(str(row[c]) for c in cols) + " |")
     for who, ds in diffs.items():
         print(f"\n{who}: {len(ds)} searches differ from the reference")
-        for d in ds[:60]:
+        for d in ds:
             print("-", json.dumps(d, ensure_ascii=False))
     if diffs.get("sazare"):
         failed = True
