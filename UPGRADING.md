@@ -48,8 +48,10 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
-### To the next release
+### To 0.24.0
 
+- **Nothing on disk changes from 0.23**: the search index's format and parameters are
+  the same, so it isn't rebuilt (from an older version, see To 0.23.0: it is).
 - **`meta.lastUpdated` is written with the host's offset** (it was UTC): resources written
   from now on carry the local time, those written before keep theirs (the same instant).
   In Docker, set `TZ` (`-e TZ=Asia/Tokyo`) or the container writes UTC as before. A
