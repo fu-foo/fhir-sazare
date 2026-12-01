@@ -205,7 +205,8 @@ thread_local! {
     /// date and time as written (v2), or every date in UTC (v1).
     static AS_WRITTEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// `ne` on a date, number or quantity: the resource has a value and none
-    /// of them is `eq` (v2), or some value isn't (v1).
+    /// of them is `eq` (v2), or some value isn't (v1). With it (v2), a date's
+    /// `ge`/`le` by the prefix table.
     static NE_NONE_EQUAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -333,11 +334,18 @@ fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
                     },
                 };
                 let (Some(s), Some(e)) = (s, e) else { return false };
+                // The prefix table (v2): ge is "the range above ... overlaps
+                // ... or the range of the search value fully contains" the
+                // target; v1 took any overlap with the search value or after.
+                let table = NE_NONE_EQUAL.with(|f| f.get());
+                let inside = s >= qs && e <= qe;
                 match p.prefix.as_deref().unwrap_or("eq") {
                     "ne" => s < qs || e > qe,
                     "gt" => e > qe,
+                    "ge" if table => e > qe || inside,
                     "ge" => e > qs,
                     "lt" => s < qs,
+                    "le" if table => s < qs || inside,
                     "le" => s < qe,
                     "sa" => s >= qe,
                     "eb" => e <= qs,
