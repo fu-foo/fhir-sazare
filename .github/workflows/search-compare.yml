@@ -58,6 +58,35 @@ jobs:
           echo "### Boundary corpus (against the reference)" >> "$GITHUB_STEP_SUMMARY"
           python3 ci/search_corpus.py check http://127.0.0.1:18080 http://127.0.0.1:18090/fhir ci/search_corpus_baseline.json \
             | tee "$RUNNER_TEMP/search/corpus.txt" | sed -n '/^| type/,/^$/p' >> "$GITHUB_STEP_SUMMARY"
+      # Synthea (design/search-compare.md, §3.3, decision 4): a pinned release,
+      # seed and reference date, so every run has the same patients; generated
+      # here, nothing checked in. Per patient: their resources (hundreds, so
+      # paging), includes, a chain, a _has, a sort.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/cache@v4
+        with:
+          path: ~/synthea
+          key: synthea-v4.0.0
+      - name: Synthea
+        run: |
+          set -o pipefail
+          jar=~/synthea/synthea.jar
+          if [ ! -f "$jar" ]; then
+            mkdir -p ~/synthea
+            curl -sfL --retry 3 -o "$jar" https://github.com/synthetichealth/synthea/releases/download/v4.0.0/synthea-with-dependencies.jar
+          fi
+          echo "ed43c20ad40ba5c3bc724503a5af032715fe3c491620b766148e7c2361e6ecc1  $jar" | sha256sum -c -
+          java -jar "$jar" -p 20 -s 42 -cs 42 -r 20260301 --exporter.baseDirectory "$RUNNER_TEMP/synthea-out" \
+            --exporter.fhir.use_us_core_ig false --exporter.csv.export false --exporter.ccda.export false > /dev/null
+          python3 ci/synthea_ndjson.py "$RUNNER_TEMP/synthea-out/fhir" > "$RUNNER_TEMP/synthea.ndjson"
+          echo "### Synthea" >> "$GITHUB_STEP_SUMMARY"
+          python3 ci/search_compare.py synthea-load "$RUNNER_TEMP/synthea.ndjson" http://127.0.0.1:18080 \
+            http://127.0.0.1:18090/fhir "$RUNNER_TEMP/search/synthea" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 ci/search_compare.py synthea "$RUNNER_TEMP/search-parameters.json" http://127.0.0.1:18080 \
+            http://127.0.0.1:18090/fhir "$RUNNER_TEMP/search/synthea" ci/search_synthea_baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
       - if: failure()
         run: docker logs --tail 80 hapi || true
       - if: always()

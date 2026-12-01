@@ -12,6 +12,12 @@
       difference not listed below, a listed one that no longer occurs, a page
       check that fails, or fewer searches compared than the baseline (a ratchet).
 
+  python3 ci/search_compare.py synthea-load <synthea.ndjson> <sazare base> <hapi base> <out dir>
+  python3 ci/search_compare.py synthea <search-parameters.json> <sazare base> <hapi base> <out dir> [baseline.json]
+      the same for Synthea's patients (ci/synthea_ndjson.py): searches per
+      patient — their resources, includes, a chain, a _has, a sort — for
+      volume and real links (design §3.3).
+
 What is compared is the set of `search.mode = match` ids over all pages, never
 totals. The values searched are found with a small reading of each
 parameter's expression (paths, `as`/`ofType`, `where(resolve() is T)`); it only
@@ -188,11 +194,11 @@ def why(status, body):
 
 # --- load ---------------------------------------------------------------------
 
-def load(ndjson, sazare, hapi, out):
+def load(ndjson, sazare, hapi, out, own=True):
     os.makedirs(out, exist_ok=True)
     loaded, refused = [], {"sazare": [], "hapi": []}
     # Sent as written, so a number keeps its precision (5.40 is not 5.4).
-    lines = [line.strip() for line in open(ndjson)] + [json.dumps(r) for r in OWN]
+    lines = [line.strip() for line in open(ndjson)] + ([json.dumps(r) for r in OWN] if own else [])
     for line in lines:
         r = json.loads(line)
         rt, rid = r.get("resourceType"), r.get("id")
@@ -653,6 +659,60 @@ def variants(rt, name, kind, v, holders):
     return out
 
 
+# --- Synthea -----------------------------------------------------------------
+
+SYNTHEA_PATIENTS = 5
+
+
+def build_synthea(defs, loaded):
+    """Searches over Synthea's patients (design §3.3: volume and real links for
+    chains, _has, includes and paging): for each of the first few patients and
+    each type with a `patient` parameter they have resources of —
+    `T?patient=Patient/x` (the answer known from the data; hundreds, so pages
+    of 7 too), `Patient?_id=x&_revinclude=T:patient` (known), a chain on the
+    patient's family name and a _has on one of their codes (with HAPI), and
+    `T?patient=Patient/x&_sort=date` both ways (the set with HAPI, the order
+    against the data)."""
+    by_type = collections.defaultdict(list)
+    for r in loaded:
+        by_type[r["resourceType"]].append(r)
+    sp = {}
+    for e in json.load(open(defs))["entry"]:
+        p = e["resource"]
+        for b in p.get("base", []):
+            sp[(b, p["code"])] = p
+    values = lambda r, name, kind: param_values(r, r["resourceType"], name, kind, sp)  # noqa: E731
+    searches, incs = [], []
+    for pr in sorted(by_type["Patient"], key=lambda r: r["id"])[:SYNTHEA_PATIENTS]:
+        pid = pr["id"]
+        family = next((n["family"] for n in pr.get("name", []) if n.get("family")), None)
+        for rt in sorted(by_type):
+            if (rt, "patient") not in sp:
+                continue
+            mine = [r for r in by_type[rt] if f"Patient/{pid}" in values(r, "patient", "reference")]
+            if not mine:
+                continue
+            ids = {r["id"] for r in mine}
+            searches.append((rt, "patient", "patient", f"Patient/{pid}", ids))
+            incs.append(("Patient", urllib.parse.urlencode([("_id", pid), ("_revinclude", f"{rt}:patient")]),
+                         "_revinclude", {pid}, {f"{rt}/{i}" for i in ids}))
+            if family:
+                searches.append((rt, "patient.family", "chain", escape(family), None))
+            code = next((v for r in mine for v in values(r, "code", "token")), None) if (rt, "code") in sp else None
+            if code:
+                searches.append(("Patient", f"_has:{rt}:patient:code", "_has", code, None))
+            if (rt, "date") in sp:
+                for desc in (False, True):
+                    keys = {}
+                    for r in mine:
+                        ks = [sort_key("date", v) for v in values(r, "date", "date")]
+                        if ks and all(k is not None for k in ks):
+                            keys[r["id"]] = max(ks) if desc else min(ks)
+                    q = urllib.parse.urlencode([("patient", f"Patient/{pid}"), ("_sort", ("-" if desc else "") + "date")])
+                    incs.append((rt, q, "_sort desc" if desc else "_sort", keys, None))
+    return searches, {}, incs
+
+
 # --- compare ------------------------------------------------------------------
 
 PAGE = 100  # both servers' default page size (ci/hapi/application.yaml)
@@ -715,13 +775,16 @@ def explain(p, loaded):
     return None
 
 
-def compare(defs, sazare, hapi, out, baseline=None):
+def compare(defs, sazare, hapi, out, baseline=None, synthea=False):
     lines = [json.loads(line, parse_float=decimal.Decimal) for line in open(os.path.join(out, "loaded.ndjson"))]
     loaded = {f"{r['resourceType']}/{r['id']}" for r in lines}
-    searches, empty, incs = build(defs, lines, sazare, hapi)
-    # The comparison's own searches first; a generated one that repeats one is dropped.
-    seen = set()
-    searches = [s for s in OWN_SEARCHES + searches if (s[0], s[1], s[3]) not in seen and not seen.add((s[0], s[1], s[3]))]
+    if synthea:
+        searches, empty, incs = build_synthea(defs, lines)
+    else:
+        searches, empty, incs = build(defs, lines, sazare, hapi)
+        # The comparison's own searches first; a generated one that repeats one is dropped.
+        seen = set()
+        searches = [s for s in OWN_SEARCHES + searches if (s[0], s[1], s[3]) not in seen and not seen.add((s[0], s[1], s[3]))]
     rows = collections.defaultdict(collections.Counter)
     problems = []  # each: search, kind, who (sazare | HAPI | both: they differ, no known answer)
     readings = set()
@@ -765,7 +828,8 @@ def compare(defs, sazare, hapi, out, baseline=None):
             continue
         # Pages: a longer answer again in pages of 7, the same ids.
         for who, base, got in (("sazare", sazare, a), ("HAPI", hapi, b)):
-            if len(got) > SMALL_PAGE:
+            # More than a hundred pages of 7: already paged at 100, not again.
+            if SMALL_PAGE < len(got) <= SMALL_PAGE * 100:
                 paged, err = all_ids(base, rt, q, SMALL_PAGE)
                 if err or paged != got:
                     problems.append({"search": search + f"&_count={SMALL_PAGE}", "kind": kind, "who": who,
@@ -853,11 +917,12 @@ def compare(defs, sazare, hapi, out, baseline=None):
         print(f"\nDifferences not listed ({len(unexplained)}):")
         for p in unexplained:
             print("-", json.dumps(p, ensure_ascii=False, default=str))
-    stale = [(name, k) for name, known in (("KNOWN_HAPI_DIFFS", KNOWN_HAPI_DIFFS),
+    # The lists are the R4 examples': on Synthea, an entry unused is no news.
+    stale = [] if synthea else [(name, k) for name, known in (("KNOWN_HAPI_DIFFS", KNOWN_HAPI_DIFFS),
                                            ("KNOWN_SAZARE_DEFECTS", KNOWN_SAZARE_DEFECTS))
              for k in known if (name, k) not in used]
-    stale += [("KNOWN_SPEC_READINGS", k) for k in KNOWN_SPEC_READINGS if k not in readings
-              and ("KNOWN_SPEC_READINGS", k) not in used]
+    stale += [] if synthea else [("KNOWN_SPEC_READINGS", k) for k in KNOWN_SPEC_READINGS if k not in readings
+                                 and ("KNOWN_SPEC_READINGS", k) not in used]
     if stale:
         failed = True
         print("\nListed, no longer differing or not followed (remove, or look):")
@@ -880,5 +945,9 @@ if __name__ == "__main__":
         load(*sys.argv[2:])
     elif len(sys.argv) in (6, 7) and sys.argv[1] == "compare":
         sys.exit(compare(*sys.argv[2:]))
+    elif len(sys.argv) == 6 and sys.argv[1] == "synthea-load":
+        load(*sys.argv[2:], own=False)
+    elif len(sys.argv) in (6, 7) and sys.argv[1] == "synthea":
+        sys.exit(compare(*sys.argv[2:], synthea=True))
     else:
         sys.exit(__doc__)
