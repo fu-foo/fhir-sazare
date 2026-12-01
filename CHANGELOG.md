@@ -74,6 +74,19 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   in time, where a date-only value is a UTC day. The index keeps each date's range as
   written too (format 7, a new table `v_wdate`): it is rebuilt in the background on the
   first start, and until then searches are answered in UTC, as before.
+- **Number and quantity bounds are the decimals written**, and **`ne` means none equal**
+  (found by the boundary corpus against the reference written from search.html,
+  `ci/search_reference.py`). A search value's implied range was computed in floating
+  point, so its bounds moved off the decimals they stand for: `probability=0.8`
+  ([0.75, 0.85)) found 0.85 (0.8 + 0.05 is 0.8500000000000001), and
+  `value-quantity=5.4` ([5.35, 5.45)) missed 5.35. The bounds are now computed exactly
+  and rounded once, as a stored value is (`sazare_core::number`; one function for both
+  index versions instead of two copies). `ne` matched a resource with any value
+  outside the range, so a RiskAssessment holding 0.8 and 0.3 was `ne0.8`; it now
+  matches a resource with a value and none equal ("the value for the parameter in the
+  resource is not equal to the provided value"), for numbers, quantities and dates. A
+  quantity's `ne` with a unit looks at the values of that unit ("matches a quantity
+  with the given unit"): 5.4 kg is not `ne5.4|…|mg`, 6 mg is.
 
 ## 0.22.0 — 2026-11-30
 

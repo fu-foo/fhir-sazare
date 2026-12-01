@@ -80,7 +80,9 @@ READINGS = {
     "ne-several": (
         "A resource with several values matches ne only if none of them equals the "
         "search value: 'ne — the value for the parameter in the resource is not equal "
-        "to the provided value' (design/search-compare.md, §3)."),
+        "to the provided value' (design/search-compare.md, §3). For a quantity, among "
+        "its values of the given unit ('matches a quantity with the given unit'): at "
+        "least one, and none equal."),
     "string-punctuation": (
         "'Punctuation and non-significant whitespace (e.g. repeated space characters, "
         "tab vs space) should also be ignored.' Taken as written: punctuation removed, "
@@ -292,6 +294,18 @@ def date_matches(search_value, target):
 
 # --- quantity ---------------------------------------------------------------
 
+def quantity_unit_matches(search_value, target):
+    """The unit part alone: system|code, ||code (the code or the unit), or none."""
+    _, rest = prefixed(search_value)
+    parts = split_escaped(rest, "|")
+    system, code = (parts + ["", ""])[1:3]
+    if system:
+        return target.get("system") == system and (not code or target.get("code") == code)
+    if code:
+        return code in (target.get("code"), target.get("unit"))
+    return True
+
+
 def quantity_matches(search_value, target):
     """'[parameter]=[prefix][number]|[system]|[code] matches a quantity with the
     given unit': the number as a number search; 'GET
@@ -299,15 +313,8 @@ def quantity_matches(search_value, target):
     code (code) or the stated human unit (unit) are \"mg\"'; with neither,
     'irrespective of the unit'. `target`: {value, system, code, unit}."""
     prefix, rest = prefixed(search_value)
-    parts = split_escaped(rest, "|")
-    number, system, code = (parts + ["", ""])[:3]
-    if not number_matches(prefix + number, target["value"]):
-        return False
-    if system:
-        return target.get("system") == system and (not code or target.get("code") == code)
-    if code:
-        return code in (target.get("code"), target.get("unit"))
-    return True
+    number = split_escaped(rest, "|")[0]
+    return number_matches(prefix + number, target["value"]) and quantity_unit_matches(search_value, target)
 
 
 # --- string -----------------------------------------------------------------
@@ -347,7 +354,11 @@ def resource_matches(kind, search_value, targets):
         alt = alt if kind == "string" else alt
         prefix, _ = prefixed(alt) if kind != "string" else ("eq", alt)
         if prefix == "ne":
-            if targets and all(MATCHERS[kind](alt, t) for t in targets):
+            # READINGS['ne-several']: of the values (of the unit, for a
+            # quantity), at least one, and none eq.
+            eq = "eq" + alt[2:]
+            cands = [t for t in targets if kind != "quantity" or quantity_unit_matches(alt, t)]
+            if cands and not any(MATCHERS[kind](eq, t) for t in cands):
                 return True
         elif any(MATCHERS[kind](alt, t) for t in targets):
             return True
@@ -453,6 +464,15 @@ def selftest():
     check("5.4 irrespective of the unit", quantity_matches("5.4", {"value": 5.4, "code": "kg"}), True)
     check("le5.4|ucum|mg", quantity_matches("le5.4|http://unitsofmeasure.org|mg", dict(mg, value=5.4)), True)
     check("ap5.4|ucum|mg (within 10%)", quantity_matches("ap5.4|http://unitsofmeasure.org|mg", dict(mg, value=5.9)), True)
+    # READINGS['ne-several']: none equal, among the values of the unit.
+    kg = dict(mg, code="kg", unit="kg")
+    check("ne 5.4 mg / 5.4 kg (no mg)", resource_matches("quantity", "ne5.4|http://unitsofmeasure.org|mg", [kg]), False)
+    check("ne 5.4 mg / 6 mg", resource_matches("quantity", "ne5.4|http://unitsofmeasure.org|mg", [dict(mg, value=6)]), True)
+    check("ne 5.4 mg / 6 mg and 5.4 kg", resource_matches("quantity", "ne5.4|http://unitsofmeasure.org|mg", [dict(mg, value=6), kg]), True)
+    check("ne 5.4 mg / 6 mg and 5.4 mg", resource_matches("quantity", "ne5.4|http://unitsofmeasure.org|mg", [dict(mg, value=6), mg]), False)
+    check("ne0.8 / 0.8 and 0.3", resource_matches("number", "ne0.8", ["0.8", "0.3"]), False)
+    check("ne0.8 / 0.3", resource_matches("number", "ne0.8", ["0.3"]), True)
+    check("ne0.8 / none", resource_matches("number", "ne0.8", []), False)
 
     # string (3.1.1.4.8).
     check("given=eve", [string_matches("eve", g) for g in ("Eve", "Evelyn", "Severine")], [True, True, False])
