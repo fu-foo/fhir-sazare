@@ -212,7 +212,7 @@ thread_local! {
     /// v2's readings: `ne` on a date, number or quantity is a value not `eq`
     /// (of the given unit, for a quantity); a date's `ge`/`le` by the prefix
     /// table. v1: `ne` outside the range, any unit; `ge`/`le` by overlap.
-    static NE_NONE_EQUAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static V2_RANGE_READINGS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The model's range of a date as written: the zone after the time (`Z`,
@@ -305,7 +305,7 @@ fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
         let v = v.as_str();
         let p = &SearchParameter { prefix, ..p.clone() };
         let ranged = matches!(p.param_type, SearchParamType::Date | SearchParamType::Number | SearchParamType::Quantity);
-        if ranged && p.prefix.as_deref() == Some("ne") && NE_NONE_EQUAL.with(|f| f.get()) {
+        if ranged && p.prefix.as_deref() == Some("ne") && V2_RANGE_READINGS.with(|f| f.get()) {
             // A value (of the unit, for a quantity) not eq: any of them.
             let eq = SearchParameter { prefix: Some("eq".into()), value: v.to_string(), ..p.clone() };
             let of_unit: Entries = entries
@@ -363,7 +363,7 @@ fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
                 // The prefix table (v2): ge is "the range above ... overlaps
                 // ... or the range of the search value fully contains" the
                 // target; v1 took any overlap with the search value or after.
-                let table = NE_NONE_EQUAL.with(|f| f.get());
+                let table = V2_RANGE_READINGS.with(|f| f.get());
                 let inside = s >= qs && e <= qe;
                 match p.prefix.as_deref().unwrap_or("eq") {
                     "ne" => s < qs || e > qe,
@@ -597,7 +597,7 @@ enum Which {
 fn run(which: Which, seed: u64, patients: usize, observations: usize, queries: usize) {
     FOLD_ACCENTS.with(|f| f.set(matches!(which, Which::V2)));
     AS_WRITTEN.with(|f| f.set(matches!(which, Which::V2)));
-    NE_NONE_EQUAL.with(|f| f.set(matches!(which, Which::V2)));
+    V2_RANGE_READINGS.with(|f| f.set(matches!(which, Which::V2)));
     let mut rng = Rng(seed.max(1));
     let registry = SearchParamRegistry::new();
     let resources = dataset(&mut rng, patients, observations, matches!(which, Which::V2));
@@ -685,7 +685,7 @@ fn sort_key(entries: &Entries, param: &str, descending: bool) -> Option<String> 
 fn run_sorted(which: Which, seed: u64, patients: usize, observations: usize, queries: usize) {
     FOLD_ACCENTS.with(|f| f.set(matches!(which, Which::V2)));
     AS_WRITTEN.with(|f| f.set(matches!(which, Which::V2)));
-    NE_NONE_EQUAL.with(|f| f.set(matches!(which, Which::V2)));
+    V2_RANGE_READINGS.with(|f| f.set(matches!(which, Which::V2)));
     let mut rng = Rng(seed.max(1));
     let registry = SearchParamRegistry::new();
     let resources = dataset(&mut rng, patients, observations, matches!(which, Which::V2));
