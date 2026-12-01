@@ -19,6 +19,21 @@ pub enum StringMatch {
     Contains,
 }
 
+/// The range of an indexed date value: a date, dateTime or instant spans
+/// its precision; a Period (or a Timing's outer limits), written by the
+/// extractor as `start/end`, from its start to its end, either side open
+/// when missing (i64::MIN, i64::MAX). `None`: not a date.
+pub fn indexed_date_range(value: &str) -> Option<(i64, i64)> {
+    match value.split_once('/') {
+        Some(("", "")) => None,
+        Some((lo, hi)) => Some((
+            if lo.is_empty() { i64::MIN } else { fhir_date_range(lo)?.0 },
+            if hi.is_empty() { i64::MAX } else { fhir_date_range(hi)?.1 },
+        )),
+        None => fhir_date_range(value),
+    }
+}
+
 /// Escape SQL LIKE metacharacters (`%`, `_`, and the `\` escape char itself) in
 /// a user-supplied value so they are matched literally under `ESCAPE '\'`.
 fn escape_like(s: &str) -> String {
@@ -288,22 +303,7 @@ impl V1Index {
         // "start/end"; a plain date/dateTime spans a single precision window.
         let (date_start, date_end): (Option<i64>, Option<i64>) = if param_type == "date" {
             match value_string {
-                Some(s) => {
-                    if let Some((lo, hi)) = s.split_once('/') {
-                        let start = fhir_date_range(lo).map(|(a, _)| a);
-                        let end = if hi.is_empty() {
-                            Some(i64::MAX)
-                        } else {
-                            fhir_date_range(hi).map(|(_, b)| b)
-                        };
-                        (start, end)
-                    } else {
-                        match fhir_date_range(s) {
-                            Some((a, b)) => (Some(a), Some(b)),
-                            None => (None, None),
-                        }
-                    }
-                }
+                Some(s) => indexed_date_range(s).map_or((None, None), |(a, b)| (Some(a), Some(b))),
                 None => (None, None),
             }
         } else {

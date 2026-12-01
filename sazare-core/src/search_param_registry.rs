@@ -278,7 +278,10 @@ fn common_fhir_params() -> Vec<SearchParamDef> {
         },
         SearchParamDef {
             name: "_profile".to_string(),
-            param_type: SearchParamType::Token,
+            // A uri (R4): matched as the text written, `url|version` with
+            // it — the reference kind's exact match for an absolute URL. As
+            // a token, the `|` of a version was taken for `system|code`.
+            param_type: SearchParamType::Reference,
             path: vec!["meta".to_string(), "profile".to_string()],
             extraction: ExtractionMode::UriArray,
             aliases: vec![],

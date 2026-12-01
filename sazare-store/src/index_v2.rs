@@ -442,19 +442,10 @@ impl IndexV2 {
                 self.conn.prepare_cached("INSERT OR IGNORE INTO v_string (pid, norm, rid, exact) VALUES (?1, ?2, ?3, ?4)")?.execute(params![pid, sazare_core::search_param::fold_string(value), rid, value])?;
             }
             "date" => {
-                let (lo, hi) = match value.split_once('/') {
-                    Some((a, b)) => (
-                        fhir_date_range(a).map(|r| r.0),
-                        if b.is_empty() { Some(i64::MAX) } else { fhir_date_range(b).map(|r| r.1) },
-                    ),
-                    None => match fhir_date_range(value) {
-                        Some((a, b)) => (Some(a), Some(b)),
-                        None => (None, None),
-                    },
-                };
-                let (Some(lo), Some(hi)) = (lo, hi) else { return Ok(false) };
+                let Some((lo, hi)) = crate::sqlite_index::indexed_date_range(value) else { return Ok(false) };
                 self.conn.prepare_cached("INSERT OR IGNORE INTO v_date (pid, lo, hi, rid) VALUES (?1, ?2, ?3, ?4)")?.execute(params![pid, lo, hi, rid])?;
-                if hi != i64::MAX {
+                // The span `ap` reaches back by: closed ranges only.
+                if lo != i64::MIN && hi != i64::MAX {
                     self.conn.prepare_cached("UPDATE param SET max_span = ?2 WHERE pid = ?1 AND max_span < ?2")?.execute(params![pid, hi - lo])?;
                 }
             }
@@ -1165,9 +1156,11 @@ impl IndexV2 {
                     "le" => ("lo < ?", vec![qe], None),
                     "sa" => ("lo >= ?", vec![qe], None),
                     "eb" => ("hi <= ?", vec![qs], Some("v_date_h")),
+                    // Overlaps: a closed range starts at most `span` before;
+                    // an open one is found by its other side.
                     "ap" => (
-                        "((lo >= ? AND lo < ? AND hi > ?) OR (hi = 9223372036854775807 AND lo < ?))",
-                        vec![qs.saturating_sub(span), qe, qs, qe],
+                        "((lo >= ? AND lo < ? AND hi > ?) OR (hi = 9223372036854775807 AND lo < ?) OR (lo = -9223372036854775808 AND hi > ?))",
+                        vec![qs.saturating_sub(span), qe, qs, qe, qs],
                         None,
                     ),
                     _ => ("lo >= ? AND hi <= ?", vec![qs, qe], None),

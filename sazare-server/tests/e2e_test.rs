@@ -947,6 +947,37 @@ async fn test_repeated_date_params_are_anded() {
     assert_eq!(bundle["total"], 1, "repeated date params must AND, not last-wins");
 }
 
+/// `_profile` is a uri: the text as written, a version with it (`url|1.0`
+/// was read as a token's `system|code`). A Period with only an end is open
+/// before it: found by `lt`, and by `ge` a date before its end.
+#[tokio::test]
+async fn test_profile_with_version_and_period_with_only_an_end() {
+    let (base_url, _dir) = start_test_server().await;
+    let client = reqwest::Client::new();
+    let p = "http://example.org/StructureDefinition/sc-p";
+    for (id, profile) in [("versioned", format!("{p}|1.0")), ("plain", p.to_string())] {
+        create(&client, &base_url, "Patient", &json!({"resourceType": "Patient", "id": id, "meta": {"profile": [profile]}})).await;
+    }
+    create(&client, &base_url, "Encounter", &json!({"resourceType": "Encounter", "id": "ended", "status": "finished",
+        "class": {"code": "AMB"}, "period": {"end": "2013-04-14"}})).await;
+    let ids = |query: String| {
+        let client = client.clone();
+        let base_url = base_url.clone();
+        async move {
+            let bundle: Value = client.get(format!("{base_url}/{query}")).send().await.unwrap().json().await.unwrap();
+            let mut ids: Vec<String> = bundle["entry"].as_array().into_iter().flatten()
+                .map(|e| e["resource"]["id"].as_str().unwrap().to_string()).collect();
+            ids.sort();
+            ids
+        }
+    };
+    assert_eq!(ids(format!("Patient?_profile={p}%7C1.0")).await, ["versioned"]);
+    assert_eq!(ids(format!("Patient?_profile={p}")).await, ["plain"]);
+    assert_eq!(ids("Encounter?date=ge2013-01-01".into()).await, ["ended"]);
+    assert_eq!(ids("Encounter?date=lt1900-01-01".into()).await, ["ended"]);
+    assert_eq!(ids("Encounter?date=gt2013-04-14".into()).await, Vec::<String>::new());
+}
+
 #[tokio::test]
 async fn test_if_match_conflict_is_412() {
     let (base_url, _dir) = start_test_server().await;

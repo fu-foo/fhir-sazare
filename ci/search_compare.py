@@ -87,22 +87,6 @@ KNOWN_SAZARE_DEFECTS = {
     "Observation?date=1931-01-02": "1931-01-01T23:30-05:00 is found on 1931-01-02 (its UTC date)",
     "Observation?date=1931-01-01T23:30:00": "a time without a zone isn't compared with the time as written",
     "Observation?date=1931-01-02T04:30:00": "a time without a zone is compared with the UTC time",
-    # _profile is a uri (R4) handled as a token: the | of a version is taken
-    # for system|code, so a profile declared with its version isn't found.
-    "Patient?_profile=http://example.org/StructureDefinition/sc-p|1.0":
-        "a profile declared with its version (url|1.0) isn't found (found by Carbon's review)",
-    # A Period with an end and no start ("Implicitly, a missing lower
-    # boundary is 'less than' any actual date") is found by no date search.
-    "CarePlan?date=ge2011-06-26": "a Period with only an end (CarePlan/example) isn't found",
-    "CarePlan?date=ge2013-01-01T10:30:00+00:00": "a Period with only an end (CarePlan/example) isn't found; "
-        "CarePlan/f002 likewise",
-    "CarePlan?date=ge2013-04-14": "a Period with only an end isn't found (CarePlan/example, f002, gpvisit, preg)",
-    # Timing: "only the outer limits matter" — its boundsPeriod isn't indexed.
-    "CarePlan?activity-date=ge2012-07-23": "a Timing's bounds aren't indexed (CarePlan/preg)",
-    "CarePlan?activity-date=ge2013-01-01T10:38:00+00:00": "a Timing's bounds aren't indexed (CarePlan/preg)",
-    # "Date parameters may be used with ... date, dateTime, instant, Period,
-    # Timing": scheduledString is none of them, but is indexed as a date.
-    "CarePlan?activity-date=2011-06-27T09:30:10+01:00": "a string (scheduledString) indexed as a date",
 }
 
 # Resources of the comparison's own: values with the characters search escapes

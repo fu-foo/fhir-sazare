@@ -844,11 +844,11 @@ fn infer_with_registry(
         "identifier" | "code" | "status" | "gender" | "intent"
         | "vaccine-code" | "clinical-status" | "type" | "category"
         | "priority" | "requisition"
-        | "_id" | "_profile" | "_tag" | "_security" => SearchParamType::Token,
+        | "_id" | "_tag" | "_security" => SearchParamType::Token,
         "name" | "family" | "given" | "address" => SearchParamType::String,
         "birthdate" | "date" | "period" | "_lastUpdated" => SearchParamType::Date,
         "subject" | "patient" | "encounter" | "owner"
-        | "requester" => SearchParamType::Reference,
+        | "requester" | "_profile" => SearchParamType::Reference,
         _ => SearchParamType::String,
     }
 }
@@ -1041,7 +1041,8 @@ mod tests {
         assert_eq!(query.parameters.len(), 1);
         assert_eq!(query.parameters[0].name, "_profile");
         assert_eq!(query.parameters[0].value, "http://example.org/StructureDefinition/A");
-        assert_eq!(query.parameters[0].param_type, SearchParamType::Token);
+        // A uri, matched as written (`url|1.0` with its version): the reference kind.
+        assert_eq!(query.parameters[0].param_type, SearchParamType::Reference);
     }
 
     #[test]
