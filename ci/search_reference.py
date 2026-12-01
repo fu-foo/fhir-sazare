@@ -47,6 +47,10 @@ READINGS = {
         "100.5), '100.00' [99.995, 100.005), '5.40e-3' 0.0054 ± 0.000005, as search.html "
         "says. Its own '1e2 ... [95 ... 105)' disagrees ('1 significant figures' is ± 50): "
         "the rule is taken, that example is not."),
+    "sa-eb-integers": (
+        "'sa (starts-after) and eb (ends-before) are not used with integer values but are "
+        "used for decimals.' Not used is not refused: on an integer, sa is gt and eb is lt "
+        "(the value a point). Decided by the maintainer, 2026-12-01."),
     "ap": (
         "ap: 'the recommended value for the approximation is 10% of the stated value (or "
         "for a date, 10% of the gap between now and the date), but systems may choose "
