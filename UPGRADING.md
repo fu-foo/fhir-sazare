@@ -51,8 +51,8 @@ into `data_dir`, delete every `search_index*` file — the index generations
 ### To 0.23.0
 
 - **The search index is rebuilt once, in the background**: the search parameters are
-  generated from R4 and US Core, and the index format changed (7: each date is kept
-  both in UTC and as written). `resources.sqlite` is unchanged. As before, the old index
+  generated from R4 and US Core, and the index format changed (8: each date is kept
+  both in UTC and as written; a fraction spans its digits, an instant is a point). `resources.sqlite` is unchanged. As before, the old index
   answers until the switch; until then dates are compared in UTC, as in 0.22, and what
   only the new index holds (an `alias`, a Timing's bounds, …) isn't found yet. Plan disk
   space for the old and the new index side by side. Keeping each date twice makes the
@@ -75,6 +75,10 @@ into `data_dir`, delete every `search_index*` file — the index generations
 - **To go back**, follow the procedure above (restore the backup, delete every
   `search_index*` file). Started on the new index instead, 0.22 rebuilds it again in the
   background (the format is part of what it compares), answering in UTC meanwhile.
+- **Number and date searches find a little differently at the edges** (see the
+  CHANGELOG, Fixed): bounds are the decimals written (`probability=0.8` no longer finds
+  0.85), `ne` leaves out a resource with any value equal, and a fraction of a second
+  spans its digits.
 
 ### To 0.22.0
 
