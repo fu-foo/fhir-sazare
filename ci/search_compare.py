@@ -286,7 +286,13 @@ def balanced(s):
     return d == 0
 
 
-def walk(node, segs, ty):
+# "Date parameters may be used with the following data types: date, dateTime,
+# instant, Period, Timing" (search.html, date): a choice reached without its
+# type is read as a date only in these.
+DATE_CHOICES = ("Date", "DateTime", "Instant", "Period", "Timing")
+
+
+def walk(node, segs, ty, choices=None):
     if not segs:
         yield node
         return
@@ -297,12 +303,13 @@ def walk(node, segs, ty):
         keys = [seg] if seg in item else []
         if not rest and ty:
             keys = [seg + ty[0].upper() + ty[1:]] if seg + ty[0].upper() + ty[1:] in item else []
-        elif not keys:  # a choice reached without `as`: every type of it
-            keys = [k for k in item if k.startswith(seg) and k[len(seg):][:1].isupper()]
+        elif not keys:  # a choice reached without `as`: every type of it (of `choices`)
+            keys = [k for k in item if k.startswith(seg) and k[len(seg):][:1].isupper()
+                    and (choices is None or k[len(seg):] in choices)]
         for k in keys:
             v = item[k]
             for x in v if isinstance(v, list) else [v]:
-                yield from walk(x, rest, ty)
+                yield from walk(x, rest, ty, choices)
 
 
 def escape(v):
@@ -446,7 +453,68 @@ def build(defs, loaded, sazare, hapi):
                 known = None if with_it is None else ({r["id"] for r in by_type[rt]} - with_it if flag == "true" else with_it)
                 searches.append((rt, f"{name}:missing", f"{kind} :missing", flag, known))
     searches += chains(by_type, values_by, caps)
-    return searches, empty, includes(by_type, values_by, caps, holders)
+    return searches, empty, includes(by_type, values_by, caps, holders) + sorts(values_by, caps)
+
+
+def sort_key(kind, value):
+    """A searched value's sort key, from the data: a date's start (UTC), a
+    number or quantity's value, a token's code; None where not checked."""
+    import search_reference as ref
+    try:
+        if kind == "date":
+            return ref.date_range(value[2:] if value.startswith("ge") else value)[0]
+        if kind == "number":
+            return decimal.Decimal(value)
+        if kind == "quantity":
+            return decimal.Decimal(re.split(r"(?<!\\)\|", value)[0])
+        if kind == "token":
+            return re.sub(r"\\(.)", r"\1", re.split(r"(?<!\\)\|", value)[-1])
+    except (ValueError, decimal.InvalidOperation):
+        return None
+    return None
+
+
+def sorts(values_by, caps):
+    """_sort on each sortable parameter both list, ascending and descending
+    (design §5): the set compared with HAPI; the order checked against the
+    keys known from the data, "the item in the set of multiple parameters that
+    comes earliest in the specified sort order" (search.html, Sorting) —
+    the least ascending, the greatest descending — among the resources with
+    a value (where those without one go is not said). Strings: the set only.
+    (type, query, form, keys by id or None, None)."""
+    out = []
+    for (rt, name), by_id in sorted(values_by.items()):
+        kind = caps[0].get(rt, {}).get(name)
+        if kind not in ("date", "number", "quantity", "token", "string") or name not in caps[1].get(rt, {}):
+            continue
+        if sum(1 for v in by_id.values() if v) < 2:
+            continue
+        for desc in (False, True):
+            keys = None
+            if kind != "string":
+                keys = {}
+                for rid, vals in by_id.items():
+                    ks = [sort_key(kind, v) for v in vals]
+                    if vals and all(k is not None for k in ks):
+                        keys[rid] = max(ks) if desc else min(ks)
+                    elif vals:
+                        keys = None  # a value the key can't be read from: the set only
+                        break
+            q = urllib.parse.urlencode([("_sort", ("-" if desc else "") + name)])
+            out.append((rt, q, "_sort desc" if desc else "_sort", keys, None))
+    return out
+
+
+def ordered_ids(base, rt, query):
+    """The ids of the matches in the order given, over every page."""
+    url, ids = f"{base}/{rt}?{query}", []
+    while url:
+        s, b = request("GET", url)
+        if s != 200 or not isinstance(b, dict) or b.get("resourceType") != "Bundle":
+            return None, why(s, b)
+        ids += [e["resource"]["id"] for e in b.get("entry", []) if e.get("search", {}).get("mode", "match") == "match"]
+        url = next((link["url"] for link in b.get("link", []) if link["relation"] == "next"), None)
+    return ids, None
 
 
 def includes(by_type, values_by, caps, holders):
@@ -544,7 +612,7 @@ def param_values(r, rt, name, kind, sp):
     if (rt, name) in sp and sp[(rt, name)].get("expression"):
         vals = []
         for segs, ty, target in parts(sp[(rt, name)]["expression"], rt):
-            for v in walk(r, segs, ty):
+            for v in walk(r, segs, ty, DATE_CHOICES if kind == "date" else None):
                 if target and kind == "reference":
                     ref = v.get("reference", "") if isinstance(v, dict) else ""
                     if not ref.startswith(target + "/"):
@@ -709,6 +777,26 @@ def compare(defs, sazare, hapi, out, baseline=None):
     # the answer known from the data.
     for rt, q, kind, want, want_inc in incs:
         search = f"{rt}?{q}"
+        if kind.startswith("_sort"):
+            row = rows[kind]
+            row["searches"] += 1
+            a, ea = ordered_ids(sazare, rt, q)
+            b, eb = ordered_ids(hapi, rt, q)
+            if ea or eb or set(a) != set(b):
+                problems.append({"search": search, "kind": kind, "who": "sazare" if ea else "HAPI" if eb else "both",
+                                 "sazare": ea or sorted(set(a) - set(b or []))[:10],
+                                 "HAPI": eb or sorted(set(b) - set(a or []))[:10]})
+                continue
+            if want is not None:
+                seq = [want[i] for i in a if i in want]
+                desc = kind.endswith("desc")
+                bad = next((j for j in range(1, len(seq)) if (seq[j] > seq[j - 1] if desc else seq[j] < seq[j - 1])), None)
+                if bad is not None:
+                    problems.append({"search": search, "kind": kind, "who": "sazare",
+                                     "order": f"{[i for i in a if i in want][bad - 1:bad + 1]} out of order"})
+                    continue
+            row["checked: same as HAPI"] += 1
+            continue
         row = rows[kind]
         row["searches"] += 1
         ok = True
