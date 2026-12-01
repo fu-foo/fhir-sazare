@@ -276,8 +276,11 @@ results.
    none equals. Where sazare reads otherwise, that is a defect to fix, not a listed
    reading. The reference is reviewed against search.html before it is compared with
    sazare (§7). Deferred (the maintainer, 2026-12-01: no reviewer available): it was
-   compared with sazare unreviewed, and reviewed after 0.23.0 (2026-12-01, sazare's
-   code unread). The review found two bugs in the reference (a string's alternatives
+   compared with sazare unreviewed, and reviewed after 0.23.0 (2026-12-01) by an AI in
+   a separate session — Claude Opus, the family of the reference's author, sazare's code
+   unread, search.html read through a page-fetching tool's summaries. It halves the
+   "same hand" risk (§7), no more: a person's review is still owed, the `READINGS`
+   first. The review found two bugs in the reference (a string's alternatives
    and escapes; a quantity's escapes removed twice), a reading explained by the wrong
    sentence (where a date's range above starts: kept, the explanation rewritten), one
    listed that wasn't one (`date-ge-le`), a Timing never tried, and corpus gaps; all
