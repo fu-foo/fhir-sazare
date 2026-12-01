@@ -104,7 +104,7 @@ pub fn base_url_from_headers(headers: &HeaderMap) -> String {
 /// Merge versionId + lastUpdated into a resource's `meta` object, preserving
 /// any caller-provided fields (profile, tag, security, source, extension).
 pub fn merge_version_meta(obj: &mut serde_json::Map<String, Value>, version_id: &str) {
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = sazare_core::date::now_instant();
     let meta_entry = obj
         .entry("meta".to_string())
         .or_insert_with(|| Value::Object(serde_json::Map::new()));

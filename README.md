@@ -169,7 +169,9 @@ docker run -p 8080:8080 -v sazare-data:/data --log-opt max-size=50m --log-opt ma
   ghcr.io/fu-foo/fhir-sazare:0.23
 ```
 
-(The `--log-opt`s cap the log Docker keeps; `docker-compose.yml` sets the same.)
+(The `--log-opt`s cap the log Docker keeps; `docker-compose.yml` sets the same.) Add
+`-e TZ=Asia/Tokyo` (your zone) so that `meta.lastUpdated` is written in local time: a
+container's zone is UTC otherwise (see Dates and time zones, below).
 
 Tags: `latest` is the newest release, `0.23` the newest 0.23.x, `0.23.0` exactly that
 release, and `edge` the newest `main` (unreleased).
@@ -562,6 +564,18 @@ not by `date=2025-12-31`. A search value with an offset (`Z`, `+09:00`) is a poi
 time, compared with each value's point in time; a date-only value then is a UTC day
 (search.html leaves that case open; listed in the search comparison's
 `KNOWN_SPEC_READINGS`). Before 0.23 every date was compared in UTC.
+
+sazare writes `meta.lastUpdated` with the host's offset (`2026-01-01T08:30:00.123456+09:00`;
+the zone of the operating system, `TZ` in a container), so `_lastUpdated=2026-01-01` finds
+the updates of that local day. A value written in UTC (`Z`) by another system is compared
+as written, in UTC.
+
+**"On a day" is `ge` and `le`, not `eq`:** `date=2013-02-01` is `eq`, "the range of the
+search value fully contains the range of the target value" — a value inside that day. An
+Encounter from 31 January to 3 February, or a medication schedule over those days, isn't
+inside it; to find what is happening on 1 February, search
+`date=ge2013-02-01&date=le2013-02-01` (or `date=ap2013-02-01`, overlap; HAPI FHIR answers
+the `ge`/`le` form, not `ap` on dates).
 
 CI compares search with HAPI FHIR (`ci/search_compare.py`, `design/search-compare.md`):
 the R4 examples loaded into both, searches for the parameters both list with values found

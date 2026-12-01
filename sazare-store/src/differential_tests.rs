@@ -908,3 +908,31 @@ fn a_code_has_the_system_of_its_value_set() {
     assert!(found("status=|active").is_empty());
     assert!(found("status=http://example.org/other|active").is_empty());
 }
+
+/// `meta.lastUpdated` written with the host's offset is found by
+/// `_lastUpdated=<the local date>`: compared as written. Written in UTC, a
+/// morning update in Japan was the day before.
+#[test]
+fn last_updated_found_on_the_local_day() {
+    let registry = SearchParamRegistry::new();
+    let index = IndexV2::open(":memory:").unwrap();
+    let obs = |id: &str, at: &str| json!({"resourceType": "Observation", "id": id, "status": "final",
+        "code": {"text": "x"}, "meta": {"lastUpdated": at}});
+    // The same instant, written in Tokyo and in UTC.
+    let resources = [obs("local", "2026-01-01T08:30:00.123456+09:00"), obs("utc", "2025-12-31T23:30:00.123456Z")];
+    let updates: Vec<IndexUpdate> = resources
+        .iter()
+        .map(|r| IndexUpdate { resource_type: "Observation".into(), resource_id: r["id"].as_str().unwrap().into(),
+            entries: IndexBuilder::extract_indices_with_registry(&registry, "Observation", r), text: resource_text(r) })
+        .collect();
+    index.replace_many(&updates).unwrap();
+    let found = |q: &str| -> BTreeSet<String> {
+        let q = SearchQuery::parse_with_registry(q, Some("Observation"), &registry).unwrap();
+        index.search("Observation", &q).unwrap().into_iter().collect()
+    };
+    let set = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+    assert_eq!(found("_lastUpdated=2026-01-01"), set(&["local"]));
+    assert_eq!(found("_lastUpdated=2025-12-31"), set(&["utc"]));
+    // With a zone, the point in time: both.
+    assert_eq!(found("_lastUpdated=2025-12-31T23:30:00Z"), set(&["local", "utc"]));
+}

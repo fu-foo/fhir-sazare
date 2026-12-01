@@ -6,6 +6,17 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Behavior changes
+- **`meta.lastUpdated` is written in the host's time zone** (`2026-01-01T08:30:00.123456+09:00`,
+  to the microsecond), and so is an export's `transactionTime`: one function writes every
+  instant sazare writes (six wrote `Utc::now()` apart). The point in time is the same; a
+  search by date without a zone, compared with the value as written (0.23), now finds an
+  update on its local day — written in UTC, `_lastUpdated=2026-01-01` missed a morning
+  update in Japan and found an evening one in New York on the next day. The zone is the
+  operating system's (`TZ`); the Docker image now carries the time-zone data, and a
+  container is UTC unless `TZ` is set (README, docker-compose.yml). Found in the
+  maintainer's review of the search readings.
+
 ### Added
 - The search reference (`ci/search_reference.py`) reviewed against search.html by an AI in
   a separate session (Claude Opus, the family of its author; sazare's code unread). Not
@@ -15,8 +26,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   kept, the ranges table's example cited), and the corpus's gaps — the day after a
   Period's end, strings with commas and escapes, a quantity system with a bar, integers,
   Timings (1,629 → 1,893 searches). sazare answers every one as the corrected reference
-  does; nothing in sazare changed. The search comparison names the parameters whose
-  prefixes it can't search.
+  does. The search comparison names the parameters whose prefixes it can't search.
+- README: "on a day" is `ge` and `le` (or `ap`), not `eq`, which means "inside that day";
+  `meta.lastUpdated` and the time zone it's written in.
 
 ## 0.23.0 — 2026-12-01
 
