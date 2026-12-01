@@ -141,6 +141,9 @@ def contains(outer, inner):
     """'the range of the search value fully contains the range of the target value'"""
     if inner[0] is None or inner[1] is None:
         return False
+    if inner[0] == inner[1]:
+        # A point (an instant): inside [lo, hi) when lo <= p < hi, not at hi.
+        return (outer[0] is None or outer[0] <= inner[0]) and (outer[1] is None or inner[0] < outer[1])
     return (outer[0] is None or outer[0] <= inner[0]) and (outer[1] is None or inner[1] <= outer[1])
 
 
@@ -420,6 +423,9 @@ def selftest():
     # An instant: width 0.
     check("instant", date_range("2013-01-14T10:00:00Z", instant=True), (date_range("2013-01-14T10:00:00Z")[0],) * 2)
     check("eq a second / instant", date_matches("eq2013-01-14T10:00:00Z", ("instant", "2013-01-14T10:00:00.5Z")), True)
+    # An instant at the end of the search range is outside it ([09:59:59, 10:00:00)).
+    check("eq the second before / instant", date_matches("eq2013-01-14T09:59:59Z", ("instant", "2013-01-14T10:00:00Z")), False)
+    check("le the second before / instant", date_matches("le2013-01-14T09:59:59Z", ("instant", "2013-01-14T10:00:00Z")), False)
     check("fraction's precision", date_range("2013-01-14T10:00:00.5Z")[1] - date_range("2013-01-14T10:00:00.5Z")[0], 100_000)
     # READINGS['date-zone'] (decision 3).
     jp = dt("2026-01-01T08:00:00+09:00")
