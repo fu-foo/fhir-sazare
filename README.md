@@ -567,10 +567,18 @@ CI compares search with HAPI FHIR (`ci/search_compare.py`, `design/search-compar
 the R4 examples loaded into both, searches for the parameters both list with values found
 in the data, the ids of the matches over all pages (and in pages of 7), and a few
 resources of its own with known answers. The values are searched as the data writes them
-(a date as written, a Period by its start with `ge`, a number or quantity equal); other
-prefixes, the modifiers, and a token's code alone, `|code` or `system|` aren't compared
-yet. Each difference is listed with why — HAPI's, a reading of search.html where it says
-two things, or a sazare defect still to fix (`KNOWN_SAZARE_DEFECTS`).
+(a date as written, a Period by its start with `ge`, a number or quantity equal), and in
+their other forms: a string with `:exact` and `:contains`, a token's code alone, its system
+alone (`system|`) and `:not`, a reference with its type (`subject:Patient=id`), and every
+parameter with `:missing`. From the references in the data: chains, typed and untyped,
+`_has`, and `_include`/`_revinclude` (the included resources compared too); and `_sort` on
+each sortable parameter, ascending and descending (the set with HAPI's, the order against
+the values in the data; for strings the set only). Where the answer follows from the data
+(a reference as written, `:missing` on meta or a reference, an include), both servers are
+checked against it. A `|code` without a system and the prefixes other than the value as
+written aren't compared yet (the prefixes are, apart, in the boundary corpus below). Each
+difference is listed with why — HAPI's, a reading of search.html where it says two things,
+or a sazare defect still to fix (`KNOWN_SAZARE_DEFECTS`).
 
 The range rules are checked apart, against a reference written from search.html
 (`ci/search_reference.py`, its examples its first tests; where search.html says two
