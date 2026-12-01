@@ -499,8 +499,10 @@ fn query(rng: &mut Rng, resource_type: &str, patients: usize) -> String {
             }
             ("Patient", _) => format!("{}:{}={}", rng.pick(&["gender", "birthdate", "family"]), rng.pick(&["missing", "missing", "not"]),
                                      rng.pick(&["true", "false"])).replace(":not=true", ":not=male").replace(":not=false", ":not=female")
-                                     // A date's :not takes a date (a word is a 400 now).
-                                     .replace("birthdate:not=male", "birthdate:not=1980").replace("birthdate:not=female", "birthdate:not=1990-05"),
+                                     // :not is R4's on tokens only (a date's or a string's
+                                     // is a 400): those become :missing.
+                                     .replace("birthdate:not=male", "birthdate:missing=true").replace("birthdate:not=female", "birthdate:missing=false")
+                                     .replace("family:not=male", "family:missing=true").replace("family:not=female", "family:missing=false"),
             (_, 0) => format!("status={}", if rng.chance(30) { "final,amended".into() } else { rng.pick(STATUSES).to_string() }),
             (_, 1) => match rng.below(4) {
                 0 => format!("code={LOINC}|{}", rng.pick(CODES)),
@@ -842,8 +844,9 @@ fn ne_is_any_value_not_equal_and_bounds_are_exact() {
     };
     let set = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
     assert_eq!(found("RiskAssessment", "probability=ne0.8"), set(&["edge", "low", "two"]));
-    // "None equal" is :not.
-    assert_eq!(found("RiskAssessment", "probability:not=0.8"), set(&["edge", "low"]));
+    // "None equal" has no form in R4: :not is a token's, refused on a number.
+    let not = SearchQuery::parse_with_registry("probability:not=0.8", Some("RiskAssessment"), &registry);
+    assert!(not.is_err_and(|e| e.to_string().contains("on tokens")), "a number's :not is a 400");
     assert_eq!(found("RiskAssessment", "probability=eq0.8"), set(&["two"]));
     assert_eq!(found("Observation", &format!("value-quantity=ne5.4|{ucum}|mg")), set(&["six"]));
     assert_eq!(found("Observation", "value-quantity=ne5.4"), set(&["six"]));

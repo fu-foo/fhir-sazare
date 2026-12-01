@@ -65,11 +65,14 @@ Know these before you rely on sazare:
 - **FHIR R4 (4.0.1) only.** No R4B / R5.
 - **Search:** every R4 parameter of type string, token, date, reference, number and
   quantity for every R4 resource type, with `:exact`, `:contains`, `:missing`,
-  `:not` and a reference's type (`subject:Patient`); chains up to 4 hops; one level of
+  `:not` (on tokens, as R4 defines it) and a reference's type (`subject:Patient`); chains
+  up to 4 hops; one level of
   `_has`. Quantities match their number with a system and code, or a code or unit, as
   written (no unit conversion). Not supported: `uri`/`composite` parameters, `_filter`,
   `_list`, `_query`, `_contained`, `_include:iterate`, nested `_has`,
-  `:above`/`:below`/`:in`/`:text`/`:identifier`/`:of-type` modifiers. What isn't supported
+  `:above`/`:below`/`:in`/`:text`/`:identifier`/`:of-type` modifiers, `:not` on other types
+  than token, conditional reads (`If-Modified-Since`, `If-None-Match` answer the resource,
+  not 304). What isn't supported
   is a 400 — an unknown parameter, modifier or `_` parameter is never silently ignored
   (that would answer a broader search than the one asked).
 - **Custom SearchParameters** use a FHIRPath subset (paths, `|`, `ofType`/`as`,
@@ -579,7 +582,8 @@ the `ge`/`le` form, not `ap` on dates).
 
 **A resource with several values** (a blood pressure's two components, a RiskAssessment's
 predictions) matches a prefix when any of its values does, `ne` too: 120/80 is `ne120`,
-by its 80. "Has no value equal" is `:not` (`component-value-quantity:not=120`).
+by its 80. "Has no value equal" has no form in R4: `:not` is a token's, and on a number,
+date or quantity is a 400.
 
 CI compares search with HAPI FHIR (`ci/search_compare.py`, `design/search-compare.md`):
 the R4 examples loaded into both, searches for the parameters both list with values found
@@ -606,7 +610,7 @@ The range rules are checked apart, against a reference written from search.html
 things, the reading is listed in `READINGS`): a boundary corpus (`ci/search_corpus.py`)
 of dates at every precision with offsets, instants, open Periods, numbers and
 quantities at their implied ranges, and strings with case, accents, punctuation and
-CJK, Timings, integers, searched with every prefix and string modifier — 1,893 searches, each of which
+CJK, Timings, integers, several values in one resource, searched with every prefix and string modifier — 2,046 searches, each of which
 sazare must answer as the reference does. The reference was reviewed against search.html by
 an AI in a separate session (Claude Opus, the same family as its author, sazare's code
 unread, search.html read through a page-fetching tool's summaries and quotations); what it

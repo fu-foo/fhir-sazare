@@ -18,11 +18,15 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   maintainer's review of the search readings.
 - **`ne` on a resource with several values is any value not equal** (it was "none equal",
   since 0.23): a blood pressure 120/80 is `component-value-quantity=ne120`, by its 80, as
-  `gt`, `lt` and `eq` match by any value, and as HAPI answers. "Has none equal" is
-  `:not` (`component-value-quantity:not=120`). A quantity's `ne` still looks only at the
-  values of the given unit. Decided in the maintainer's review of the search readings:
+  `gt`, `lt` and `eq` match by any value, and as HAPI answers. "Has none equal" has
+  no form in R4 (below). A quantity's `ne` still looks only at the values of the given unit. Decided in the maintainer's review of the search readings:
   with several values no answer is right, and finding the resource beats leaving it out
   silently.
+
+- **`:not` only on tokens**, as R4 defines it ("reverse the code matching described in the
+  paragraph above"): on a number, date, quantity, string or reference it is a 400 (it
+  was taken as "no value matching", sazare's own, which another server answers otherwise).
+  Found by the review of the search reference.
 
 ### Added
 - The search reference (`ci/search_reference.py`) reviewed against search.html by an AI in
@@ -32,7 +36,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   outer limits, one reading's explanation (where a date's range above starts: the reading
   kept, the ranges table's example cited), and the corpus's gaps — the day after a
   Period's end, strings with commas and escapes, a quantity system with a bar, integers,
-  Timings (1,629 → 1,893 searches). sazare answers every one as the corrected reference
+  Timings, several values in one resource (1,629 → 2,046 searches). sazare answers every one as the corrected reference
   does. The search comparison names the parameters whose prefixes it can't search.
 - README: "on a day" is `ge` and `le` (or `ap`), not `eq`, which means "inside that day";
   `meta.lastUpdated` and the time zone it's written in.

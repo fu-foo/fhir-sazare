@@ -73,6 +73,12 @@ QUANTITIES = [("100", UCUM, "mm[Hg]", "mmHg"), ("100.0", UCUM, "mm[Hg]", "mmHg")
               ("5.45", UCUM, "mg", "mg"), ("5.9", UCUM, "mg", "mg"), ("110", UCUM, "mm[Hg]", "mmHg"),
               # A system with a bar: searched escaped ('\\|').
               ("5.4", "urn:a|b", "mg", "mg")]
+# Several values in one resource: a blood pressure's two components in one
+# unit, a care plan's activities on several dates — ne and the others by any
+# value (READINGS['ne-several']).
+BLOOD_PRESSURES = [(120, 80), (130, 85), (120, 120), (80,)]
+CARE_PLAN_ACTIVITIES = [[("2013-01-14", "2013-01-20"), ("2013-03-01", "2013-03-10")],
+                        [("2013-01-14", "2013-01-14")], [("2013-02-01", None)]]
 # Integers (MolecularSequence.variant.start): 'sa and eb are not used with
 # integer values' (READINGS['sa-eb-integers']).
 VARIANT_STARTS = [[99], [100], [101], [100, 250]]
@@ -101,6 +107,14 @@ def resources():
         out.append(_obs(f"pe{i}", effectivePeriod={k: v for k, v in (("start", s), ("end", e)) if v}))
     for i, t in enumerate(TIMINGS):
         out.append(_obs(f"ti{i}", effectiveTiming=t))
+    for i, values in enumerate(BLOOD_PRESSURES):
+        out.append(_obs(f"bp{i}", component=[{"code": {"text": f"bp-{j}"}, "valueQuantity": {"value": str(v), "system": UCUM,
+                                                 "code": "mm[Hg]", "unit": "mmHg"}} for j, v in enumerate(values)]))
+    for i, acts in enumerate(CARE_PLAN_ACTIVITIES):
+        out.append({"resourceType": "CarePlan", "id": f"bc-cp-{i}", "status": "active", "intent": "plan",
+                    "subject": {"reference": "Patient/bc-pat-b0"},
+                    "activity": [{"detail": {"status": "scheduled", "scheduledPeriod": {k: v for k, v in (("start", a), ("end", b)) if v}}}
+                                 for a, b in acts]})
     for i, starts in enumerate(VARIANT_STARTS):
         out.append({"resourceType": "MolecularSequence", "id": f"bc-ms-{i}", "coordinateSystem": 0,
                     "variant": [{"start": n} for n in starts]})
@@ -156,6 +170,13 @@ def targets(rt, param, r):
     if (rt, param) == ("Observation", "value-quantity"):
         q = r.get("valueQuantity")
         return [{"value": q["value"], "system": q.get("system"), "code": q.get("code"), "unit": q.get("unit")}] if q else []
+    if (rt, param) == ("Observation", "component-value-quantity"):
+        return [{"value": c["valueQuantity"]["value"], "system": c["valueQuantity"].get("system"),
+                 "code": c["valueQuantity"].get("code"), "unit": c["valueQuantity"].get("unit")}
+                for c in r.get("component", []) if "valueQuantity" in c]
+    if (rt, param) == ("CarePlan", "activity-date"):
+        return [("Period", a["detail"]["scheduledPeriod"].get("start"), a["detail"]["scheduledPeriod"].get("end"))
+                for a in r.get("activity", []) if "scheduledPeriod" in a.get("detail", {})]
     if (rt, param) == ("MolecularSequence", "variant-start"):
         return [str(v["start"]) for v in r.get("variant", []) if "start" in v]
     if (rt, param) == ("RiskAssessment", "probability"):
@@ -202,6 +223,13 @@ def searches():
     for v in INTEGER_SEARCH_VALUES:
         for p in PREFIXES:
             out.append(("MolecularSequence", "variant-start", "number", None, p + v))
+    for v in ("120", "80", "100"):
+        for unit in ("", f"|{UCUM}|mm[Hg]", "||mmHg", f"|{UCUM}|mg"):
+            for p in PREFIXES:
+                out.append(("Observation", "component-value-quantity", "quantity", None, p + v + unit))
+    for v in ("2013-01-14", "2013-01", "2013-03-05", "2013-02-15", "2013"):
+        for p in PREFIXES:
+            out.append(("CarePlan", "activity-date", "date", None, p + v))
     for v in QUANTITY_SEARCH_VALUES:
         for unit in QUANTITY_UNITS:
             for p in PREFIXES:
