@@ -328,16 +328,21 @@ impl SearchQuery {
             // Modifiers this server applies; any other would be ignored, and
             // the search answered as if it weren't there.
             if let Some(m) = modifier.as_deref() {
+                // :not is R4's on tokens only ("reverse the code matching
+                // described in the paragraph above"): on a number, date,
+                // quantity or string it would be sazare's own, answered
+                // differently by other servers.
                 let supported = match m {
-                    "missing" | "not" => true,
+                    "missing" => true,
+                    "not" => param_type == SearchParamType::Token,
                     "exact" | "contains" => param_type == SearchParamType::String,
                     _ => false,
                 };
                 if !supported {
                     return Err(format!(
                         "The modifier ':{m}' on '{param_name}' is not supported by this server \
-                         (supported: :missing and :not; :exact and :contains on strings; a resource \
-                         type on references, e.g. subject:Patient)"
+                         (supported: :missing; :not on tokens, as R4 defines it; :exact and :contains \
+                         on strings; a resource type on references, e.g. subject:Patient)"
                     ));
                 }
             }
@@ -459,7 +464,8 @@ fn check_chains(
         }
         if let Some(m) = modifier {
             let ok = match m {
-                "missing" | "not" => true,
+                "missing" => true,
+                "not" => *ty == SearchParamType::Token,
                 "exact" | "contains" => *ty == SearchParamType::String,
                 _ => false,
             };

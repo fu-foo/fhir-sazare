@@ -104,7 +104,8 @@ READINGS = {
         "is not equal to the provided value' doesn't say. Taken: as every other prefix, a "
         "resource matches when any of its values does — ne, any value not equal (a blood "
         "pressure 120/80 is ne120, by its 80); for a quantity, any of its values of the "
-        "given unit ('matches a quantity with the given unit'). 'Has none equal' is :not. "
+        "given unit ('matches a quantity with the given unit'). 'Has none equal' has no form "
+        "in R4 (:not is a token's: 'reverse the code matching'). "
         "Decided in the maintainer's own review (a person's, 2026-12-01): with several "
         "values no answer is right, and finding it beats leaving it out silently; HAPI "
         "answers so. (0.23 took 'none equal'.)"),
