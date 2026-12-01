@@ -64,6 +64,13 @@ KNOWN_HAPI_DIFFS = {
     # finds nothing, _tag:missing=true finds resources with tags,
     # _profile:missing finds everything either way.
     "meta-missing": "HAPI's :missing on _id, _tag, _profile and _security doesn't follow meta",
+    # A rule: a date, number or quantity with a prefix, answered by the
+    # reference (ci/search_reference.py, written from search.html; its readings
+    # the maintainer's, design decision 5). sazare is checked against it; where
+    # HAPI reads the range rules otherwise (the boundary corpus shows where:
+    # ap on dates refused, sa/eb on numbers, a value inside the range not ge, …),
+    # its answer is HAPI's.
+    "prefix-by-reference": "HAPI reads a prefix's range rule otherwise than the reference",
     # A rule: _tag=system| and _security=system| ("[parameter]=[system]|: any
     # ... where the value of system matches", search.html, token) are refused
     # by HAPI (HAPI-1218: "must supply a value/code and not just a system").
@@ -436,6 +443,16 @@ def build(defs, loaded, sazare, hapi):
                 continue
             pick = sorted(found)
             chosen = [pick[0], pick[len(pick) // 2], pick[-1]][:PER_PARAM]
+            # The first value with each prefix, answered by the reference
+            # (search.html's range rules, design §7) from the values it reads
+            # itself — where it can read every one of this type's.
+            if kind in ("date", "number", "quantity") and not chosen[0][:2].isalpha():
+                import search_reference as ref
+                targets = {r["id"]: reference_targets(r, rt, name, kind, sp) for r in by_type[rt]}
+                if all(t is not None for t in targets.values()):
+                    for prefix in PREFIX_FORMS:
+                        want = {i for i, t in targets.items() if ref.resource_matches(kind, prefix + chosen[0], t)}
+                        searches.append((rt, name, f"{kind} {prefix}", prefix + chosen[0], want))
             for v in dict.fromkeys(chosen):
                 searches.append((rt, name, kind, v, holders.get((rt, name, v))))
                 for form, n, value, expected in variants(rt, name, kind, v, holders):
@@ -652,11 +669,104 @@ def variants(rt, name, kind, v, holders):
             out.append(("code", name, code, None))
             out.append(("system|", name, f"{system}|", None))
         out.append((":not", f"{name}:not", v, None))
+        if len(parts) == 1:
+            # A code with no system: |code (search.html, token).
+            out.append(("|code", name, f"|{v}", None))
     if kind == "reference":
         ty, _, ident = v.partition("/")
         if ident and "/" not in ident:
             out.append((":Type", f"{name}:{ty}", ident, holders.get((rt, name, v))))
     return out
+
+
+# --- prefixes, answered by the reference -----------------------------------
+
+R4_ELEMENTS = {}
+for _line in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sazare-core", "structure", "r4.tsv")):
+    _cols = _line.rstrip("\n").split("\t")
+    if len(_cols) >= 3:
+        R4_ELEMENTS[_cols[0]] = _cols[2]
+
+
+def element_type(rt, keys):
+    """The R4 type of the element reached by JSON `keys` from a `rt`
+    (sazare's structure::element_type, by the same r4.tsv): a choice by the
+    type in its key (`effectiveInstant` → instant); None where the
+    definitions don't say one type."""
+    base, ty = rt, None
+    for key in keys:
+        path = f"{base}.{key}"
+        types = R4_ELEMENTS.get(path)
+        if types is None:
+            for i in range(1, len(key)):
+                if key[i].isupper() and (choice := R4_ELEMENTS.get(f"{base}.{key[:i]}[x]")):
+                    ty_name = key[i:]
+                    found = [t for t in choice.split(",") if t[:1].upper() + t[1:] == ty_name]
+                    types, path = (found[0] if found else None), f"{base}.{key[:i]}[x]"
+                    break
+        if types is None:
+            return None
+        if types.startswith("@"):
+            path, types = types[1:], "BackboneElement"
+        if "," in types:
+            return None
+        ty = types
+        base = path if ty in ("BackboneElement", "Element") else ty
+    return ty
+
+
+def walk_keyed(node, segs, ty, choices=None, keys=()):
+    """walk, each value with the JSON keys it was reached by."""
+    if not segs:
+        yield keys, node
+        return
+    for item in node if isinstance(node, list) else [node]:
+        if not isinstance(item, dict):
+            continue
+        seg, rest = segs[0], segs[1:]
+        ks = [seg] if seg in item else []
+        if not rest and ty:
+            ks = [seg + ty[0].upper() + ty[1:]] if seg + ty[0].upper() + ty[1:] in item else []
+        elif not ks:
+            ks = [k for k in item if k.startswith(seg) and k[len(seg):][:1].isupper()
+                  and (choices is None or k[len(seg):] in choices)]
+        for k in ks:
+            v = item[k]
+            for x in v if isinstance(v, list) else [v]:
+                yield from walk_keyed(x, rest, ty, choices, keys + (k,))
+
+
+def reference_targets(r, rt, name, kind, sp):
+    """A resource's values for a date, number or quantity parameter, as the
+    reference reads them (ci/search_reference.py); None where it can't say
+    (a Timing, an element of no single type, a value of a shape it doesn't
+    read)."""
+    p = sp.get((rt, name))
+    if not p or not p.get("expression"):
+        return None
+    out = []
+    for segs, ty, _ in parts(p["expression"], rt):
+        for keys, v in walk_keyed(r, segs, ty, DATE_CHOICES if kind == "date" else None):
+            et = element_type(rt, keys)
+            if kind == "date":
+                if et in ("date", "dateTime", "instant") and isinstance(v, str):
+                    out.append((et, v))
+                elif et == "Period" and isinstance(v, dict):
+                    out.append(("Period", v.get("start"), v.get("end")))
+                else:
+                    return None
+            elif kind == "number":
+                if not isinstance(v, (int, decimal.Decimal)) or isinstance(v, bool):
+                    return None
+                out.append(str(v))
+            elif kind == "quantity":
+                if not isinstance(v, dict) or not isinstance(v.get("value"), (int, decimal.Decimal)):
+                    return None
+                out.append({"value": str(v["value"]), "system": v.get("system"), "code": v.get("code"), "unit": v.get("unit")})
+    return out
+
+
+PREFIX_FORMS = ("gt", "lt", "ge", "le", "ne", "sa", "eb")
 
 
 # --- Synthea -----------------------------------------------------------------
@@ -755,6 +865,8 @@ def explain(p, loaded):
             return "KNOWN_HAPI_DIFFS", "dangling-reference"
         if re.search(r"\?(_id|_tag|_profile|_security):missing=", search):
             return "KNOWN_HAPI_DIFFS", "meta-missing"
+        if re.fullmatch(r"(date|number|quantity) (gt|lt|ge|le|ne|sa|eb)", p["kind"]):
+            return "KNOWN_HAPI_DIFFS", "prefix-by-reference"
         if re.search(r"\?(_tag|_security)=[^|]*\|$", search) and str(p.get("HAPI", "")).startswith("400 HAPI-1218"):
             return "KNOWN_HAPI_DIFFS", "meta-system-only"
         if p["kind"] == "reference :missing":
