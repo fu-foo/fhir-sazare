@@ -28,8 +28,9 @@ pub const QUANTITY_SEP: char = '\u{1F}';
 /// 5: strings folded for accents as well as case. 6: a date parameter takes
 /// only date types of a choice, a Timing by its outer limits, a Period's
 /// missing start as open. 7: dates as written too (`v_wdate`), zones dropped.
-/// 8: a fraction spans its last digit, an instant is a point.
-pub const INDEX_FORMAT: u32 = 8;
+/// 8: a fraction spans its last digit, an instant is a point. 9: strings
+/// case-folded, punctuation and extra whitespace out.
+pub const INDEX_FORMAT: u32 = 9;
 
 /// The index parameter holding a resource's patient compartments
 /// (`Patient/<id>`); not a search parameter clients can use.

@@ -225,11 +225,26 @@ fn model_written_range(v: &str) -> Option<(i64, i64)> {
     fhir_date_range(&format!("{}Z", &v[..cut]))
 }
 
+/// Unicode punctuation (general category P*), by the `regex` crate's table.
+fn model_is_punctuation(c: char) -> bool {
+    static P: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\p{P}$").unwrap());
+    P.is_match(c.encode_utf8(&mut [0; 4]))
+}
+
 /// The model's string normalization (written apart from the engine's).
 fn model_norm(s: &str) -> String {
     if FOLD_ACCENTS.with(|f| f.get()) {
+        // search.html: case (CaseFolding), accents, punctuation and extra
+        // whitespace ignored.
         use unicode_normalization::UnicodeNormalization;
-        s.nfd().filter(|c| !unicode_normalization::char::is_combining_mark(*c)).collect::<String>().to_lowercase()
+        let bare: String = s.nfd().filter(|c| !unicode_normalization::char::is_combining_mark(*c)).collect();
+        let folded = caseless::default_case_fold_str(&bare);
+        let words: Vec<String> = folded
+            .split(char::is_whitespace)
+            .map(|w| w.chars().filter(|c| !model_is_punctuation(*c)).collect::<String>())
+            .filter(|w| !w.is_empty())
+            .collect();
+        words.join(" ")
     } else {
         s.to_lowercase()
     }

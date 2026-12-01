@@ -195,6 +195,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "caseless"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b6fd507454086c8edfd769ca6ada439193cdb209c7681712ef6275cccbfe5d8"
+dependencies = [
+ "unicode-normalization",
+]
+
+[[package]]
 name = "cc"
 version = "1.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1432,6 +1441,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 name = "sazare-core"
 version = "0.22.0"
 dependencies = [
+ "caseless",
  "chrono",
  "regex",
  "roxmltree",
@@ -1483,7 +1493,9 @@ dependencies = [
 name = "sazare-store"
 version = "0.22.0"
 dependencies = [
+ "caseless",
  "chrono",
+ "regex",
  "rusqlite",
  "sazare-core",
  "serde",

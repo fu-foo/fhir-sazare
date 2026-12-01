@@ -14,4 +14,6 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 chrono = "0.4"
 
 [dev-dependencies]
+caseless = "0.2"
+regex = "1"
 unicode-normalization = "0.1"
