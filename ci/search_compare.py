@@ -35,7 +35,7 @@ import validator_compare as vc  # noqa: E402  (CONFORMANCE: the types left out)
 # stores, which would change what it searches), Subscriptions (both servers
 # would start delivering to the examples' endpoints).
 LEFT_OUT = vc.CONFORMANCE | {"Subscription"}
-TYPES = ("token", "string", "reference", "date", "number", "quantity")
+TYPES = ("token", "string", "reference", "date", "number", "quantity", "uri")
 COMMON = {"_id": "token", "_tag": "token", "_security": "token", "_profile": "uri"}
 PER_PARAM = 3  # values searched per (resource type, parameter)
 
@@ -130,7 +130,7 @@ OWN_SEARCHES = [
     ("Patient", "identifier", "token", r"urn:sazare:search|a\|b", {"sc-bar"}),
     ("Patient", "identifier", "token", r"urn:sazare:search|a\$b", {"sc-dollar"}),
     ("Patient", "identifier", "token", r"urn:sazare:search|a\\b", {"sc-backslash"}),
-    ("Patient", "_profile", "token", "http://example.org/StructureDefinition/sc-p|1.0", {"sc-profile"}),
+    ("Patient", "_profile", "uri", "http://example.org/StructureDefinition/sc-p|1.0", {"sc-profile"}),
     ("Observation", "date", "date", "1931-01-01", {"sc-utc"}),
     ("Observation", "date", "date", "1931-01-02", set()),
     ("Observation", "date", "date", "1931-01-01T23:30:00", {"sc-utc"}),

@@ -333,14 +333,7 @@ fn get_search_params_from_registry(registry: &SearchParamRegistry, resource_type
     let mut seen = std::collections::HashSet::new();
 
     for def in defs {
-        let type_str = match def.param_type {
-            sazare_core::SearchParamType::Token => "token",
-            sazare_core::SearchParamType::String => "string",
-            sazare_core::SearchParamType::Date => "date",
-            sazare_core::SearchParamType::Reference => "reference",
-            sazare_core::SearchParamType::Number => "number",
-            sazare_core::SearchParamType::Quantity => "quantity",
-        };
+        let type_str = def.fhir_type();
         if seen.insert(def.name.clone()) {
             params.push(json!({"name": def.name, "type": type_str}));
         }
@@ -366,5 +359,17 @@ mod capability_tests {
             assert!(registry.has_resource_type(t), "{t}");
         }
         assert!(registry.lookup_param_type("Subscription", "status").is_some());
+    }
+
+    /// Each parameter is declared with R4's type: `_profile` a uri (it is
+    /// matched like a reference, as written, but a reference it is not).
+    #[test]
+    fn parameters_are_declared_with_r4_types() {
+        let registry = sazare_core::SearchParamRegistry::new();
+        let params = super::get_search_params_from_registry(&registry, "Patient");
+        let ty = |name: &str| params.iter().find(|p| p["name"] == name).map(|p| p["type"].clone());
+        assert_eq!(ty("_profile"), Some("uri".into()));
+        assert_eq!(ty("_tag"), Some("token".into()));
+        assert_eq!(ty("general-practitioner"), Some("reference".into()));
     }
 }

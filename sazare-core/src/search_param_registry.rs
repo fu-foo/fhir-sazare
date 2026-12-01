@@ -36,6 +36,25 @@ pub struct SearchParamDef {
     pub aliases: Vec<String>,
 }
 
+impl SearchParamDef {
+    /// The type as FHIR declares it, for the CapabilityStatement. A uri
+    /// (`_profile`) is matched by the reference kind's exact text, but is
+    /// declared a uri, not a reference.
+    pub fn fhir_type(&self) -> &'static str {
+        if self.extraction == ExtractionMode::UriArray {
+            return "uri";
+        }
+        match self.param_type {
+            SearchParamType::Token => "token",
+            SearchParamType::String => "string",
+            SearchParamType::Date => "date",
+            SearchParamType::Reference => "reference",
+            SearchParamType::Number => "number",
+            SearchParamType::Quantity => "quantity",
+        }
+    }
+}
+
 /// The built-in search parameters (`search-parameters/r4.tsv` and
 /// `us-core.tsv`, generated from the R4 `search-parameters.json` and the US
 /// Core package) as (base type, definition). Every expression parses but
