@@ -813,3 +813,43 @@ fn ne_is_none_equal_and_bounds_are_exact() {
     assert_eq!(found("Observation", "value-quantity=ne5.4"), set(&["six"]));
     assert_eq!(found("Observation", &format!("value-quantity=5.4|{ucum}|mg")), set(&["low-edge"]));
 }
+
+/// A fraction spans its last digit (`.5` a tenth of a second); an instant is
+/// a point, whatever its precision (search.html: "an interval with an
+/// effective width of 0"), found by the R4 type of the element it is in.
+#[test]
+fn fractions_span_their_digits_and_instants_are_points() {
+    let registry = SearchParamRegistry::new();
+    let index = IndexV2::open(":memory:").unwrap();
+    let obs = |id: &str, key: &str, v: &str| {
+        let mut o = json!({"resourceType": "Observation", "id": id, "status": "final", "code": {"text": "x"}});
+        o[key] = json!(v);
+        o
+    };
+    let resources = [
+        obs("instant", "effectiveInstant", "2013-01-14T10:00:00Z"),
+        obs("second", "effectiveDateTime", "2013-01-14T10:00:00Z"),
+        obs("tenths", "effectiveDateTime", "2013-01-14T10:00:00.55Z"),
+    ];
+    let updates: Vec<IndexUpdate> = resources
+        .iter()
+        .map(|r| IndexUpdate { resource_type: "Observation".into(), resource_id: r["id"].as_str().unwrap().into(),
+            entries: IndexBuilder::extract_indices_with_registry(&registry, "Observation", r), text: resource_text(r) })
+        .collect();
+    index.replace_many(&updates).unwrap();
+    let found = |q: &str| -> BTreeSet<String> {
+        let q = SearchQuery::parse_with_registry(q, Some("Observation"), &registry).unwrap();
+        index.search("Observation", &q).unwrap().into_iter().collect()
+    };
+    let set = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+    // [10:00:00.5, 10:00:00.6) holds .55; the second [10:00:00, 10:00:01)
+    // reaches above it, the instant at 10:00:00 doesn't.
+    assert_eq!(found("date=2013-01-14T10:00:00.5Z"), set(&["tenths"]));
+    assert_eq!(found("date=gt2013-01-14T10:00:00.5Z"), set(&["second"]));
+    assert_eq!(found("date=eb2013-01-14T10:00:00.5Z"), set(&["instant"]));
+    assert_eq!(found("date=2013-01-14T10:00:00Z"), set(&["instant", "second", "tenths"]));
+    // `_lastUpdated` is an instant too.
+    let rows = IndexBuilder::extract_indices_with_registry(&registry, "Observation",
+        &json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "meta": {"lastUpdated": "2024-06-01T12:00:00Z"}}));
+    assert!(rows.iter().any(|(n, _, v, _)| n == "_lastUpdated" && v == "2024-06-01T12:00:00.000000Z"), "{rows:?}");
+}

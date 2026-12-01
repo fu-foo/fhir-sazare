@@ -429,22 +429,33 @@ pub fn evaluate<'a>(expr: &Expr, root: &'a Value) -> Vec<&'a Value> {
 /// own, so this is where a search type's datatypes are kept to: a
 /// `scheduledString` is no date.
 pub fn evaluate_choosing<'a>(expr: &Expr, root: &'a Value, types: Option<&[&str]>) -> Vec<&'a Value> {
+    evaluate_keyed(expr, root, types).into_iter().map(|(v, _)| v).collect()
+}
+
+/// [`evaluate_choosing`], each value with the JSON keys it was reached by
+/// from the resource (`["meta", "lastUpdated"]`, `["effectiveInstant"]`): the
+/// way to its element definition, so to its type
+/// (`crate::validation::structure::element_type`).
+pub fn evaluate_keyed<'a>(expr: &Expr, root: &'a Value, types: Option<&[&str]>) -> Vec<(&'a Value, Vec<&'a str>)> {
     let mut out = Vec::new();
     for pipeline in &expr.alternatives {
-        out.extend(eval_steps(pipeline, root, true, types));
+        out.extend(eval_steps(pipeline, (root, Vec::new()), true, types));
     }
     out
 }
 
-fn eval_steps<'a>(steps: &[Step], root: &'a Value, anchored: bool, types: Option<&[&str]>) -> Vec<&'a Value> {
-    let mut cur: Vec<&Value> = vec![root];
+/// A value and the keys it was reached by.
+type Node<'a> = (&'a Value, Vec<&'a str>);
+
+fn eval_steps<'a>(steps: &[Step], root: Node<'a>, anchored: bool, types: Option<&[&str]>) -> Vec<Node<'a>> {
+    let mut cur: Vec<Node<'a>> = vec![root];
     for (i, step) in steps.iter().enumerate() {
         cur = apply(step, &cur, anchored && i == 0, types);
     }
     cur
 }
 
-fn apply<'a>(step: &Step, nodes: &[&'a Value], anchor: bool, types: Option<&[&str]>) -> Vec<&'a Value> {
+fn apply<'a>(step: &Step, nodes: &[Node<'a>], anchor: bool, types: Option<&[&str]>) -> Vec<Node<'a>> {
     let mut out = Vec::new();
     match step {
         Step::Member(name) => {
@@ -455,9 +466,9 @@ fn apply<'a>(step: &Step, nodes: &[&'a Value], anchor: bool, types: Option<&[&st
                 // `Observation.code` in a union evaluated on a Patient.
                 // (FHIR element names never start upper-case.)
                 if anchor && name.starts_with(char::is_uppercase) {
-                    let ty = n.get("resourceType").and_then(Value::as_str);
+                    let ty = n.0.get("resourceType").and_then(Value::as_str);
                     if ty == Some(name.as_str()) || matches!(name.as_str(), "Resource" | "DomainResource") {
-                        out.push(*n);
+                        out.push(n.clone());
                     }
                 } else {
                     navigate(n, name, types, &mut out);
@@ -471,11 +482,11 @@ fn apply<'a>(step: &Step, nodes: &[&'a Value], anchor: bool, types: Option<&[&st
             }
         }
         Step::Extension(url) => {
-            for n in nodes {
-                if let Some(arr) = n.get("extension").and_then(Value::as_array) {
+            for (n, keys) in nodes {
+                if let Some((k, arr)) = n.as_object().and_then(|o| o.get_key_value("extension")).and_then(|(k, v)| Some((k, v.as_array()?))) {
                     for e in arr {
                         if e.get("url").and_then(Value::as_str) == Some(url.as_str()) {
-                            out.push(e);
+                            out.push((e, [keys.as_slice(), &[k.as_str()]].concat()));
                         }
                     }
                 }
@@ -483,21 +494,22 @@ fn apply<'a>(step: &Step, nodes: &[&'a Value], anchor: bool, types: Option<&[&st
         }
         Step::Where(cond, lit) => {
             for n in nodes {
-                let vals = eval_steps(cond, n, false, None);
-                if vals.iter().any(|v| v.as_str() == Some(lit.as_str())) {
-                    out.push(*n);
+                let vals = eval_steps(cond, (n.0, Vec::new()), false, None);
+                if vals.iter().any(|(v, _)| v.as_str() == Some(lit.as_str())) {
+                    out.push(n.clone());
                 }
             }
         }
-        Step::Index(i) => out.extend(nodes.get(*i).copied()),
+        Step::Index(i) => out.extend(nodes.get(*i).cloned()),
         Step::RefType(types) => {
             for n in nodes {
                 let target = n
+                    .0
                     .get("reference")
                     .and_then(Value::as_str)
                     .and_then(reference_target_type);
                 if target.is_some_and(|t| types.iter().any(|ty| ty == t)) {
-                    out.push(*n);
+                    out.push(n.clone());
                 }
             }
         }
@@ -516,24 +528,27 @@ fn reference_target_type(reference: &str) -> Option<&str> {
     ty.chars().next().is_some_and(char::is_uppercase).then_some(ty)
 }
 
-fn navigate<'a>(node: &'a Value, field: &str, types: Option<&[&str]>, out: &mut Vec<&'a Value>) {
-    let mut push = |v: &'a Value| match v.as_array() {
-        Some(arr) => out.extend(arr.iter()),
-        None => out.push(v),
+fn navigate<'a>(node: &Node<'a>, field: &str, types: Option<&[&str]>, out: &mut Vec<Node<'a>>) {
+    let (node, keys) = node;
+    let mut push = |k: &'a str, v: &'a Value| {
+        let keys = [keys.as_slice(), &[k]].concat();
+        match v.as_array() {
+            Some(arr) => out.extend(arr.iter().map(|x| (x, keys.clone()))),
+            None => out.push((v, keys)),
+        }
     };
-    if let Some(v) = node.get(field) {
-        push(v);
+    let Some(obj) = node.as_object() else { return };
+    if let Some((k, v)) = obj.get_key_value(field) {
+        push(k.as_str(), v);
         return;
     }
     // A choice element named without its type (`ServiceRequest.occurrence`,
     // as several R4 expressions do) is stored as `<field><Type>` in JSON
     // (`occurrenceDateTime`). Only known type names: `performer` must not
     // pick up `performerType`.
-    if let Some(obj) = node.as_object() {
-        for (k, v) in obj {
-            if k.strip_prefix(field).is_some_and(|ty| CHOICE_TYPES.contains(&ty) && types.is_none_or(|t| t.contains(&ty))) {
-                push(v);
-            }
+    for (k, v) in obj {
+        if k.strip_prefix(field).is_some_and(|ty| CHOICE_TYPES.contains(&ty) && types.is_none_or(|t| t.contains(&ty))) {
+            push(k.as_str(), v);
         }
     }
 }

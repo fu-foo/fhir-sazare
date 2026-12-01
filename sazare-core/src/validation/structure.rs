@@ -336,6 +336,22 @@ fn check_required(obj: &Map<String, Value>, base: &str, loc: &str, issues: &mut 
     }
 }
 
+/// The type of the element reached from a resource of type `resource_type`
+/// by the JSON `keys` (`["meta", "lastUpdated"]` → `instant`,
+/// `["effectiveInstant"]` → `instant`, `["component", "valueQuantity"]` →
+/// `Quantity`), by the R4 definitions; `None` where they don't say one type.
+pub fn element_type(resource_type: &str, keys: &[&str]) -> Option<&'static str> {
+    let mut base = resource_type.to_string();
+    let mut ty = None;
+    for key in keys {
+        let (path, types, _) = resolve(&base, key)?;
+        let [t] = types.as_slice() else { return None };
+        ty = Some(*t);
+        base = if matches!(*t, "BackboneElement" | "Element") { path } else { t.to_string() };
+    }
+    ty
+}
+
 /// The element `key` of `base`: its path (where its own children are, for a
 /// backbone element), its type(s) and whether it repeats. A choice
 /// (`value[x]`) resolves by the type in the name (`valueQuantity`).
@@ -681,6 +697,23 @@ fn kind(v: &Value) -> &'static str {
 mod tests {
     use super::validate;
     use serde_json::json;
+
+    /// An element's type from the keys that reach it, through datatypes,
+    /// backbone elements and choices.
+    #[test]
+    fn element_types_by_keys() {
+        use super::element_type;
+        assert_eq!(element_type("Patient", &["meta", "lastUpdated"]), Some("instant"));
+        assert_eq!(element_type("Observation", &["issued"]), Some("instant"));
+        assert_eq!(element_type("Observation", &["effectiveInstant"]), Some("instant"));
+        assert_eq!(element_type("Observation", &["effectiveDateTime"]), Some("dateTime"));
+        assert_eq!(element_type("Observation", &["effectivePeriod", "start"]), Some("dateTime"));
+        assert_eq!(element_type("Observation", &["component", "valueQuantity"]), Some("Quantity"));
+        assert_eq!(element_type("DocumentReference", &["date"]), Some("instant"));
+        assert_eq!(element_type("Composition", &["date"]), Some("dateTime"));
+        assert_eq!(element_type("Patient", &["birthDate"]), Some("date"));
+        assert_eq!(element_type("Patient", &["nope"]), None);
+    }
 
     fn problems(v: serde_json::Value) -> Vec<String> {
         match validate(&v) {

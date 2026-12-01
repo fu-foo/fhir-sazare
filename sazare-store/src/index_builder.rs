@@ -28,7 +28,8 @@ pub const QUANTITY_SEP: char = '\u{1F}';
 /// 5: strings folded for accents as well as case. 6: a date parameter takes
 /// only date types of a choice, a Timing by its outer limits, a Period's
 /// missing start as open. 7: dates as written too (`v_wdate`), zones dropped.
-pub const INDEX_FORMAT: u32 = 7;
+/// 8: a fraction spans its last digit, an instant is a point.
+pub const INDEX_FORMAT: u32 = 8;
 
 /// The index parameter holding a resource's patient compartments
 /// (`Patient/<id>`); not a search parameter clients can use.
@@ -107,7 +108,16 @@ impl IndexBuilder {
 
         match &def.extraction {
             ExtractionMode::Simple => {
+                let from = indices.len();
                 Self::extract_simple(resource, &def.path, &def.name, param_type_str, &def.aliases, indices);
+                if def.param_type == sazare_core::SearchParamType::Date {
+                    // `_lastUpdated` (meta.lastUpdated, an instant): a point.
+                    let resource_type = resource.get("resourceType").and_then(Value::as_str).unwrap_or("");
+                    let keys: Vec<&str> = def.path.iter().map(String::as_str).collect();
+                    for row in &mut indices[from..] {
+                        row.2 = date_value(resource_type, &keys, &row.2);
+                    }
+                }
             }
             ExtractionMode::UriArray => {
                 Self::extract_uri_array(resource, &def.path, &def.name, param_type_str, indices);
@@ -154,7 +164,8 @@ impl IndexBuilder {
         // choice named without its type is taken only in these.
         const DATE_TYPES: &[&str] = &["Date", "DateTime", "Instant", "Period", "Timing"];
         let types = (def.param_type == SearchParamType::Date).then_some(DATE_TYPES);
-        for node in sazare_core::fhirpath::evaluate_choosing(expr, resource, types) {
+        let resource_type = resource.get("resourceType").and_then(Value::as_str).unwrap_or("");
+        for (node, keys) in sazare_core::fhirpath::evaluate_keyed(expr, resource, types) {
             match def.param_type {
                 SearchParamType::String => {
                     let mut parts = Vec::new();
@@ -165,7 +176,7 @@ impl IndexBuilder {
                 }
                 SearchParamType::Date => {
                     if let Some(s) = node.as_str() {
-                        push(s.to_string(), None);
+                        push(date_value(resource_type, &keys, s), None);
                     } else if let Some(range) = timing_limits(node) {
                         push(range, None);
                     } else if node.is_object() {
@@ -425,6 +436,18 @@ fn string_parts<'a>(node: &'a Value, out: &mut Vec<&'a str>) {
     }
 }
 
+
+/// A date parameter's value as indexed: an instant ("an interval with an
+/// effective width of 0", search.html) written to the microsecond, so its
+/// range is a point; a date or dateTime as written. Which one an element is
+/// comes from the R4 definitions, by the keys that reached it.
+fn date_value(resource_type: &str, keys: &[&str], value: &str) -> String {
+    let instant = sazare_core::validation::structure::element_type(resource_type, keys) == Some("instant");
+    match instant.then(|| sazare_core::date::instant_as_point(value)).flatten() {
+        Some(point) => point,
+        None => value.to_string(),
+    }
+}
 
 /// A Timing as a date: "only the outer limits matter" (search.html, "date"),
 /// from the earliest of its events and its bounds' start to the latest of its
@@ -827,7 +850,8 @@ mod tests {
 
         let indices = IndexBuilder::extract_indices("Patient", &patient);
         assert!(indices.iter().any(|(n, _, v, _)| n == "_id" && v == "p-1"));
-        assert!(indices.iter().any(|(n, _, v, _)| n == "_lastUpdated" && v == "2024-06-01T12:00:00Z"));
+        // meta.lastUpdated is an instant: a point, written to the microsecond.
+        assert!(indices.iter().any(|(n, _, v, _)| n == "_lastUpdated" && v == "2024-06-01T12:00:00.000000Z"));
         assert!(indices.iter().any(|(n, _, v, s)|
             n == "_tag" && v == "vip" && s.as_deref() == Some("http://example.org/tag")
         ));

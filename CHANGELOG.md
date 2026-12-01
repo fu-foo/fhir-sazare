@@ -87,6 +87,17 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   resource is not equal to the provided value"), for numbers, quantities and dates. A
   quantity's `ne` with a unit looks at the values of that unit ("matches a quantity
   with the given unit"): 5.4 kg is not `ne5.4|…|mg`, 6 mg is.
+- **A fraction of a second spans its last digit; an instant is a point** (search.html:
+  "The limits implied by the precision of the value"; an instant "is considered a fixed
+  point in time with an interval smaller than the precision of the system, i.e. an
+  interval with an effective width of 0"). Any fraction was a microsecond, so
+  `date=2013-01-14T10:00:00.5Z` didn't find `10:00:00.55Z`; now `.5` spans a tenth of
+  a second, `.55` a hundredth. An instant without a fraction spanned a second, so
+  `effectiveInstant` `10:00:00Z` was `gt10:00:00.5Z`; an element of type instant
+  (`effectiveInstant`, `Observation.issued`, `meta.lastUpdated` for `_lastUpdated`, …,
+  by the R4 definitions, reached through the keys that led to the value) is now
+  indexed as a point. The index format changed (8): it is rebuilt in the background on
+  the first start.
 
 ## 0.22.0 — 2026-11-30
 
