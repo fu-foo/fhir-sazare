@@ -62,6 +62,27 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   It also found where search.html is read two ways: a date compared with a time that has a
   zone — sazare takes the UTC day, HAPI the date the time is written on
   (`KNOWN_SPEC_READINGS`).
+- The search comparison goes beyond values as written (milestone 3): a string with `:exact`
+  and `:contains`, a token's code alone, `system|`, `|code` and `:not`, a reference's
+  type, `:missing` on every parameter, typed and untyped chains and `_has`,
+  `_include`/`_revinclude` (the included resources compared too), `_sort` both ways (the
+  set with HAPI's, the order against the values in the data), and each date, number and
+  quantity value with every prefix. Where the answer follows from the data — a reference
+  as written, `:missing`, an include, a prefix's range rule — both servers are checked
+  against it, not against each other. Synthea's patients too (a pinned release, seed and
+  date, about 24,000 resources): their resources over every page, `_revinclude`, a chain,
+  `_has` and a sort. It found sazare's `code` without a system (Behavior changes, above);
+  every other difference is HAPI's or a reading, listed with why.
+- **A reference for search's range rules, written from search.html**
+  (`ci/search_reference.py`, milestone 2): the prefixes on numbers, dates and quantities
+  and string folding, each rule quoting its sentence, search.html's own examples its
+  first tests; where search.html says two things, the reading taken is listed
+  (`READINGS`, the maintainer's decisions). A boundary corpus (`ci/search_corpus.py`,
+  1,629 searches: dates at every precision with offsets, instants, open Periods, numbers
+  and quantities at their implied ranges, strings with case, accents, punctuation, CJK)
+  is searched in sazare and in HAPI; sazare must answer each as the reference does (CI
+  fails otherwise). It found the fixes below on numbers, `ne`, fractions, instants,
+  `ge`/`le` and strings. The reference has not yet been reviewed by anyone but its author.
 
 ### Fixed
 - **Escapes in a search value are honoured** (search.html, "Escaping Search
