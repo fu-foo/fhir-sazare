@@ -25,8 +25,10 @@ pub const QUANTITY_SEP: char = '\u{1F}';
 /// Bump when the way resources are turned into index rows changes (not just
 /// the parameter set), so existing indexes are rebuilt on upgrade.
 /// 3: index v2 (integer keys, a table per value kind). 4: `_compartment`, quantities.
-/// 5: strings folded for accents as well as case.
-pub const INDEX_FORMAT: u32 = 5;
+/// 5: strings folded for accents as well as case. 6: a date parameter takes
+/// only date types of a choice, a Timing by its outer limits, a Period's
+/// missing start as open.
+pub const INDEX_FORMAT: u32 = 6;
 
 /// The index parameter holding a resource's patient compartments
 /// (`Patient/<id>`); not a search parameter clients can use.
@@ -148,7 +150,11 @@ impl IndexBuilder {
         // writes straight into `indices`.
         let mut rows: Vec<(String, Option<String>)> = Vec::new();
         let mut push = |value: String, system: Option<String>| rows.push((value, system));
-        for node in sazare_core::fhirpath::evaluate(expr, resource) {
+        // The datatypes a date parameter covers (search.html, "date"): a
+        // choice named without its type is taken only in these.
+        const DATE_TYPES: &[&str] = &["Date", "DateTime", "Instant", "Period", "Timing"];
+        let types = (def.param_type == SearchParamType::Date).then_some(DATE_TYPES);
+        for node in sazare_core::fhirpath::evaluate_choosing(expr, resource, types) {
             match def.param_type {
                 SearchParamType::String => {
                     let mut parts = Vec::new();
@@ -160,9 +166,10 @@ impl IndexBuilder {
                 SearchParamType::Date => {
                     if let Some(s) = node.as_str() {
                         push(s.to_string(), None);
+                    } else if let Some(range) = timing_limits(node) {
+                        push(range, None);
                     } else if node.is_object() {
-                        // Period → "start/end" (either side may be open), the
-                        // same encoding PeriodRange uses.
+                        // Period → "start/end" (either side may be open).
                         let start = node.get("start").and_then(|v| v.as_str());
                         let end = node.get("end").and_then(|v| v.as_str());
                         if start.is_some() || end.is_some() {
@@ -416,6 +423,38 @@ fn string_parts<'a>(node: &'a Value, out: &mut Vec<&'a str>) {
         }
         _ => {}
     }
+}
+
+
+/// A Timing as a date: "only the outer limits matter" (search.html, "date"),
+/// from the earliest of its events and its bounds' start to the latest of its
+/// events and its bounds' end, as `start/end`. A bounds Period without a start
+/// or end leaves that side open; with no bounds, the events alone. `None`:
+/// not a Timing, or one with neither.
+fn timing_limits(node: &Value) -> Option<String> {
+    let events: Vec<&str> = node.get("event").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    let bounds = node.get("repeat").and_then(|r| r.get("boundsPeriod"));
+    if events.is_empty() && bounds.is_none() {
+        return None;
+    }
+    let range = crate::sqlite_index::fhir_date_range;
+    // (text, its range) for each side's candidates.
+    let mut lows: Vec<(&str, (i64, i64))> = events.iter().filter_map(|e| Some((*e, range(e)?))).collect();
+    let mut highs = lows.clone();
+    let (mut open_lo, mut open_hi) = (false, false);
+    if let Some(b) = bounds {
+        match b.get("start").and_then(Value::as_str) {
+            Some(s) => lows.extend(range(s).map(|r| (s, r))),
+            None => open_lo = true,
+        }
+        match b.get("end").and_then(Value::as_str) {
+            Some(e) => highs.extend(range(e).map(|r| (e, r))),
+            None => open_hi = true,
+        }
+    }
+    let l = if open_lo { "" } else { lows.iter().min_by_key(|(_, r)| r.0).map_or("", |(t, _)| *t) };
+    let h = if open_hi { "" } else { highs.iter().max_by_key(|(_, r)| r.1).map_or("", |(t, _)| *t) };
+    (!l.is_empty() || !h.is_empty()).then(|| format!("{l}/{h}"))
 }
 
 #[cfg(test)]
@@ -832,6 +871,34 @@ mod tests {
         let indices = IndexBuilder::extract_indices("Encounter", &encounter);
         assert!(indices.iter().any(|(name, _, val, _)| name == "date" && val == "2024-01-15T10:00:00Z/"));
         assert!(indices.iter().any(|(name, _, val, _)| name == "patient" && val == "Patient/123"));
+    }
+
+    /// A date parameter covers date, dateTime, instant, Period and Timing
+    /// (search.html): a Timing by its outer limits, and a choice named
+    /// without its type (`CarePlan.activity.detail.scheduled`) not as a
+    /// string, even one that reads as a date.
+    #[test]
+    fn date_parameters_take_date_types_and_timings_by_their_limits() {
+        let dates = |r: &Value| -> Vec<String> {
+            IndexBuilder::extract_indices("CarePlan", r).into_iter().filter(|(n, ..)| n == "activity-date").map(|(_, _, v, _)| v).collect()
+        };
+        let plan = |scheduled: Value| json!({"resourceType": "CarePlan", "status": "active", "intent": "plan",
+            "subject": {"reference": "Patient/p"}, "activity": [{"detail": scheduled}]});
+        assert_eq!(dates(&plan(json!({"status": "scheduled", "scheduledString": "2011-06-27T09:30:10+01:00"}))), Vec::<String>::new());
+        assert_eq!(dates(&plan(json!({"status": "scheduled", "scheduledPeriod": {"end": "2012-01-01"}}))), ["/2012-01-01"]);
+        // Events and bounds: the earliest start, the latest end.
+        let timing = json!({"status": "scheduled", "scheduledTiming": {
+            "event": ["2012-03-01", "2011-12-31T10:00:00Z"],
+            "repeat": {"boundsPeriod": {"start": "2012-01-01", "end": "2012-06-30"}, "frequency": 1, "period": 1, "periodUnit": "d"}}});
+        assert_eq!(dates(&plan(timing)), ["2011-12-31T10:00:00Z/2012-06-30"]);
+        // Bounds without an end: open after.
+        let open = json!({"status": "scheduled", "scheduledTiming": {"repeat": {"boundsPeriod": {"start": "2012-07-23"}}}});
+        assert_eq!(dates(&plan(open)), ["2012-07-23/"]);
+        // No events, no bounds: nothing to search by.
+        let none = json!({"status": "scheduled", "scheduledTiming": {"repeat": {"frequency": 1, "period": 1, "periodUnit": "d"}}});
+        assert_eq!(dates(&plan(none)), Vec::<String>::new());
+        assert_eq!(crate::sqlite_index::indexed_date_range("/2012-01-01").map(|r| r.0), Some(i64::MIN));
+        assert_eq!(crate::sqlite_index::indexed_date_range("/"), None);
     }
 
     #[test]

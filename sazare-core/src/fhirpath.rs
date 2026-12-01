@@ -420,22 +420,31 @@ fn parse_ident(p: &mut Parser) -> Result<String, ParseError> {
 /// Type-specific flattening to index values (code+system, reference string, …)
 /// is the caller's job — that reuses the existing `ExtractionMode` shaping.
 pub fn evaluate<'a>(expr: &Expr, root: &'a Value) -> Vec<&'a Value> {
+    evaluate_choosing(expr, root, None)
+}
+
+/// [`evaluate`], where a choice element named without its type
+/// (`CarePlan.activity.detail.scheduled`) is taken only in one of `types`
+/// (JSON suffixes: `DateTime`, `Period`, …). The nodes carry no type of their
+/// own, so this is where a search type's datatypes are kept to: a
+/// `scheduledString` is no date.
+pub fn evaluate_choosing<'a>(expr: &Expr, root: &'a Value, types: Option<&[&str]>) -> Vec<&'a Value> {
     let mut out = Vec::new();
     for pipeline in &expr.alternatives {
-        out.extend(eval_steps(pipeline, root, true));
+        out.extend(eval_steps(pipeline, root, true, types));
     }
     out
 }
 
-fn eval_steps<'a>(steps: &[Step], root: &'a Value, anchored: bool) -> Vec<&'a Value> {
+fn eval_steps<'a>(steps: &[Step], root: &'a Value, anchored: bool, types: Option<&[&str]>) -> Vec<&'a Value> {
     let mut cur: Vec<&Value> = vec![root];
     for (i, step) in steps.iter().enumerate() {
-        cur = apply(step, &cur, anchored && i == 0);
+        cur = apply(step, &cur, anchored && i == 0, types);
     }
     cur
 }
 
-fn apply<'a>(step: &Step, nodes: &[&'a Value], anchor: bool) -> Vec<&'a Value> {
+fn apply<'a>(step: &Step, nodes: &[&'a Value], anchor: bool, types: Option<&[&str]>) -> Vec<&'a Value> {
     let mut out = Vec::new();
     match step {
         Step::Member(name) => {
@@ -451,14 +460,14 @@ fn apply<'a>(step: &Step, nodes: &[&'a Value], anchor: bool) -> Vec<&'a Value> {
                         out.push(*n);
                     }
                 } else {
-                    navigate(n, name, &mut out);
+                    navigate(n, name, types, &mut out);
                 }
             }
         }
         Step::Choice(base, ty) => {
             let field = format!("{base}{}", capitalize(ty));
             for n in nodes {
-                navigate(n, &field, &mut out);
+                navigate(n, &field, None, &mut out);
             }
         }
         Step::Extension(url) => {
@@ -474,7 +483,7 @@ fn apply<'a>(step: &Step, nodes: &[&'a Value], anchor: bool) -> Vec<&'a Value> {
         }
         Step::Where(cond, lit) => {
             for n in nodes {
-                let vals = eval_steps(cond, n, false);
+                let vals = eval_steps(cond, n, false, None);
                 if vals.iter().any(|v| v.as_str() == Some(lit.as_str())) {
                     out.push(*n);
                 }
@@ -507,7 +516,7 @@ fn reference_target_type(reference: &str) -> Option<&str> {
     ty.chars().next().is_some_and(char::is_uppercase).then_some(ty)
 }
 
-fn navigate<'a>(node: &'a Value, field: &str, out: &mut Vec<&'a Value>) {
+fn navigate<'a>(node: &'a Value, field: &str, types: Option<&[&str]>, out: &mut Vec<&'a Value>) {
     let mut push = |v: &'a Value| match v.as_array() {
         Some(arr) => out.extend(arr.iter()),
         None => out.push(v),
@@ -522,7 +531,7 @@ fn navigate<'a>(node: &'a Value, field: &str, out: &mut Vec<&'a Value>) {
     // pick up `performerType`.
     if let Some(obj) = node.as_object() {
         for (k, v) in obj {
-            if k.strip_prefix(field).is_some_and(|ty| CHOICE_TYPES.contains(&ty)) {
+            if k.strip_prefix(field).is_some_and(|ty| CHOICE_TYPES.contains(&ty) && types.is_none_or(|t| t.contains(&ty))) {
                 push(v);
             }
         }

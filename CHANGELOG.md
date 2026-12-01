@@ -33,7 +33,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `DocumentReference.masterIdentifier`, `Observation.component.code` in `combo-code`, a
   Procedure's `performedPeriod`); a Period with only an end is found by no date search;
   a Timing's bounds aren't indexed; a string (`scheduledString`) is indexed as a date; a
-  profile declared with its version (`_profile=url|1.0`) isn't found. Searches are counted
+  profile declared with its version (`_profile=url|1.0`) isn't found (these four fixed,
+  below). Searches are counted
   as checked only where sazare's answer is HAPI's or one known from the data (a reference as
   written; resources of the comparison's own), never where a difference is explained away.
   It also found where search.html is read two ways: a date compared with a time that has a
@@ -51,6 +52,17 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   the index that serves during an upgrade too. The differential tests generate such
   values and searches, and the search comparison's escaped searches now all agree with
   HAPI's or the known answer (one, `\\` in a string, is HAPI's defect).
+- **Date searches over every date type, `_profile` as a uri** (search.html, "date"; R4
+  `_profile` is a uri). A Period with only an end is open before it (search.html:
+  "a missing lower boundary is 'less than' any actual date"); it was found by no date
+  search (`CarePlan?date=ge2013-04-14` missed four of the examples). A Timing is searched
+  by its outer limits, the earliest of its events and bounds' start to the latest of
+  its events and bounds' end; its bounds weren't indexed. A choice named without its type
+  (`CarePlan.activity.detail.scheduled`) is a date only as date, dateTime, instant, Period
+  or Timing: a `scheduledString` was indexed as a date. `_profile=url|1.0` finds a profile
+  declared with its version: as a token, the `|` was read as `system|code`. The search
+  index is rebuilt in the background on the first start (its format changed, 6);
+  searches use the old one until then.
 
 ## 0.22.0 — 2026-11-30
 

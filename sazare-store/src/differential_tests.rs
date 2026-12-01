@@ -156,10 +156,15 @@ fn dataset(rng: &mut Rng, patients: usize, observations: usize, dangling: bool) 
             };
             o["subject"] = json!({"reference": target});
         }
-        match rng.below(4) {
+        match rng.below(7) {
             0 => {}
             1 => o["effectivePeriod"] = json!({"start": date(rng)}),
             2 => o["effectivePeriod"] = json!({"start": "2020-01-01", "end": date(rng)}),
+            // Only an end: open before it.
+            3 => o["effectivePeriod"] = json!({"end": date(rng)}),
+            // A Timing: by its outer limits.
+            4 => o["effectiveTiming"] = json!({"event": [date(rng), date(rng)]}),
+            5 => o["effectiveTiming"] = json!({"event": [date(rng)], "repeat": {"boundsPeriod": {"end": date(rng)}}}),
             _ => o["effectiveDateTime"] = json!(date(rng)),
         }
         if rng.chance(60) {
@@ -270,8 +275,9 @@ fn param_matches(entries: &Entries, p: &SearchParameter) -> bool {
             SearchParamType::Date => {
                 let Some((qs, qe)) = fhir_date_range(v) else { return false };
                 let (s, e) = match value.split_once('/') {
+                    Some(("", "")) => (None, None),
                     Some((lo, hi)) => (
-                        fhir_date_range(lo).map(|r| r.0),
+                        if lo.is_empty() { Some(i64::MIN) } else { fhir_date_range(lo).map(|r| r.0) },
                         if hi.is_empty() { Some(i64::MAX) } else { fhir_date_range(hi).map(|r| r.1) },
                     ),
                     None => match fhir_date_range(value) {
