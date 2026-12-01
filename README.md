@@ -572,6 +572,15 @@ prefixes, the modifiers, and a token's code alone, `|code` or `system|` aren't c
 yet. Each difference is listed with why — HAPI's, a reading of search.html where it says
 two things, or a sazare defect still to fix (`KNOWN_SAZARE_DEFECTS`).
 
+The range rules are checked apart, against a reference written from search.html
+(`ci/search_reference.py`, its examples its first tests; where search.html says two
+things, the reading is listed in `READINGS`): a boundary corpus (`ci/search_corpus.py`)
+of dates at every precision with offsets, instants, open Periods, numbers and
+quantities at their implied ranges, and strings with case, accents, punctuation and
+CJK, searched with every prefix and string modifier — 1,629 searches, each of which
+sazare must answer as the reference does. The reference has not yet been reviewed by
+someone other than its author.
+
 ```bash
 # Search by parameter
 curl "http://localhost:8080/Patient?name=Doe"
