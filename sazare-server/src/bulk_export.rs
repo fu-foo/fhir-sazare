@@ -540,7 +540,7 @@ async fn run_export(
     // Async path: register a job, build in the background, return 202 + Content-Location.
     let base = crate::handlers::base_url_from_headers(&headers);
     let job_id = uuid::Uuid::new_v4().to_string();
-    let transaction_time = chrono::Utc::now().to_rfc3339();
+    let transaction_time = sazare_core::date::now_instant();
     let request_url = format!("{base}{request_path}");
     if !state
         .export_jobs

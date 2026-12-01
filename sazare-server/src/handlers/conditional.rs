@@ -172,7 +172,7 @@ pub async fn conditional_update(
         // server-managed versionId/lastUpdated.
         let mut meta = resource.meta.take().unwrap_or_default();
         meta.version_id = Some(version_id.clone());
-        meta.last_updated = Some(chrono::Utc::now().to_rfc3339());
+        meta.last_updated = Some(sazare_core::date::now_instant());
         resource.meta = Some(meta);
 
         let json_bytes = serde_json::to_vec(&resource).map_err(|e| {
@@ -237,7 +237,7 @@ pub async fn conditional_update(
         resource.id = Some(id.clone());
         let mut meta = resource.meta.take().unwrap_or_default();
         meta.version_id = Some(new_version.clone());
-        meta.last_updated = Some(chrono::Utc::now().to_rfc3339());
+        meta.last_updated = Some(sazare_core::date::now_instant());
         resource.meta = Some(meta);
 
         let json_bytes = serde_json::to_vec(&resource).map_err(|e| {

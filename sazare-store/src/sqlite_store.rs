@@ -680,7 +680,7 @@ fn delete_in(conn: &Connection, resource_type: &str, id: &str) -> Result<bool> {
         let meta = obj.entry("meta").or_insert_with(|| serde_json::json!({}));
         if let Some(meta) = meta.as_object_mut() {
             meta.insert("versionId".into(), serde_json::json!(version));
-            meta.insert("lastUpdated".into(), serde_json::json!(chrono::Utc::now().to_rfc3339()));
+            meta.insert("lastUpdated".into(), serde_json::json!(sazare_core::date::now_instant()));
         }
     }
     conn.execute(

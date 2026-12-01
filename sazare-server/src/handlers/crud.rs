@@ -129,7 +129,7 @@ pub async fn create(
     let id = uuid::Uuid::new_v4().to_string();
     resource.id = Some(id.clone());
     let version_id = "1".to_string();
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = sazare_core::date::now_instant();
     let mut meta = resource.meta.take().unwrap_or_default();
     meta.version_id = Some(version_id.clone());
     meta.last_updated = Some(now);
@@ -418,7 +418,7 @@ pub async fn update(
         resource.id = Some(id.clone());
         let mut meta = resource.meta.take().unwrap_or_default();
         meta.version_id = Some(new_version.clone());
-        meta.last_updated = Some(chrono::Utc::now().to_rfc3339());
+        meta.last_updated = Some(sazare_core::date::now_instant());
         resource.meta = Some(meta);
 
         let json_bytes = serde_json::to_vec(&resource).map_err(|e| {

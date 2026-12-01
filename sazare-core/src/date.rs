@@ -65,6 +65,18 @@ pub fn fhir_date_range(value: &str) -> Option<(i64, i64)> {
     }
 }
 
+/// Now, as an instant written with the host's time-zone offset
+/// (`2026-01-01T08:30:00.123456+09:00`), to the microsecond: every instant
+/// sazare writes (`meta.lastUpdated`, an export's `transactionTime`). The
+/// point in time is the same written in any zone; written in the host's, a
+/// search by date without a zone (`_lastUpdated=2026-01-01`), compared with
+/// the value as written, finds it on the local day — written in UTC, a
+/// morning update in Japan, an evening one in America, was the day before or
+/// after. A host on UTC (a container without `TZ`) writes `+00:00`.
+pub fn now_instant() -> String {
+    chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, false)
+}
+
 /// The width of a time's last digit in microseconds: a second without a
 /// fraction, else 10^(6 - digits), at least 1.
 fn fraction_width(v: &str) -> i64 {
@@ -120,6 +132,16 @@ mod tests {
 
     /// A fraction spans its last digit; an instant is a point (one
     /// microsecond).
+    /// `now_instant` is a valid instant, to the microsecond, with an offset
+    /// (never `Z`, so a reader sees the host's zone).
+    #[test]
+    fn now_is_an_instant_with_the_hosts_offset() {
+        let now = super::now_instant();
+        let re = regex::Regex::new(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}[+-]\d{2}:\d{2}$").unwrap();
+        assert!(re.is_match(&now), "{now}");
+        assert_eq!(fhir_date_range(&now).map(|(a, b)| b - a), Some(1));
+    }
+
     #[test]
     fn precision_of_a_fraction_and_an_instant() {
         let width = |v| fhir_date_range(v).map(|(a, b)| b - a);

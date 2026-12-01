@@ -12,7 +12,7 @@ RUN cargo build --release --bin sazare-server
 FROM debian:bookworm-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates tzdata \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 sazare \
     && useradd --system --uid 10001 --gid sazare --no-create-home --shell /usr/sbin/nologin sazare

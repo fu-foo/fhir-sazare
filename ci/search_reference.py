@@ -33,7 +33,9 @@ READINGS = {
         "number section: 'gt100 — Values that are greater than exactly 100', 'When a "
         "comparison prefix in the set lgt, lt, ge, le, sa & eb is provided, the implicit "
         "precision of the number is ignored'. The prefix table's range column would "
-        "take the range above [99.5, 100.5) instead."),
+        "take the range above [99.5, 100.5) instead — as HAPI does (gt0.8 doesn't find "
+        "0.8049 there). Confirmed in the maintainer's own review (a person's, 2026-12-01): "
+        "'over 100' finding 100.4 is what is expected."),
     "number-target": (
         "A stored number is a point, not a range by its precision. 'Searches are always "
         "performed on values that are implicitly or explicitly a range. For instance, "
@@ -53,7 +55,10 @@ READINGS = {
         "31-Jan 2013 and 24-Mar 2013 includes 1-Feb 2013'. Taken as the Timing's range "
         "holding that day, not as eq: eq2013-02-01 is 'the range of the search value fully "
         "contains the range of the target value', and a day doesn't hold 31-Jan to "
-        "24-Mar; ap2013-02-01 (overlap) finds it. Decided by the maintainer, 2026-12-01."),
+        "24-Mar; ap2013-02-01 (overlap) finds it. Decided by the maintainer, 2026-12-01; "
+        "confirmed in their own review (a person's): eq is 'contained', not 'overlaps' — "
+        "'on that day' is ge and le (HAPI answers eq so, and has no ap on dates). The "
+        "README says how to search it."),
     "sa-eb-integers": (
         "'sa (starts-after) and eb (ends-before) are not used with integer values but are "
         "used for decimals.' Not used is not refused: on an integer, sa is gt and eb is lt "
@@ -80,14 +85,18 @@ READINGS = {
         "search value's range, the range below ends at its start (gt2013-01-14 is after "
         "the 14th, as 'gt2013-01-14T10:00 — 2013-01-14 matches, because it includes the "
         "part of 14-Jan 2013 after 10am' fits too). Decided by the maintainer, 2026-12-01, "
-        "after the external review pointed at the ranges table's example."),
+        "after the external review pointed at the ranges table's example. Confirmed in the "
+        "maintainer's own review (a person's, 2026-12-01): 'gt the 14th' not finding the 14th "
+        "is what 'greater than' says."),
     "date-zone": (
         "A search value without an offset is compared with each target's date and time "
         "as written; one with an offset as a point in time, where a date-only target "
         "is a UTC day ('Dates do not have time zones, and time zones should not be "
         "considered. Where both search parameters and resource element date times do not "
         "have time zones, the servers local time zone should be assumed.'). Decided: "
-        "design/search-compare.md, decision 3."),
+        "design/search-compare.md, decision 3. Confirmed in the maintainer's own review "
+        "(a person's, 2026-12-01), with what it showed: a value written in UTC (Z) is a "
+        "UTC day as written, so sazare writes meta.lastUpdated with the host's offset."),
     "ne-several": (
         "A resource with several values matches ne only if none of them equals the "
         "search value: 'ne — the value for the parameter in the resource is not equal "
