@@ -404,7 +404,34 @@ def build(defs, loaded, sazare, hapi):
             chosen = [pick[0], pick[len(pick) // 2], pick[-1]][:PER_PARAM]
             for v in dict.fromkeys(chosen):
                 searches.append((rt, name, kind, v, holders.get((rt, name, v))))
+                for form, n, value, expected in variants(rt, name, kind, v, holders):
+                    searches.append((rt, n, f"{kind} {form}", value, expected))
+            # :missing, once a parameter (search.html, "Handling Missing Data").
+            for flag in ("true", "false"):
+                searches.append((rt, f"{name}:missing", f"{kind} :missing", flag, None))
     return searches, empty
+
+
+def variants(rt, name, kind, v, holders):
+    """The other forms a value is searched in (design/search-compare.md, §4):
+    (form, parameter name, value, the answer known from the data or None)."""
+    out = []
+    if kind == "string" and "\\" not in v:
+        out.append((":exact", f"{name}:exact", v, None))
+        if len(v) >= 4:
+            out.append((":contains", f"{name}:contains", v[1:-1], None))
+    if kind == "token":
+        parts = re.split(r"(?<!\\)\|", v)
+        if len(parts) == 2:
+            system, code = parts
+            out.append(("code", name, code, None))
+            out.append(("system|", name, f"{system}|", None))
+        out.append((":not", f"{name}:not", v, None))
+    if kind == "reference":
+        ty, _, ident = v.partition("/")
+        if ident and "/" not in ident:
+            out.append((":Type", f"{name}:{ty}", ident, holders.get((rt, name, v))))
+    return out
 
 
 # --- compare ------------------------------------------------------------------
@@ -447,6 +474,10 @@ def explain(p, loaded):
                 return name, search
         if p["kind"] == "reference" and value not in loaded:
             return "KNOWN_HAPI_DIFFS", "dangling-reference"
+        if p["kind"] == "reference :Type":
+            name = search.split("?", 1)[1].split("=", 1)[0]
+            if f"{name.split(':')[1]}/{value}" not in loaded:
+                return "KNOWN_HAPI_DIFFS", "dangling-reference"
         return None
     if search in KNOWN_SAZARE_DEFECTS:
         return "KNOWN_SAZARE_DEFECTS", search
@@ -522,7 +553,8 @@ def compare(defs, sazare, hapi, out, baseline=None):
             "paged (HAPI)", "listed: HAPI's", "listed: sazare defect", "not listed"]
     print("| type | " + " | ".join(cols) + " |")
     print("|---|" + "---:|" * len(cols))
-    for kind in TYPES:
+    # Each type as written, then the other forms of each.
+    for kind in list(TYPES) + sorted(k for k in rows if k not in TYPES):
         if kind in rows:
             print(f"| {kind} | " + " | ".join(str(rows[kind][c]) for c in cols) + " |")
     print("\nchecked: sazare's answer is HAPI's, both with matches, or the answer known from the data "
