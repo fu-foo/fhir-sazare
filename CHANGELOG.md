@@ -60,7 +60,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   its events and bounds' end; its bounds weren't indexed. A choice named without its type
   (`CarePlan.activity.detail.scheduled`) is a date only as date, dateTime, instant, Period
   or Timing: a `scheduledString` was indexed as a date. `_profile=url|1.0` finds a profile
-  declared with its version: as a token, the `|` was read as `system|code`. The search
+  declared with its version: as a token, the `|` was read as `system|code`; the
+  CapabilityStatement declares it a `uri`, R4's type (it said `token`). The search
   index is rebuilt in the background on the first start (its format changed, 6);
   searches use the old one until then.
 
