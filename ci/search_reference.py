@@ -46,7 +46,8 @@ READINGS = {
         "The implied range is half a unit of the last digit written: '100' is [99.5, "
         "100.5), '100.00' [99.995, 100.005), '5.40e-3' 0.0054 ± 0.000005, as search.html "
         "says. Its own '1e2 ... [95 ... 105)' disagrees ('1 significant figures' is ± 50): "
-        "the rule is taken, that example is not."),
+        "the rule is taken, that example is not. ([95, 105) is what 1.0e2 would be: the "
+        "example may mean that.)"),
     "sa-eb-integers": (
         "'sa (starts-after) and eb (ends-before) are not used with integer values but are "
         "used for decimals.' Not used is not refused: on an integer, sa is gt and eb is lt "
@@ -58,14 +59,6 @@ READINGS = {
         "the range of the target value'. Taken: a number within 10% of the search "
         "value, or within its implied range if that is wider; a date by the range "
         "column, overlap ('now' would make the answer depend on when it runs)."),
-    "date-ge-le": (
-        "ge and le by the prefix table: 'ge — the range above the search value "
-        "intersects (i.e. overlaps) with the range of the target value, or the range of "
-        "the search value fully contains the range of the target value'. A target that "
-        "starts before the search value's range and ends inside it is neither: a Period "
-        "2013-03-13T20:00Z to 2013-03-14T02:00Z is not ge2013-03-14. The examples "
-        "('\"from 21-Jan 2013 onwards\" is included because that period may include "
-        "times after 14-Mar 2013') don't reach this case."),
     "date-above-below": (
         "The range above a date search value starts where its range ends; the range "
         "below ends where it starts ('gt2013-01-14T10:00 — 2013-01-14 matches, because "
@@ -99,15 +92,17 @@ READINGS = {
 
 # --- escapes ----------------------------------------------------------------
 
-def split_escaped(value, sep):
-    """Split on `sep` not escaped, then unescape each piece. 'When any of these
-    characters [$ , |] appear in an actual parameter value, they must be
-    prepended by the character \\, which also must be used to prepend itself.'"""
+def split_raw(value, sep):
+    """Split on `sep` not escaped, keeping the escapes: a piece may be split
+    again (a quantity's `|` inside an alternative), so escapes are removed
+    once, after the last split. 'When any of these characters [$ , |] appear
+    in an actual parameter value, they must be prepended by the character \\,
+    which also must be used to prepend itself.'"""
     parts, cur, i = [], "", 0
     while i < len(value):
         c = value[i]
         if c == "\\" and i + 1 < len(value):
-            cur += value[i + 1]
+            cur += value[i:i + 2]
             i += 2
             continue
         if c == sep:
@@ -118,6 +113,16 @@ def split_escaped(value, sep):
         i += 1
     parts.append(cur)
     return parts
+
+
+def unescape(value):
+    """`\\,` `\\|` `\\$` `\\\\` → the character."""
+    return re.sub(r"\\(.)", r"\1", value)
+
+
+def split_escaped(value, sep):
+    """Split on `sep` not escaped, then unescape each piece."""
+    return [unescape(p) for p in split_raw(value, sep)]
 
 
 PREFIXES = ("eq", "ne", "gt", "lt", "ge", "le", "sa", "eb", "ap")
@@ -167,6 +172,11 @@ def by_prefix(prefix, search, target, approx=None):
     if prefix == "lt":
         return overlaps(below, target)
     if prefix == "ge":
+        # 'ge — the range above the search value intersects (i.e. overlaps)
+        # with the range of the target value, or the range of the search
+        # value fully contains the range of the target value': a target that
+        # starts before the search range and ends inside it is neither.
+        # Where the range above starts: READINGS['date-above-below'].
         return overlaps(above, target) or contains(search, target)
     if prefix == "le":
         return overlaps(below, target) or contains(search, target)
@@ -203,7 +213,7 @@ def number_range(text):
 
 def number_matches(search_value, target):
     """`target`: a stored decimal, a point (READINGS['number-target'])."""
-    prefix, text = prefixed(search_value)
+    prefix, text = prefixed(unescape(search_value))
     v = Decimal(text)
     t = Decimal(str(target))
     if prefix in ("gt", "lt", "ge", "le", "sa", "eb"):
@@ -289,8 +299,31 @@ def target_range(target, as_written):
     return date_range(target[1], as_written, instant=target[0] == "instant")
 
 
+def timing_period(timing):
+    """A Timing as a date: 'the specified scheduling details are ignored and
+    only the outer limits matter' — from the earliest of its events and its
+    bounds' start to the latest of its events and its bounds' end; a bounds
+    Period missing a side leaves it open. ('Period', start, end), or None for
+    a Timing with neither events nor bounds."""
+    events = [e for e in timing.get("event", []) if isinstance(e, str)]
+    bounds = timing.get("repeat", {}).get("boundsPeriod")
+    if not events and bounds is None:
+        return None
+    lows, highs = list(events), list(events)
+    open_lo = open_hi = False
+    if bounds is not None:
+        open_lo, open_hi = not bounds.get("start"), not bounds.get("end")
+        if bounds.get("start"):
+            lows.append(bounds["start"])
+        if bounds.get("end"):
+            highs.append(bounds["end"])
+    start = None if open_lo else min(lows, key=lambda v: date_range(v)[0], default=None)
+    end = None if open_hi else max(highs, key=lambda v: date_range(v)[1], default=None)
+    return ("Period", start, end)
+
+
 def date_matches(search_value, target):
-    prefix, text = prefixed(search_value)
+    prefix, text = prefixed(unescape(search_value))
     as_written = not has_zone(text)
     search = date_range(text, as_written)
     return by_prefix(prefix, search, target_range(target, as_written))
@@ -301,7 +334,7 @@ def date_matches(search_value, target):
 def quantity_unit_matches(search_value, target):
     """The unit part alone: system|code, ||code (the code or the unit), or none."""
     _, rest = prefixed(search_value)
-    parts = split_escaped(rest, "|")
+    parts = split_escaped(rest, "|")  # one alternative, escapes still in it
     system, code = (parts + ["", ""])[1:3]
     if system:
         return target.get("system") == system and (not code or target.get("code") == code)
@@ -339,11 +372,12 @@ def string_matches(search_value, target, modifier=None):
     equals or starts with the supplied parameter value, after both have been
     normalized by case and combining characters.' ':contains ... anywhere';
     ':exact ... the entire supplied parameter, including casing and accents.'"""
+    value = unescape(search_value)
     if modifier == "exact":
-        return target == search_value
+        return target == value
     if modifier == "contains":
-        return fold(search_value) in fold(target)
-    return fold(target).startswith(fold(search_value))
+        return fold(value) in fold(target)
+    return fold(target).startswith(fold(value))
 
 
 # --- a resource -------------------------------------------------------------
@@ -351,12 +385,16 @@ def string_matches(search_value, target, modifier=None):
 MATCHERS = {"number": number_matches, "date": date_matches, "quantity": quantity_matches, "string": string_matches}
 
 
-def resource_matches(kind, search_value, targets):
+def resource_matches(kind, search_value, targets, modifier=None):
     """A resource with several values: any of them matches; for ne, none
-    equals (READINGS['ne-several']). Comma alternatives: any."""
-    for alt in split_escaped(search_value, ",") if kind != "string" else [search_value]:
-        alt = alt if kind == "string" else alt
-        prefix, _ = prefixed(alt) if kind != "string" else ("eq", alt)
+    equals (READINGS['ne-several']). Comma alternatives, of every kind: any.
+    Each alternative keeps its escapes until its matcher's last split."""
+    for alt in split_raw(search_value, ","):
+        if kind == "string":
+            if any(string_matches(alt, t, modifier) for t in targets):
+                return True
+            continue
+        prefix, _ = prefixed(alt)
         if prefix == "ne":
             # READINGS['ne-several']: of the values (of the unit, for a
             # quantity), at least one, and none eq.
@@ -449,7 +487,7 @@ def selftest():
     check("in time: date=2025-12-31T23:00:00Z", date_matches("2025-12-31T23:00:00Z", jp), True)
     check("a date against a zone: UTC day", date_matches("lt1931-01-01T08:00:00+09:00", ("date", "1931-01-01")), False)
     check("a date against a zone: UTC day", date_matches("lt1931-01-01T10:00:00+09:00", ("date", "1931-01-01")), True)
-    # READINGS['date-ge-le'].
+    # ge/le by the prefix table (the sentence decides; with READINGS['date-above-below']).
     across = ("Period", "2013-03-13T20:00:00Z", "2013-03-14T02:00:00Z")
     check("ge: starts before, ends inside", date_matches("ge2013-03-14", across), False)
     check("le: starts before, ends inside", date_matches("le2013-03-14", across), True)
@@ -488,6 +526,16 @@ def selftest():
     check("a,b", split_escaped("a,b", ","), ["a", "b"])
     check("a\\,b", split_escaped("a\\,b", ","), ["a,b"])
     check("xx\\\\xx", split_escaped("xx\\\\xx", ","), ["xx\\xx"])
+    # search.html's own: 'GET [base]/ValueSet?url=http://acme.org/fhir/ValueSet/123,
+    # http://acme.org/fhir/ValueSet/124\\,125' — two urls, the second with a comma.
+    check("ValueSet url, escaped comma", split_escaped("http://acme.org/fhir/ValueSet/123,http://acme.org/fhir/ValueSet/124\\,125", ","),
+          ["http://acme.org/fhir/ValueSet/123", "http://acme.org/fhir/ValueSet/124,125"])
+    # A string's alternatives and escapes; a quantity's escaped system and code,
+    # unescaped once.
+    check("string a,b is a or b", resource_matches("string", "smith,jones", ["Jones"]), True)
+    check("string exact with an escaped comma", resource_matches("string", "Smith\\,Jr", ["Smith,Jr"], "exact"), True)
+    check("quantity system with |", resource_matches("quantity", "5.4|urn:a\\|b|mg", [{"value": 5.4, "system": "urn:a|b", "code": "mg"}]), True)
+    check("quantity code with \\", resource_matches("quantity", "5.4|urn:x|m\\\\g", [{"value": 5.4, "system": "urn:x", "code": "m\\g"}]), True)
 
     for f in failures:
         print("FAIL", f)
