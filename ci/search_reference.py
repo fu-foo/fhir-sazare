@@ -318,7 +318,8 @@ def timing_period(timing):
     only the outer limits matter' — from the earliest of its events and its
     bounds' start to the latest of its events and its bounds' end; a bounds
     Period missing a side leaves it open. ('Period', start, end), or None for
-    a Timing with neither events nor bounds."""
+    a Timing with no events and no boundsPeriod: bounds as a Duration or Range
+    are relative, no outer limit in time."""
     events = [e for e in timing.get("event", []) if isinstance(e, str)]
     bounds = timing.get("repeat", {}).get("boundsPeriod")
     if not events and bounds is None:

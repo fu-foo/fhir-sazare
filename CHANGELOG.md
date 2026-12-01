@@ -7,8 +7,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Added
-- The search reference (`ci/search_reference.py`) reviewed against search.html by someone
-  other than its author. Its findings are fixed in the reference: a string's comma
+- The search reference (`ci/search_reference.py`) reviewed against search.html by an AI in
+  a separate session (Claude Opus, the family of its author; sazare's code unread). Not
+  yet by a person. Its findings are fixed in the reference: a string's comma
   alternatives and escapes, a quantity's escapes (removed twice), a Timing read by its
   outer limits, one reading's explanation (where a date's range above starts: the reading
   kept, the ranges table's example cited), and the corpus's gaps — the day after a

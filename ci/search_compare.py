@@ -767,8 +767,9 @@ def reference_targets(r, rt, name, kind, sp):
                 elif et == "Timing" and isinstance(v, dict):
                     import search_reference as ref
                     t = ref.timing_period(v)
-                    if t:
-                        out.append(t)
+                    if t is None:
+                        return None  # no outer limits (bounds a Duration or Range only): said, unread
+                    out.append(t)
                 else:
                     return None
             elif kind == "number":
