@@ -43,7 +43,8 @@ READINGS = {
         "target too; but the number section's integer note ('the significance issues "
         "cancel out and searching is based on exact matches ... if there are non-zero "
         "digits after a decimal point, there cannot be any matches') holds only if the "
-        "target is a point."),
+        "target is a point. Confirmed in the maintainer's own review (a person's, "
+        "2026-12-01): a value written 2.0 or 2.00 should be found alike."),
     "number-1e2": (
         "The implied range is half a unit of the last digit written: '100' is [99.5, "
         "100.5), '100.00' [99.995, 100.005), '5.40e-3' 0.0054 ± 0.000005, as search.html "
@@ -98,11 +99,14 @@ READINGS = {
         "(a person's, 2026-12-01), with what it showed: a value written in UTC (Z) is a "
         "UTC day as written, so sazare writes meta.lastUpdated with the host's offset."),
     "ne-several": (
-        "A resource with several values matches ne only if none of them equals the "
-        "search value: 'ne — the value for the parameter in the resource is not equal "
-        "to the provided value' (design/search-compare.md, §3). For a quantity, among "
-        "its values of the given unit ('matches a quantity with the given unit'): at "
-        "least one, and none equal."),
+        "A resource with several values: 'ne — the value for the parameter in the resource "
+        "is not equal to the provided value' doesn't say. Taken: as every other prefix, a "
+        "resource matches when any of its values does — ne, any value not equal (a blood "
+        "pressure 120/80 is ne120, by its 80); for a quantity, any of its values of the "
+        "given unit ('matches a quantity with the given unit'). 'Has none equal' is :not. "
+        "Decided in the maintainer's own review (a person's, 2026-12-01): with several "
+        "values no answer is right, and finding it beats leaving it out silently; HAPI "
+        "answers so. (0.23 took 'none equal'.)"),
     "string-punctuation": (
         "'Punctuation and non-significant whitespace (e.g. repeated space characters, "
         "tab vs space) should also be ignored.' Taken as written: punctuation removed, "
@@ -410,23 +414,16 @@ MATCHERS = {"number": number_matches, "date": date_matches, "quantity": quantity
 
 
 def resource_matches(kind, search_value, targets, modifier=None):
-    """A resource with several values: any of them matches; for ne, none
-    equals (READINGS['ne-several']). Comma alternatives, of every kind: any.
+    """A resource with several values: any of them matches, for every prefix
+    (READINGS['ne-several']). Comma alternatives, of every kind: any.
     Each alternative keeps its escapes until its matcher's last split."""
     for alt in split_raw(search_value, ","):
         if kind == "string":
             if any(string_matches(alt, t, modifier) for t in targets):
                 return True
             continue
-        prefix, _ = prefixed(alt)
-        if prefix == "ne":
-            # READINGS['ne-several']: of the values (of the unit, for a
-            # quantity), at least one, and none eq.
-            eq = "eq" + alt[2:]
-            cands = [t for t in targets if kind != "quantity" or quantity_unit_matches(alt, t)]
-            if cands and not any(MATCHERS[kind](eq, t) for t in cands):
-                return True
-        elif any(MATCHERS[kind](alt, t) for t in targets):
+        # Every prefix, ne too (READINGS['ne-several']): any value matching.
+        if any(MATCHERS[kind](alt, t) for t in targets):
             return True
     return False
 
@@ -533,14 +530,15 @@ def selftest():
     check("5.4 irrespective of the unit", quantity_matches("5.4", {"value": 5.4, "code": "kg"}), True)
     check("le5.4|ucum|mg", quantity_matches("le5.4|http://unitsofmeasure.org|mg", dict(mg, value=5.4)), True)
     check("ap5.4|ucum|mg (within 10%)", quantity_matches("ap5.4|http://unitsofmeasure.org|mg", dict(mg, value=5.9)), True)
-    # READINGS['ne-several']: none equal, among the values of the unit.
+    # READINGS['ne-several']: any value not equal, among the values of the unit.
     kg = dict(mg, code="kg", unit="kg")
     check("ne 5.4 mg / 5.4 kg (no mg)", resource_matches("quantity", "ne5.4|http://unitsofmeasure.org|mg", [kg]), False)
     check("ne 5.4 mg / 6 mg", resource_matches("quantity", "ne5.4|http://unitsofmeasure.org|mg", [dict(mg, value=6)]), True)
     check("ne 5.4 mg / 6 mg and 5.4 kg", resource_matches("quantity", "ne5.4|http://unitsofmeasure.org|mg", [dict(mg, value=6), kg]), True)
-    check("ne 5.4 mg / 6 mg and 5.4 mg", resource_matches("quantity", "ne5.4|http://unitsofmeasure.org|mg", [dict(mg, value=6), mg]), False)
-    check("ne0.8 / 0.8 and 0.3", resource_matches("number", "ne0.8", ["0.8", "0.3"]), False)
-    check("ne0.8 / 0.3", resource_matches("number", "ne0.8", ["0.3"]), True)
+    check("ne 5.4 mg / 6 mg and 5.4 mg", resource_matches("quantity", "ne5.4|http://unitsofmeasure.org|mg", [dict(mg, value=6), mg]), True)
+    check("ne 5.4 mg / 5.4 mg only", resource_matches("quantity", "ne5.4|http://unitsofmeasure.org|mg", [mg]), False)
+    check("ne0.8 / 0.8 and 0.3", resource_matches("number", "ne0.8", ["0.8", "0.3"]), True)
+    check("ne0.8 / 0.8", resource_matches("number", "ne0.8", ["0.8"]), False)
     check("ne0.8 / none", resource_matches("number", "ne0.8", []), False)
 
     # string (3.1.1.4.8).

@@ -54,6 +54,8 @@ into `data_dir`, delete every `search_index*` file — the index generations
   from now on carry the local time, those written before keep theirs (the same instant).
   In Docker, set `TZ` (`-e TZ=Asia/Tokyo`) or the container writes UTC as before. A
   client that read `lastUpdated` as UTC by its `Z` should read the offset written.
+- **`ne` finds a resource with any value not equal** (0.23: none equal). A client that
+  wants "has no value equal" uses `:not`.
 
 ### To 0.23.0
 

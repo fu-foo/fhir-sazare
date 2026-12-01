@@ -16,6 +16,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   operating system's (`TZ`); the Docker image now carries the time-zone data, and a
   container is UTC unless `TZ` is set (README, docker-compose.yml). Found in the
   maintainer's review of the search readings.
+- **`ne` on a resource with several values is any value not equal** (it was "none equal",
+  since 0.23): a blood pressure 120/80 is `component-value-quantity=ne120`, by its 80, as
+  `gt`, `lt` and `eq` match by any value, and as HAPI answers. "Has none equal" is
+  `:not` (`component-value-quantity:not=120`). A quantity's `ne` still looks only at the
+  values of the given unit. Decided in the maintainer's review of the search readings:
+  with several values no answer is right, and finding the resource beats leaving it out
+  silently.
 
 ### Added
 - The search reference (`ci/search_reference.py`) reviewed against search.html by an AI in

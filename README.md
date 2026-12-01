@@ -577,6 +577,10 @@ inside it; to find what is happening on 1 February, search
 `date=ge2013-02-01&date=le2013-02-01` (or `date=ap2013-02-01`, overlap; HAPI FHIR answers
 the `ge`/`le` form, not `ap` on dates).
 
+**A resource with several values** (a blood pressure's two components, a RiskAssessment's
+predictions) matches a prefix when any of its values does, `ne` too: 120/80 is `ne120`,
+by its 80. "Has no value equal" is `:not` (`component-value-quantity:not=120`).
+
 CI compares search with HAPI FHIR (`ci/search_compare.py`, `design/search-compare.md`):
 the R4 examples loaded into both, searches for the parameters both list with values found
 in the data, the ids of the matches over all pages (and in pages of 7), and a few

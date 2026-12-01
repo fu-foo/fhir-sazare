@@ -1078,11 +1078,11 @@ impl IndexV2 {
         // Each alternative with its own prefix (`gt140,lt90`).
         for (prefix, v) in sazare_core::search_param::prefixed_alternatives(p) {
             if prefix.as_deref() == Some("ne") && matches!(kind.as_str(), "number" | "quantity" | "date") {
-                // ne: of the resource's values (of the given unit, for a
-                // quantity: "matches a quantity with the given unit"), at
-                // least one, and none eq ("the value for the parameter in the
-                // resource is not equal to the provided value"): a resource
-                // holding 0.8 and 0.3 isn't ne0.8.
+                // ne: a value not eq ("the value for the parameter in the
+                // resource is not equal to the provided value"), any of the
+                // resource's as for every prefix — 120/80 is ne120 by its 80;
+                // "none equal" is :not. A quantity's, among its values of the
+                // given unit ("matches a quantity with the given unit").
                 let eq = SearchParameter { prefix: Some("eq".into()), ..p.clone() };
                 if let Some((t, cond, args, _, _)) = self.condition(pid, &kind, &eq, &v)? {
                     let (unit, mut outer) = match kind.as_str() {
@@ -1093,8 +1093,7 @@ impl IndexV2 {
                         _ => ("1".into(), vec![]),
                     };
                     outer.extend(args);
-                    let cond = format!("{unit} AND NOT EXISTS (SELECT 1 FROM {t} x WHERE x.rid = {t}.rid AND x.pid = {t}.pid AND {cond})");
-                    alternatives.push((t, cond, outer, None, false));
+                    alternatives.push((t, format!("{unit} AND NOT ({cond})"), outer, None, false));
                 }
                 continue;
             }
