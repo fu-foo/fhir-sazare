@@ -51,10 +51,10 @@ into `data_dir`, delete every `search_index*` file — the index generations
 ### To 0.23.0
 
 - **The search index is rebuilt once, in the background**: the search parameters are
-  generated from R4 and US Core, and the index format changed (8: each date is kept
+  generated from R4 and US Core, and the index format changed (10: each date is kept
   both in UTC and as written; a fraction spans its digits, an instant is a point;
-  strings folded fully; a `code` with the system of its value set). `resources.sqlite` is unchanged. As before, the old index
-  answers until the switch; until then dates are compared in UTC, as in 0.22, and what
+  strings folded fully; a `code` with the system of its value set). `resources.sqlite`
+  is unchanged. As before, the old index answers until the switch; until then dates are compared in UTC, as in 0.22, and what
   only the new index holds (an `alias`, a Timing's bounds, …) isn't found yet. Plan disk
   space for the old and the new index side by side. Keeping each date twice makes the
   data directory about 7% larger (CI's bench, 60,000 resources: 178 MB to 190 MB).
