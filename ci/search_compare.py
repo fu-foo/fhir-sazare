@@ -74,6 +74,11 @@ KNOWN_SPEC_READINGS = {
         "finds nothing; search.html speaks only of both without a zone.",
     "Observation?date=1931-01-02T04:30:00": "As above: HAPI finds 1931-01-01T23:30-05:00 (04:30Z) by the UTC "
         "time; read as written, nothing is at 04:30 on the 2nd.",
+    "MedicationAdministration?effective-time=ge2015-01-15T14:30:00+01:00": "A date's ge by the prefix table "
+        "(design, decision 5; ci/search_reference.py, READINGS['date-ge-le']): 'the range above the search value "
+        "intersects ... or the range of the search value fully contains the range of the target value'. A Period "
+        "ending at 14:30:00 (its end spans that second) neither reaches past the search value's second nor lies "
+        "inside it: medadmin0302-0308 (04:30 to 14:30) aren't ge. HAPI takes any period ending at or after it.",
 }
 # sazare's defects, found by this comparison: to be fixed, not to stay.
 KNOWN_SAZARE_DEFECTS = {
