@@ -446,7 +446,52 @@ def build(defs, loaded, sazare, hapi):
                 known = None if with_it is None else ({r["id"] for r in by_type[rt]} - with_it if flag == "true" else with_it)
                 searches.append((rt, f"{name}:missing", f"{kind} :missing", flag, known))
     searches += chains(by_type, values_by, caps)
-    return searches, empty
+    return searches, empty, includes(by_type, values_by, caps, holders)
+
+
+def includes(by_type, values_by, caps, holders):
+    """_include and _revinclude from the references in the data (design §4),
+    each with its answer known from the data: for a reference parameter, the
+    first resource referring to a loaded one —
+    `Observation?_id=o1&_include=Observation:subject` matches o1 and includes
+    what o1's subject points at (loaded); `Patient?_id=p1&_revinclude=
+    Observation:subject` matches p1 and includes every Observation whose
+    subject is Patient/p1. (type, query, form, matches, included)."""
+    loaded = {f"{rt}/{r['id']}" for rt, rs in by_type.items() for r in rs}
+    out = []
+    for (rt, name), by_id in sorted(values_by.items()):
+        if caps[0].get(rt, {}).get(name) != "reference" or caps[1].get(rt, {}).get(name) != "reference":
+            continue
+        for rid, refs in sorted(by_id.items()):
+            targets = sorted({ref for ref in refs if ref in loaded and ref != f"{rt}/{rid}"})
+            if not targets:
+                continue
+            q = urllib.parse.urlencode([("_id", rid), ("_include", f"{rt}:{name}")])
+            out.append((rt, q, "_include", {rid}, set(targets)))
+            ty, _, tid = targets[0].partition("/")
+            referring = {f"{rt}/{x}" for x in holders.get((rt, name, targets[0]), ())} - {targets[0]}
+            q = urllib.parse.urlencode([("_id", tid), ("_revinclude", f"{rt}:{name}")])
+            out.append((ty, q, "_revinclude", {tid}, referring))
+            break
+    return out
+
+
+def included(base, rt, query):
+    """The included resources (search.mode = include) over every page, as
+    Type/id, or an error: one twice on a page."""
+    url, out = f"{base}/{rt}?{query}", set()
+    while url:
+        s, b = request("GET", url)
+        if s != 200 or not isinstance(b, dict) or b.get("resourceType") != "Bundle":
+            return None, why(s, b)
+        page = [f"{e['resource']['resourceType']}/{e['resource']['id']}" for e in b.get("entry", [])]
+        dup = [k for k, n in collections.Counter(page).items() if n > 1]
+        if dup:
+            return None, f"twice on a page: {dup[:5]}"
+        out |= {f"{e['resource']['resourceType']}/{e['resource']['id']}" for e in b.get("entry", [])
+                if e.get("search", {}).get("mode") == "include"}
+        url = next((link["url"] for link in b.get("link", []) if link["relation"] == "next"), None)
+    return out, None
 
 
 def chains(by_type, values_by, caps):
@@ -605,7 +650,7 @@ def explain(p, loaded):
 def compare(defs, sazare, hapi, out, baseline=None):
     lines = [json.loads(line, parse_float=decimal.Decimal) for line in open(os.path.join(out, "loaded.ndjson"))]
     loaded = {f"{r['resourceType']}/{r['id']}" for r in lines}
-    searches, empty = build(defs, lines, sazare, hapi)
+    searches, empty, incs = build(defs, lines, sazare, hapi)
     # The comparison's own searches first; a generated one that repeats one is dropped.
     seen = set()
     searches = [s for s in OWN_SEARCHES + searches if (s[0], s[1], s[3]) not in seen and not seen.add((s[0], s[1], s[3]))]
@@ -659,6 +704,26 @@ def compare(defs, sazare, hapi, out, baseline=None):
                                      "paging": err or f"{len(paged)} ids in pages, {len(got)} at once"})
                 else:
                     row[f"paged ({who})"] += 1
+
+    # Includes: the matches and the included resources, each server against
+    # the answer known from the data.
+    for rt, q, kind, want, want_inc in incs:
+        search = f"{rt}?{q}"
+        row = rows[kind]
+        row["searches"] += 1
+        ok = True
+        for who, base in (("sazare", sazare), ("HAPI", hapi)):
+            got, err = all_ids(base, rt, q)
+            inc, err2 = included(base, rt, q)
+            err = err or err2
+            if err or got != want or inc != want_inc:
+                ok &= who != "sazare"
+                problems.append({"search": search, "kind": kind, "who": who, "error": err,
+                                 "matches": sorted(got or [])[:10], "expected matches": sorted(want)[:10],
+                                 "only server": sorted((inc or set()) - want_inc)[:10],
+                                 "only expected": sorted(want_inc - (inc or set()))[:10]})
+        if ok:
+            row["checked: known answer"] += 1
 
     used = collections.Counter()
     unexplained = []
