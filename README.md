@@ -576,7 +576,10 @@ each sortable parameter, ascending and descending (the set with HAPI's, the orde
 the values in the data; for strings the set only). Where the answer follows from the data
 (a reference as written, `:missing` on meta or a reference, an include), both servers are
 checked against it. A `|code` without a system and the prefixes other than the value as
-written aren't compared yet (the prefixes are, apart, in the boundary corpus below). Each
+written aren't compared yet (the prefixes are, apart, in the boundary corpus below). The same
+runs on Synthea's patients too (a pinned release, seed and date; about 24,000 resources):
+for five of them, their resources over every page, `_revinclude`, a chain, `_has` and a
+date sort, each type that refers to them. Each
 difference is listed with why — HAPI's, a reading of search.html where it says two things,
 or a sazare defect still to fix (`KNOWN_SAZARE_DEFECTS`).
 
