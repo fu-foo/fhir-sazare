@@ -83,6 +83,13 @@ KNOWN_HAPI_DIFFS = {
     # resource as missing it. The answer is known from the data.
     "reference-missing": "HAPI doesn't count a contained reference or one to a resource not loaded for :missing",
     # HAPI's paging of a :missing search: in pages of 7 it gives fewer than at once.
+    # Questionnaire.subjectType is a code bound required to resource-types:
+    # its system is http://hl7.org/fhir/resource-types (search.html, token:
+    # "the system is defined in the value set"), so it has one and |Patient
+    # ("has no system property") doesn't find it. HAPI gives other codes the
+    # system of their value set (Account?status=|active finds nothing on it
+    # either), but not this one.
+    "Questionnaire?subject-type=|Patient": "HAPI gives Questionnaire.subjectType no system, unlike its other codes",
     "Practitioner?identifier:missing=false&_count=7": "HAPI pages a :missing search short: 7 ids in pages of 7, 13 at once",
     "RiskAssessment?probability=0.000168": "0.000168 has three significant figures: "
         "search.html, number: \"[parameter]=100 ... searching for values in the range [99.5 ... 100.5)\"; "
