@@ -554,13 +554,14 @@ quantity is `[prefix]number|system|code` (`value-quantity=gt140|http://unitsofme
 `number||code` for a code or unit in any system, or just the number; units are not
 converted. Composite and uri parameters are not yet.
 
-**Dates and time zones — a known defect, to be fixed:** a time with an offset is compared
-by its UTC date, not the date it is written on, so in Japan (+09:00) a record made between
-00:00 and 09:00 is found as the day before: `2026-01-01T08:00:00+09:00` is found by
-`date=2025-12-31`, not by `date=2026-01-01` (nor `date=2026-01`); a search value without
-an offset is read as UTC. It will be compared by the date and time as written
-(search.html: "Dates do not have time zones, and time zones should not be considered"),
-as HAPI FHIR does; a date-only value against a time with an offset stays a UTC day.
+**Dates and time zones:** a search value without an offset (a date, or a time without
+one) is compared with each value's date and time **as written** (search.html: "Dates do
+not have time zones, and time zones should not be considered"), as HAPI FHIR does:
+`2026-01-01T08:00:00+09:00` is found by `date=2026-01-01` and `date=2026-01-01T08:00:00`,
+not by `date=2025-12-31`. A search value with an offset (`Z`, `+09:00`) is a point in
+time, compared with each value's point in time; a date-only value then is a UTC day
+(search.html leaves that case open; listed in the search comparison's
+`KNOWN_SPEC_READINGS`). Before 0.23 every date was compared in UTC.
 
 CI compares search with HAPI FHIR (`ci/search_compare.py`, `design/search-compare.md`):
 the R4 examples loaded into both, searches for the parameters both list with values found

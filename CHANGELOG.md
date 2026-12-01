@@ -64,6 +64,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   CapabilityStatement declares it a `uri`, R4's type (it said `token`). The search
   index is rebuilt in the background on the first start (its format changed, 6);
   searches use the old one until then.
+- **Dates compared as written, not by their UTC date** (search.html: "Dates do not have
+  time zones, and time zones should not be considered"; design/search-compare.md,
+  decision 3). A time with an offset was compared by its UTC date, so in Japan (+09:00)
+  a record made between 00:00 and 09:00 was found as the day before:
+  `2026-01-01T08:00:00+09:00` by `date=2025-12-31`, not by `date=2026-01-01`. A search
+  value without an offset (a date, or a time without one) is now compared with each
+  value's date and time as written, as HAPI FHIR does; one with an offset stays a point
+  in time, where a date-only value is a UTC day. The index keeps each date's range as
+  written too (format 7, a new table `v_wdate`): it is rebuilt in the background on the
+  first start, and until then searches are answered in UTC, as before.
 
 ## 0.22.0 — 2026-11-30
 

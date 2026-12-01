@@ -64,9 +64,52 @@ pub fn fhir_date_range(value: &str) -> Option<(i64, i64)> {
     }
 }
 
+/// Whether a date value carries a time zone: a time with `Z` or an offset.
+/// A date, or a time written without one, doesn't.
+pub fn has_zone(value: &str) -> bool {
+    let v = value.trim();
+    v.split_once('T').is_some_and(|(_, time)| time.ends_with('Z') || time.contains(['+', '-']))
+}
+
+/// The value's range by the date and time **as written**, its zone dropped:
+/// `2026-01-01T08:00:00+09:00` spans the second of 08:00 on 2026-01-01, as
+/// `2026-01-01T08:00:00` would (search.html: "Dates do not have time zones,
+/// and time zones should not be considered"). A value without a zone: as
+/// [`fhir_date_range`]. A search value without a zone is compared with this.
+pub fn fhir_date_range_as_written(value: &str) -> Option<(i64, i64)> {
+    let v = value.trim();
+    if !has_zone(v) {
+        return fhir_date_range(v);
+    }
+    // Parse with its zone first: what isn't a date with one isn't one without.
+    fhir_date_range(v)?;
+    let (date, time) = v.split_once('T')?;
+    let local = time.strip_suffix('Z').unwrap_or_else(|| &time[..time.rfind(['+', '-']).unwrap_or(time.len())]);
+    fhir_date_range(&format!("{date}T{local}Z"))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::fhir_date_range;
+    use super::{fhir_date_range, fhir_date_range_as_written, has_zone};
+
+    /// As written: the zone dropped, the precision kept; without a zone, the
+    /// same range.
+    #[test]
+    fn as_written() {
+        let r = |v| fhir_date_range(v).unwrap();
+        assert_eq!(fhir_date_range_as_written("2026-01-01T08:00:00+09:00"), Some(r("2026-01-01T08:00:00Z")));
+        assert_eq!(fhir_date_range_as_written("1931-01-01T23:30:00-05:00"), Some(r("1931-01-01T23:30:00Z")));
+        assert_eq!(fhir_date_range_as_written("2026-01-01T08:00:00.123+09:00"), Some(r("2026-01-01T08:00:00.123Z")));
+        assert_eq!(fhir_date_range_as_written("2026-01-01T08:00:00Z"), Some(r("2026-01-01T08:00:00Z")));
+        for v in ["2026", "2026-01", "2026-01-01", "2026-01-01T08:00:00", "2026-01-01T08:00"] {
+            assert_eq!(fhir_date_range_as_written(v), fhir_date_range(v), "{v}");
+            assert!(!has_zone(v), "{v}");
+        }
+        for v in ["2026-01-01T08:00:00Z", "2026-01-01T08:00:00+09:00", "2026-01-01T08:00:00-05:00"] {
+            assert!(has_zone(v), "{v}");
+        }
+        assert_eq!(fhir_date_range_as_written("2026-01-01T08:00:00+9"), None);
+    }
 
     #[test]
     fn dates_and_not_dates() {
