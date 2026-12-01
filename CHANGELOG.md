@@ -4,6 +4,19 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Added
+- The search reference (`ci/search_reference.py`) reviewed against search.html by someone
+  other than its author. Its findings are fixed in the reference: a string's comma
+  alternatives and escapes, a quantity's escapes (removed twice), a Timing read by its
+  outer limits, one reading's explanation (where a date's range above starts: the reading
+  kept, the ranges table's example cited), and the corpus's gaps — the day after a
+  Period's end, strings with commas and escapes, a quantity system with a bar, integers,
+  Timings (1,629 → 1,893 searches). sazare answers every one as the corrected reference
+  does; nothing in sazare changed. The search comparison names the parameters whose
+  prefixes it can't search.
+
 ## 0.23.0 — 2026-12-01
 
 ### Behavior changes

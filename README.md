@@ -589,8 +589,9 @@ things, the reading is listed in `READINGS`): a boundary corpus (`ci/search_corp
 of dates at every precision with offsets, instants, open Periods, numbers and
 quantities at their implied ranges, and strings with case, accents, punctuation and
 CJK, Timings, integers, searched with every prefix and string modifier — 1,893 searches, each of which
-sazare must answer as the reference does. The reference has not yet been reviewed by
-someone other than its author.
+sazare must answer as the reference does. The reference was reviewed against search.html
+by someone other than its author (after 0.23.0; what it found is fixed in the reference,
+and sazare agreed with the corrected one).
 
 ```bash
 # Search by parameter
