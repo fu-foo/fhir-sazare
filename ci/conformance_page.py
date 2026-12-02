@@ -9,6 +9,8 @@ ARTIFACTS_DIR holds what they uploaded (`gh run download -p 'conformance-*'`):
   conformance-validator-<version>/validator-compare.json (ci/validator_compare.py)
   conformance-inferno-<label>/inferno-<label>.json       (ci/inferno_summary.py)
   conformance-upgrade/upgrade.ndjson                     (ci/upgrade_check.py)
+  conformance-search-<hapi>/search-r4.json, search-synthea.json, search-corpus.json
+                                                         (ci/search_compare.py, ci/search_corpus.py)
 
 Nothing on the page is written by hand: a number that isn't in a result
 isn't on the page. A result missing is an error, not a page without it.
@@ -100,6 +102,67 @@ def inferno_section(art, run):
     return "\n".join(out)
 
 
+LIST_NAMES = {"KNOWN_HAPI_DIFFS": "HAPI's", "KNOWN_SPEC_READINGS": "a reading of search.html",
+              "KNOWN_SAZARE_DEFECTS": "sazare's defects"}
+SEARCH_COLUMNS = [("searches", "searches"), ("checked: same as HAPI", "same as HAPI"),
+                  ("checked: known answer", "the known answer"), ("same, none", "both none"),
+                  ("listed: HAPI's", "listed"), ("listed: sazare defect", "sazare's defect"),
+                  ("not listed", "not listed")]
+
+
+def search_table(summary):
+    out = ['<div class="scroll"><table><thead><tr><th>form</th>'
+           + "".join(f"<th>{e(label)}</th>" for _, label in SEARCH_COLUMNS) + "</tr></thead><tbody>"]
+    types = ["string", "token", "reference", "date", "number", "quantity", "uri"]
+    order = lambda k: (types.index(k.split()[0]) if k.split()[0] in types else len(types), k.split()[0], len(k.split()) > 1, k)  # noqa: E731
+    for kind, row in sorted(summary["rows"].items(), key=lambda kv: order(kv[0])):
+        out.append(f"<tr><td>{e(kind)}</td>" + "".join(f"<td>{row.get(k, 0)}</td>" for k, _ in SEARCH_COLUMNS) + "</tr>")
+    total = {k: sum(r.get(k, 0) for r in summary["rows"].values()) for k, _ in SEARCH_COLUMNS}
+    out.append('<tr class="total"><td>all</td>' + "".join(f"<td>{total[k]}</td>" for k, _ in SEARCH_COLUMNS) + "</tr>")
+    out.append("</tbody></table></div>")
+    return out, total
+
+
+def search_section(art, run):
+    r4 = json.load(open(one(os.path.join(art, "conformance-search-*", "search-r4.json"))))
+    synthea = json.load(open(one(os.path.join(art, "conformance-search-*", "search-synthea.json"))))
+    corpus = json.load(open(one(os.path.join(art, "conformance-search-*", "search-corpus.json"))))
+    out = ['<h2 id="search">Search, against HAPI FHIR and search.html</h2>', f'<p class="run">HAPI FHIR '
+           f'{e(r4["hapi"])}; {run_line(run)}.</p>',
+           "<p>The R4 examples loaded into sazare and into HAPI FHIR; a search for every parameter both list, with "
+           "values found in the data, as written and in their other forms (modifiers, a token's code or system "
+           "alone), chains, <code>_has</code>, includes and sorts; the ids of the matches compared over every page. "
+           "Where the answer follows from the data (a reference as written, <code>:missing</code>, an include, a "
+           "sort's order, a prefix's range rule), both servers are checked against it. A difference is listed "
+           "with why: HAPI's, or a reading where search.html says two things.</p>"]
+    table, total = search_table(r4)
+    out += table
+    checked = total["checked: same as HAPI"] + total["checked: known answer"]
+    out.append(f"<p>Checked: {checked} of {total['searches']}. Differences: {r4['differences']}, "
+               f"{r4['differences'] - r4['not_listed']} of them listed"
+               + "".join(f"; {LIST_NAMES.get(k, e(k))} {n}" for k, n in sorted(r4["listed"].items()))
+               + f". Listed as sazare's defects: {total['listed: sazare defect']}. Not listed: {r4['not_listed']}.</p>")
+    table, total = search_table(synthea)
+    out.append(f"<p>Synthea's patients (a pinned release, seed and date): per patient, their resources over every "
+               f"page, <code>_revinclude</code>, a chain, <code>_has</code> and a sort. Differences: "
+               f"{synthea['differences']}, not listed: {synthea['not_listed']}.</p>")
+    out += table
+    sazare_agrees = sum(r.get("sazare agrees", 0) for r in corpus["rows"].values())
+    out.append(f"<p>The range rules apart, against a reference written from search.html (its examples its first "
+               f"tests; where search.html says two things, the reading taken is listed): a boundary corpus of "
+               f"{corpus['searches']} searches — dates at every precision with offsets, instants, Periods and Timings, "
+               f"numbers and quantities at their implied ranges, strings with case, accents and punctuation — with "
+               f"every prefix and string modifier. sazare answers {sazare_agrees} of them as the reference does "
+               f"(differing: {corpus['sazare_differs']}; CI fails on any). HAPI FHIR, loaded the same, answers "
+               f"{corpus['hapi_differs']} otherwise: its readings and its limits (it keeps a number to two decimal "
+               f"places, has no <code>ap</code> on dates), reported, not failed on.</p>")
+    out.append(f'<p>How: <a href="{REPO}/blob/main/ci/search_compare.py"><code>ci/search_compare.py</code></a>, '
+               f'<a href="{REPO}/blob/main/ci/search_reference.py"><code>ci/search_reference.py</code></a> (the readings '
+               f'in <code>READINGS</code>), <a href="{REPO}/blob/main/ci/search_corpus.py"><code>ci/search_corpus.py</code></a>, '
+               f'<a href="{REPO}/blob/main/design/search-compare.md">the design</a>.</p>')
+    return "\n".join(out)
+
+
 def upgrade_section(art, run):
     path = one(os.path.join(art, "conformance-upgrade", "upgrade.ndjson"))
     done = [json.loads(line) for line in open(path) if line.strip()]
@@ -115,15 +178,15 @@ def upgrade_section(art, run):
 
 
 def page(runs, art):
-    body = "\n\n".join([validator_section(art, runs["ci"]), inferno_section(art, runs["inferno"]),
-                        upgrade_section(art, runs["ci"])])
+    body = "\n\n".join([validator_section(art, runs["ci"]), search_section(art, runs["ci"]),
+                        inferno_section(art, runs["inferno"]), upgrade_section(art, runs["ci"])])
     return f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Conformance — sazare</title>
-<meta name="description" content="What CI shows about sazare: its write checks against the HL7 FHIR validator, the Inferno US Core results, the upgrades tested.">
+<meta name="description" content="What CI shows about sazare: its write checks against the HL7 FHIR validator, its search against HAPI FHIR and a reference from search.html, the Inferno US Core results, the upgrades tested.">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/style.css">
 </head>

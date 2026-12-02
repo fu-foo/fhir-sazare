@@ -328,6 +328,12 @@ def check(sazare, hapi=None, baseline=None):
         print(f"\n{who}: {len(ds)} searches differ from the reference")
         for d in ds:
             print("-", json.dumps(d, ensure_ascii=False))
+    # For the conformance page on sazare.dev (ci/conformance_page.py).
+    if os.environ.get("CORPUS_SUMMARY"):
+        json.dump({"searches": sum(r["searches"] for r in rows.values()),
+                   "rows": {f"{k} {p}": dict(r) for (k, p), r in sorted(rows.items())},
+                   "sazare_differs": len(diffs.get("sazare", [])), "hapi_differs": len(diffs.get("HAPI", []))},
+                  open(os.environ["CORPUS_SUMMARY"], "w"), indent=1)
     if diffs.get("sazare"):
         failed = True
     if baseline:

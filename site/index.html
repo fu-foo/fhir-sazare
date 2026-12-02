@@ -42,6 +42,12 @@ server.</p>
   no broken copy it refuses. The validator is stricter on some of the examples (example URLs,
   terminology, invariants sazare doesn't check), each counted. <a href="/conformance/#validator">The
   latest results</a></dd>
+  <dt>Checked search</dt>
+  <dd>CI compares search with HAPI FHIR on the R4 examples and Synthea's patients: every
+  parameter, its modifiers, chains, <code>_has</code>, includes and sorts, every page. The range
+  rules of dates, numbers and quantities are checked apart, against a reference written from
+  search.html, on a corpus of boundary values. Every difference is listed with why.
+  <a href="/conformance/#search">The latest results</a></dd>
   <dt>US Core</dt>
   <dd>Passes the Inferno US Core v7 and v8 FHIR API test suites, run in CI. Later versions
   are not yet tested. <a href="/conformance/#us-core">The latest results</a></dd>
