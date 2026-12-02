@@ -279,14 +279,20 @@ results.
    compared with sazare unreviewed, and reviewed after 0.23.0 (2026-12-01) by an AI in
    a separate session — Claude Opus, the family of the reference's author, sazare's code
    unread, search.html read through a page-fetching tool's summaries. It halves the
-   "same hand" risk (§7), no more: a person's review is still owed, the `READINGS`
-   first. The review found two bugs in the reference (a string's alternatives
+   "same hand" risk (§7), no more: a person's review was owed, the `READINGS`
+   first (done, below). The review found two bugs in the reference (a string's alternatives
    and escapes; a quantity's escapes removed twice), a reading explained by the wrong
    sentence (where a date's range above starts: kept, the explanation rewritten), one
    listed that wasn't one (`date-ge-le`), a Timing never tried, and corpus gaps; all
    fixed in the reference first. sazare agreed with the corrected reference on every
    search (1,893): it shared none of the bugs. Decided then: a Timing is not `eq` to a
    day it holds (`timing-eq`), `ap` on a number is closed.
+   Then a second reviewer (Carbon) found one more (a Period in two zones read inverted
+   as written), and the maintainer reviewed every reading in person (2026-12-01/02):
+   ten kept, `ne` on several values changed to any value not equal (0.24.0), and the
+   time-zone reading showed sazare should write `meta.lastUpdated` with the host's
+   offset (0.24.0). Every reading in `READINGS` is now a person's, not only the
+   author's.
 
 The reviews' reasoning, kept:
 

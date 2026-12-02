@@ -51,7 +51,7 @@ READINGS = {
         "100.5), '100.00' [99.995, 100.005), '5.40e-3' 0.0054 ± 0.000005, as search.html "
         "says. Its own '1e2 ... [95 ... 105)' disagrees ('1 significant figures' is ± 50): "
         "the rule is taken, that example is not. ([95, 105) is what 1.0e2 would be: the "
-        "example may mean that.)"),
+        "example may mean that.) Confirmed in the maintainer's own review (a person's, 2026-12-02)."),
     "timing-eq": (
         "A Timing by its outer limits: 'a schedule that specifies every second day between "
         "31-Jan 2013 and 24-Mar 2013 includes 1-Feb 2013'. Taken as the Timing's range "
@@ -64,7 +64,7 @@ READINGS = {
     "sa-eb-integers": (
         "'sa (starts-after) and eb (ends-before) are not used with integer values but are "
         "used for decimals.' Not used is not refused: on an integer, sa is gt and eb is lt "
-        "(the value a point). Decided by the maintainer, 2026-12-01."),
+        "(the value a point). Decided by the maintainer, 2026-12-01. Confirmed in the maintainer's own review (a person's, 2026-12-02)."),
     "ap": (
         "ap: 'the recommended value for the approximation is 10% of the stated value (or "
         "for a date, 10% of the gap between now and the date), but systems may choose "
@@ -74,7 +74,7 @@ READINGS = {
         "column, overlap ('now' would make the answer depend on when it runs). On a "
         "number the range is closed, both ends in ('approximately'), where eq's implied "
         "range is half-open: ap0 finds 0.5, eq0 doesn't. Decided by the maintainer, "
-        "2026-12-01."),
+        "2026-12-01. Confirmed in the maintainer's own review (a person's, 2026-12-02)."),
     "date-above-below": (
         "Where a date's range above starts. The ranges table: 'The range after "
         "2015-08-12T05:23:45 includes any time after 2015-08-12T05:23:45.000000000000000' "
@@ -114,10 +114,10 @@ READINGS = {
     "string-punctuation": (
         "'Punctuation and non-significant whitespace (e.g. repeated space characters, "
         "tab vs space) should also be ignored.' Taken as written: punctuation removed, "
-        "runs of whitespace one space, none at the ends."),
+        "runs of whitespace one space, none at the ends. Confirmed in the maintainer's own review (a person's, 2026-12-02)."),
     "string-case": (
         "'insensitive to casing': Unicode case folding (str.casefold: 'Straße' is "
-        "'strasse')."),
+        "'strasse'). Confirmed in the maintainer's own review (a person's, 2026-12-02)."),
 }
 
 
