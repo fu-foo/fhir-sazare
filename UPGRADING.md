@@ -48,6 +48,17 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Unreleased (to 0.25.0)
+
+- **Nothing on disk changes from 0.24.**
+- **Writes are refused that were stored before**: a coding naming an HL7 code system
+  (`http://terminology.hl7.org/CodeSystem/…`, `http://hl7.org/fhir/…`) with a code the
+  system doesn't have, at any element; and, at an element R4 binds `required`, a version
+  of the system the HL7 validator doesn't have. What is stored already isn't rechecked
+  and is served as it was; it is refused only when written again. To find it, run the
+  new version's `sazare-server check --config …` on the data directory (read-only: it
+  lists what a write would now refuse).
+
 ### To 0.24.0
 
 - **Nothing on disk changes from 0.23**: the search index's format and parameters are
