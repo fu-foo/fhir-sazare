@@ -83,6 +83,11 @@ KNOWN_VALIDATOR_ONLY = {
     # code system could be supported?"), no rule; elsewhere outside a required
     # binding it warns, and sazare accepts.
     "coding-version-unknown": ("Unexpected internal condition", "the validator's internal error on a tag's version, no rule"),
+    # An abated Condition's clinicalStatus coded in SNOMED CT alone: the
+    # binding isn't checked (the validator's own reading), but con-4 — a
+    # FHIRPath invariant, which sazare doesn't evaluate (README) — wants
+    # inactive, resolved or remission.
+    "binding-coding-snomed-only": ("Constraint failed: con-4", "con-4, an invariant sazare doesn't evaluate"),
 }
 
 
