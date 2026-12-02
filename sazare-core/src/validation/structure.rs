@@ -176,6 +176,30 @@ fn check_binding(value: &Value, path: &str, ty: &str, loc: &str, issues: &mut Ve
     }
 }
 
+/// Code systems the HL7 validator leaves to a terminology server: without one
+/// (`-tx n/a`), a CodeableConcept with a coding of any of them isn't checked at
+/// all — not its other codings, not a required binding (a clinicalStatus coded
+/// in SNOMED CT alone is taken). Asked of validator 7.0.8 with each of the 186
+/// systems the R4 examples name outside code-systems.tsv, and common ones (UCUM,
+/// BCP 47, ISO 3166 and the rest don't do it).
+const LEFT_TO_A_SERVER: [&str; 9] = [
+    "http://snomed.info/sct",
+    "http://loinc.org",
+    "http://www.nlm.nih.gov/research/umls/rxnorm",
+    "http://hl7.org/fhir/sid/ndc",
+    "http://hl7.org/fhir/sid/cvx",
+    "http://hl7.org/fhir/sid/icd-9-cm",
+    "http://hl7.org/fhir/sid/icd-10",
+    "http://hl7.org/fhir/sid/icd-10-cm",
+    "http://www.ama-assn.org/go/cpt",
+];
+
+fn left_to_a_server(cc: &Value) -> bool {
+    cc.get("coding")
+        .and_then(|c| c.as_array())
+        .is_some_and(|list| list.iter().any(|c| c.get("system").and_then(|v| v.as_str()).is_some_and(|s| LEFT_TO_A_SERVER.contains(&s))))
+}
+
 /// At an element bound `required`, a coding naming a version of its system the
 /// validator doesn't have: the value set can't be checked, and the validator
 /// refuses it — even beside a coding that meets the binding.
@@ -201,6 +225,9 @@ fn check_versions(value: &Value, loc: &str, issues: &mut Vec<(String, String)>) 
 }
 
 fn check_in_value_set(value: &Value, vs: &str, ty: &str, loc: &str, issues: &mut Vec<(String, String)>) {
+    if ty == "CodeableConcept" && left_to_a_server(value) {
+        return;
+    }
     if value.is_object() {
         check_versions(value, loc, issues);
     }
@@ -517,7 +544,17 @@ fn check_value(value: &Value, path: &str, types: &[&'static str], loc: &str, dep
         return;
     }
     check_binding(value, path, ty, loc, issues);
-    if matches!(*ty, "Coding" | "Quantity" | "Age" | "Count" | "Distance" | "Duration") {
+    // A CodeableConcept's codings are judged together (left_to_a_server);
+    // a Coding elsewhere, and a quantity, alone.
+    if *ty == "CodeableConcept" && !left_to_a_server(value) {
+        for (i, c) in obj.get("coding").and_then(|c| c.as_array()).into_iter().flatten().enumerate() {
+            if let Some(c) = c.as_object() {
+                check_code_system(c, &format!("{loc}.coding[{i}]"), issues);
+            }
+        }
+    } else if (*ty == "Coding" && path != "CodeableConcept.coding")
+        || matches!(*ty, "Quantity" | "Age" | "Count" | "Distance" | "Duration")
+    {
         check_code_system(obj, loc, issues);
     }
     // A Reference's `type` and the type its literal URL names must agree
@@ -1027,6 +1064,17 @@ mod tests {
         }
         let two = clinical(json!([{"system": CC, "code": "active", "version": "2.0.0"}, {"system": CC, "code": "active"}]));
         assert!(two.len() == 1 && two[0].contains("no version '2.0.0'"), "{two:?}");
+        // A coding the validator leaves to a terminology server (SNOMED CT,
+        // LOINC, …): the CodeableConcept isn't checked, a required binding
+        // neither; a local system beside doesn't do that.
+        const SCT: &str = "http://snomed.info/sct";
+        assert!(category(json!({"system": OC, "code": "bogus"})).len() == 1);
+        assert!(obs(json!({"category": [{"coding": [{"system": SCT, "code": "1"}, {"system": OC, "code": "bogus"}]}]})).is_empty());
+        assert!(obs(json!({"category": [{"coding": [{"system": OC, "code": "bogus"}, {"system": "http://loinc.org", "code": "1"}]}]})).is_empty());
+        assert_eq!(obs(json!({"category": [{"coding": [{"system": "urn:oid:1.2.3", "code": "1"}, {"system": OC, "code": "bogus"}]}]})).len(), 1);
+        assert!(clinical(json!([{"system": SCT, "code": "55561003"}])).is_empty());
+        assert!(clinical(json!([{"system": SCT, "code": "55561003"}, {"system": CC, "code": "bogus", "version": "2.0.0"}])).is_empty());
+        assert!(!clinical(json!([{"system": "urn:oid:1.2.3", "code": "1"}])).is_empty());
     }
 
     #[test]

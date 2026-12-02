@@ -23,6 +23,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   (`condition-clinical` `2.0.0` is refused; `3.0.0` and R4's `4.0.1` are taken, or
   none): the value set can't be checked otherwise, and the validator refuses it.
   Elsewhere a version isn't compared (the validator warns).
+- **A CodeableConcept with a coding of SNOMED CT, LOINC, RxNorm, NDC, CVX, ICD-9-CM,
+  ICD-10, ICD-10-CM or CPT is taken as it is, required bindings included**: the HL7
+  validator leaves those systems to a terminology server and, without one, checks none
+  of the CodeableConcept's codings (asked of it with each of the 186 other systems the R4
+  examples name: no other does that). A `Condition.clinicalStatus` coded in SNOMED CT
+  alone was refused (400) since 0.22; it's stored now, as the validator accepts it (rule
+  4). Found by the comparison's new breakages.
 - **Not compared, on purpose: a coding's display.** The validator refuses a display that
   isn't the system's in English; its own option (`-display-issues-are-warnings`) makes
   that a warning, a display changes between releases of HL7 Terminology, and one in
