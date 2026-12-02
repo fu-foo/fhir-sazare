@@ -37,6 +37,8 @@ jobs:
           done
           python3 ci/r4_examples.py "$RUNNER_TEMP/examples-json.zip" > "$RUNNER_TEMP/r4-examples.ndjson"
       - name: Compare
+        env:
+          HAPI_VERSION: ${{ inputs.hapi }}
         run: |
           printf 'server:\n  port: 18080\nauth:\n  enabled: false\nstorage:\n  data_dir: "%s/data"\nlog:\n  level: "warn"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/config.yaml"
           target/release/sazare-server start --config "$RUNNER_TEMP/config.yaml"
@@ -49,6 +51,8 @@ jobs:
           python3 ci/search_compare.py compare "$RUNNER_TEMP/search-parameters.json" http://127.0.0.1:18080 \
             http://127.0.0.1:18090/fhir "$RUNNER_TEMP/search" ci/search_baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Boundary corpus
+        env:
+          CORPUS_SUMMARY: ${{ runner.temp }}/search/corpus-summary.json
         # The range rules against the reference (design/search-compare.md,
         # milestone 2), after the comparison above so its searches don't meet
         # the corpus. sazare fails on any difference from the reference, or
@@ -71,6 +75,8 @@ jobs:
           path: ~/synthea
           key: synthea-v4.0.0
       - name: Synthea
+        env:
+          HAPI_VERSION: ${{ inputs.hapi }}
         run: |
           set -o pipefail
           jar=~/synthea/synthea.jar
@@ -87,6 +93,18 @@ jobs:
             http://127.0.0.1:18090/fhir "$RUNNER_TEMP/search/synthea" | tee -a "$GITHUB_STEP_SUMMARY"
           python3 ci/search_compare.py synthea "$RUNNER_TEMP/search-parameters.json" http://127.0.0.1:18080 \
             http://127.0.0.1:18090/fhir "$RUNNER_TEMP/search/synthea" ci/search_synthea_baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
+      # For the conformance page on sazare.dev (ci/conformance_page.py): the
+      # summaries of the three comparisons, from the pinned HAPI's run.
+      - name: Conformance results
+        run: |
+          mkdir -p conformance-search
+          cp "$RUNNER_TEMP/search/summary.json" conformance-search/search-r4.json
+          cp "$RUNNER_TEMP/search/synthea/summary.json" conformance-search/search-synthea.json
+          cp "$RUNNER_TEMP/search/corpus-summary.json" conformance-search/search-corpus.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conformance-search-${{ inputs.hapi }}
+          path: conformance-search/
       - if: failure()
         run: docker logs --tail 80 hapi || true
       - if: always()

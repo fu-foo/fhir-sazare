@@ -1042,6 +1042,13 @@ def compare(defs, sazare, hapi, out, baseline=None, synthea=False):
           + ", ".join(f"{k} {n}" for k, n in sorted(collections.Counter(empty.values()).items())))
     json.dump({"rows": rows, "problems": problems, "nothing_found": empty},
               open(os.path.join(out, "compare.json"), "w"), indent=1, ensure_ascii=False, default=str)
+    # For the conformance page on sazare.dev (ci/conformance_page.py): the
+    # table's numbers, and the differences by the list that explains each.
+    by_list = collections.Counter(name for name, _ in used.elements())
+    json.dump({"hapi": os.environ.get("HAPI_VERSION", ""), "data": "Synthea" if synthea else "R4 examples",
+               "rows": {k: dict(v) for k, v in rows.items()}, "differences": len(problems),
+               "listed": dict(by_list), "not_listed": len(unexplained)},
+              open(os.path.join(out, "summary.json"), "w"), indent=1)
 
     failed = False
     print(f"\n{len(problems)} differences, {len(problems) - len(unexplained)} of them listed:")
