@@ -614,8 +614,9 @@ CJK, Timings, integers, several values in one resource, searched with every pref
 sazare must answer as the reference does. The reference was reviewed against search.html by
 an AI in a separate session (Claude Opus, the same family as its author, sazare's code
 unread, search.html read through a page-fetching tool's summaries and quotations); what it
-found is fixed in the reference, and sazare agrees with the corrected one. It has not yet
-been reviewed by a person.
+found is fixed in the reference, and sazare agrees with the corrected one. Its readings
+(`READINGS`) were each confirmed by the maintainer, one of them changed (`ne` on several
+values).
 
 ```bash
 # Search by parameter
