@@ -31,6 +31,29 @@ whole). A value set R4 can't enumerate — MIME types (BCP 13), UCUM, ISO 4217
 currencies, a filter — has no `vs` line: its codes aren't checked (listed on
 stderr), only that a code is given.
 
+With `--code-systems`, every complete code system the HL7 validator CI pins
+knows without a terminology server, and its codes, into code-systems.tsv:
+
+  curl -sfL https://packages.fhir.org/hl7.terminology/7.5.0 | tar xz -C tho75
+  curl -sfL https://packages.fhir.org/hl7.terminology.r4/6.2.0 | tar xz -C tho62
+  curl -sfL https://packages.fhir.org/hl7.fhir.uv.extensions/5.4.1 | tar xz -C ext541
+  curl -sfL https://packages.fhir.org/hl7.fhir.uv.extensions.r4/5.2.0 | tar xz -C ext520
+  python3 sazare-core/structure/generate.py --code-systems <definitions dir> \
+      tho75/package tho62/package ext541/package ext520/package > sazare-core/structure/code-systems.tsv
+
+The packages are the ones validator 7.0.8 loads with `-version 4.0.1 -tx n/a`,
+and where two define a system, the one it reads it from wins (asked of it, not
+of its code): HL7 Terminology over R4's own copy, its newer release over the
+older; R4 over the extension packages, their newer release over the older.
+`cs <system> <s|i> <codes…>` (`i`: the system says its codes aren't case
+sensitive), `version <system> <versions…>` (the versions of every copy the
+validator loads: a coding at an element R4 binds `required` naming another is
+refused, the value set can't be checked), `supplement <system>` (a supplement
+is no system a coding may name). A system whose content isn't complete (a fragment, an example) has no
+line: the validator only warns about a code it doesn't find there. A coding of
+a listed system whose code isn't listed is refused, whatever the element's
+binding: the validator's "Unknown code".
+
 Source: HL7 FHIR R4 (4.0.1), CC0-1.0 (see NOTICE.md).
 """
 import json
@@ -183,7 +206,56 @@ def bindings(d):
         print(f"codes not checked ({len(paths)}): {why}: {', '.join(paths)}", file=sys.stderr)
 
 
-if sys.argv[1] == "--bindings":
+def code_systems(defs, tho_new, tho_old, ext_new, ext_old):
+    import glob
+    import os
+
+    def package(d):
+        out = {}
+        for f in sorted(glob.glob(os.path.join(d, "CodeSystem-*.json"))):
+            r = json.load(open(f))
+            out.setdefault(r["url"], r)
+        return out
+    core = {}
+    for f in ("valuesets.json", "v3-codesystems.json", "v2-tables.json"):
+        for e in json.load(open(f"{defs}/{f}"))["entry"]:
+            r = e["resource"]
+            if r["resourceType"] == "CodeSystem":
+                core.setdefault(r["url"], r)
+    tho = (package(tho_new), package(tho_old))
+    ext = (package(ext_new), package(ext_old))
+    chosen = {}
+    for url in set(core) | {u for p in tho + ext for u in p}:
+        # terminology.hl7.org's systems come from HL7 Terminology, R4's copy
+        # only if it has none; the rest from R4, an extension package's only
+        # if R4 has none.
+        order = (*tho, core, *ext) if any(url in p for p in tho) else (core, *ext)
+        chosen[url] = next(p[url] for p in order if url in p)
+
+    def codes(c):
+        out = []
+
+        def walk(concepts):
+            for x in concepts:
+                out.append(x["code"])
+                walk(x.get("concept", []))
+        walk(c.get("concept", []))
+        return out
+    for url in sorted(chosen):
+        r = chosen[url]
+        versions = sorted({p[url]["version"] for p in (*tho, core, *ext) if url in p and p[url].get("version")})
+        if r.get("content") == "complete" and versions:
+            print("\t".join(["version", url] + versions))
+        if r.get("content") == "supplement":
+            print(f"supplement\t{url}")
+        elif r.get("content") == "complete" and "\t" not in url:
+            cs = [c for c in codes(r) if c and "\t" not in c and "\n" not in c]
+            print("\t".join(["cs", url, "i" if r.get("caseSensitive") is False else "s"] + cs))
+
+
+if sys.argv[1] == "--code-systems":
+    code_systems(*sys.argv[2:])
+elif sys.argv[1] == "--bindings":
     bindings(sys.argv[2])
 elif sys.argv[1] == "--primitives":
     primitives(sys.argv[2])

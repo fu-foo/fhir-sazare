@@ -109,6 +109,64 @@ pub(crate) static R4_TERMINOLOGY: LazyLock<R4Terminology> = LazyLock::new(|| {
     t
 });
 
+/// The complete code systems the HL7 validator knows without a terminology
+/// server — HL7 Terminology's, R4's, the extension packages' — and their codes
+/// (code-systems.tsv, generated); and the supplements, which no coding may name.
+struct CodeSystems {
+    /// A system → whether its codes are case sensitive, and its codes (folded
+    /// to lowercase when they aren't).
+    systems: HashMap<&'static str, (bool, std::collections::HashSet<String>)>,
+    /// A system → the versions of the copies the validator loads.
+    versions: HashMap<&'static str, Vec<&'static str>>,
+    supplements: std::collections::HashSet<&'static str>,
+}
+
+static CODE_SYSTEMS: LazyLock<CodeSystems> = LazyLock::new(|| {
+    let mut t = CodeSystems { systems: HashMap::new(), versions: HashMap::new(), supplements: Default::default() };
+    for line in include_str!("../../structure/code-systems.tsv").lines() {
+        let mut cols = line.split('\t');
+        match (cols.next(), cols.next(), cols.next()) {
+            (Some("cs"), Some(system), Some(case)) => {
+                let sensitive = case != "i";
+                let codes = cols.map(|c| if sensitive { c.to_string() } else { c.to_lowercase() }).collect();
+                t.systems.insert(system, (sensitive, codes));
+            }
+            (Some("version"), Some(system), Some(first)) => {
+                t.versions.insert(system, std::iter::once(first).chain(cols).collect());
+            }
+            (Some("supplement"), Some(system), _) => {
+                t.supplements.insert(system);
+            }
+            _ => {}
+        }
+    }
+    t
+});
+
+/// A coding (a Coding, or a quantity's system and code) naming a code system
+/// the validator knows: its code must be one of the system's, whatever the
+/// element's binding — the validator's "Unknown code", which it says of an
+/// example binding and of an extension's value alike. Its display isn't
+/// compared (the validator's own option makes that a warning; a display differs
+/// between releases of HL7 Terminology, and by language). Its version is only
+/// at an element bound `required` (check_versions): elsewhere a version not
+/// found is a warning to the validator.
+fn check_code_system(obj: &Map<String, Value>, loc: &str, issues: &mut Vec<(String, String)>) {
+    let Some(system) = obj.get("system").and_then(|v| v.as_str()) else { return };
+    let t = &*CODE_SYSTEMS;
+    if t.supplements.contains(system) {
+        issues.push((loc.to_string(), format!("'{loc}': {system} is a supplement, not a code system a coding can name")));
+        return;
+    }
+    let (Some((sensitive, codes)), Some(code)) = (t.systems.get(system), obj.get("code").and_then(|v| v.as_str())) else {
+        return;
+    };
+    let found = if *sensitive { codes.contains(code) } else { codes.contains(&code.to_lowercase()) };
+    if !found {
+        issues.push((loc.to_string(), format!("'{loc}': '{code}' is not a code of {system}")));
+    }
+}
+
 /// A value at an element R4 binds `required`: a code must be one of the value
 /// set's; a CodeableConcept needs one of its codings (its system and code) in
 /// it — text alone is no code.
@@ -118,7 +176,34 @@ fn check_binding(value: &Value, path: &str, ty: &str, loc: &str, issues: &mut Ve
     }
 }
 
+/// At an element bound `required`, a coding naming a version of its system the
+/// validator doesn't have: the value set can't be checked, and the validator
+/// refuses it — even beside a coding that meets the binding.
+fn check_versions(value: &Value, loc: &str, issues: &mut Vec<(String, String)>) {
+    let codings: Vec<&Value> = match value.get("coding").and_then(|c| c.as_array()) {
+        Some(list) => list.iter().collect(),
+        None if value.get("system").is_some() => vec![value],
+        None => return,
+    };
+    for c in codings {
+        let (Some(system), Some(version)) = (c.get("system").and_then(|v| v.as_str()), c.get("version").and_then(|v| v.as_str())) else {
+            continue;
+        };
+        if let Some(known) = CODE_SYSTEMS.versions.get(system)
+            && !known.contains(&version)
+        {
+            issues.push((
+                loc.to_string(),
+                format!("'{loc}': {system} has no version '{version}' here (known: {}), so its required value set can't be checked", known.join(", ")),
+            ));
+        }
+    }
+}
+
 fn check_in_value_set(value: &Value, vs: &str, ty: &str, loc: &str, issues: &mut Vec<(String, String)>) {
+    if value.is_object() {
+        check_versions(value, loc, issues);
+    }
     let t = &*R4_TERMINOLOGY;
     // A value set R4 doesn't enumerate (MIME types): a code is needed, which
     // one isn't checked.
@@ -432,6 +517,9 @@ fn check_value(value: &Value, path: &str, types: &[&'static str], loc: &str, dep
         return;
     }
     check_binding(value, path, ty, loc, issues);
+    if matches!(*ty, "Coding" | "Quantity" | "Age" | "Count" | "Distance" | "Duration") {
+        check_code_system(obj, loc, issues);
+    }
     // A Reference's `type` and the type its literal URL names must agree
     // (`{"reference": "Basic/1", "type": "Practitioner"}` is one or the other).
     if *ty == "Reference"
@@ -891,6 +979,56 @@ mod tests {
         assert!(p.iter().any(|m| m.contains("Unknown element 'Patient._gender.bogus'")), "{p:?}");
     }
 
+    /// A coding of a code system the HL7 validator knows (each case asked of
+    /// validator 7.0.8): its code must be the system's, whatever the binding.
+    #[test]
+    fn codes_of_known_code_systems() {
+        const OC: &str = "http://terminology.hl7.org/CodeSystem/observation-category";
+        let obs = |extra: serde_json::Value| {
+            let mut v = json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}});
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            problems(v)
+        };
+        let category = |c: serde_json::Value| obs(json!({"category": [{"coding": [c]}]}));
+        // Observation.category is bound `preferred`: the code alone decides.
+        assert!(category(json!({"system": OC, "code": "vital-signs"})).is_empty());
+        assert!(category(json!({"system": OC, "code": "bogus"}))[0].contains("'bogus' is not a code of"));
+        assert!(category(json!({"system": OC, "code": "Vital-Signs"}))[0].contains("not a code"), "case sensitive");
+        // Beside a known coding, an unknown one is still refused.
+        assert_eq!(obs(json!({"category": [{"coding": [{"system": OC, "code": "vital-signs"}, {"system": OC, "code": "bogus"}]}]})).len(), 1);
+        // No binding at all: an extension's value.
+        let ext = obs(json!({"extension": [{"url": "http://example.org/x", "valueCoding": {"system": OC, "code": "bogus"}}]}));
+        assert!(ext[0].contains("not a code"), "{ext:?}");
+        // A quantity's system and code.
+        let q = obs(json!({"valueQuantity": {"value": 1, "system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "bogus"}}));
+        assert!(q[0].contains("not a code"), "{q:?}");
+        // A system whose codes aren't case sensitive.
+        let ci = |code: &str| obs(json!({"code": {"coding": [{"system": "http://terminology.hl7.org/CodeSystem/metric-availability", "code": code}]}}));
+        assert!(ci("CONT").is_empty() && ci("cont").is_empty() && !ci("nope").is_empty());
+        // A supplement is no system to name.
+        let sup = obs(json!({"code": {"coding": [{"system": "http://hl7.org/fhir/CodeSystem/example-supplement", "code": "chol"}]}}));
+        assert!(sup[0].contains("supplement"), "{sup:?}");
+        // Not compared: a display (the maintainer's decision), a system the
+        // validator doesn't hold (LOINC), a fragment, a version outside a
+        // required binding.
+        assert!(category(json!({"system": OC, "code": "vital-signs", "display": "Wrong"})).is_empty());
+        assert!(obs(json!({"code": {"coding": [{"system": "http://loinc.org", "code": "bogus"}]}})).is_empty());
+        assert!(obs(json!({"code": {"coding": [{"system": "http://terminology.hl7.org/CodeSystem/insurance-plan-type", "code": "bogus"}]}})).is_empty());
+        assert!(category(json!({"system": OC, "code": "vital-signs", "version": "9.9.9"})).is_empty());
+        // At an element bound `required`, a version the validator has (its
+        // HL7 Terminology copy's, R4's) or none; another is refused, even
+        // beside a coding that meets the binding.
+        let clinical = |codings: serde_json::Value| {
+            problems(json!({"resourceType": "Condition", "subject": {"reference": "Patient/1"}, "clinicalStatus": {"coding": codings}}))
+        };
+        const CC: &str = "http://terminology.hl7.org/CodeSystem/condition-clinical";
+        for version in ["3.0.0", "4.0.1"] {
+            assert!(clinical(json!([{"system": CC, "code": "active", "version": version}])).is_empty(), "{version}");
+        }
+        let two = clinical(json!([{"system": CC, "code": "active", "version": "2.0.0"}, {"system": CC, "code": "active"}]));
+        assert!(two.len() == 1 && two[0].contains("no version '2.0.0'"), "{two:?}");
+    }
+
     #[test]
     fn required_bindings_from_r4() {
         let ok = |v: serde_json::Value| assert!(problems(v.clone()).is_empty(), "{v}: {:?}", problems(v.clone()));
@@ -1051,6 +1189,22 @@ mod tests {
         ("ActivityDefinition/blood-tubes-supply", "a narrative without content (txt-2)"),
         ("EventDefinition/example", "a narrative without content (txt-2)"),
         ("Questionnaire/zika-virus-exposure-assessment", "a narrative without content (txt-2)"),
+        // Codes HL7 Terminology's system lacks (the validator's "Unknown code", each
+        // asked of it).
+        ("AdverseEvent/example", "a code its HL7 Terminology system doesn't have: product-use-error, Non-serious"),
+        ("Immunization/subpotent", "a code its HL7 Terminology system doesn't have: partial"),
+        ("ImmunizationEvaluation/notValid", "a code its HL7 Terminology system doesn't have: outsidesched"),
+        ("MedicationAdministration/medadmin0312", "a code its HL7 Terminology system doesn't have: a dose form as a quantity's code (patch)"),
+        ("MedicationDispense/meddisp0301", "a code its HL7 Terminology system doesn't have: a dose form as a quantity's code (Vial)"),
+        ("MedicationDispense/meddisp0325", "a code its HL7 Terminology system doesn't have: a dose form as a quantity's code (patch)"),
+        ("Medication/med0304", "a code its HL7 Terminology system doesn't have: a dose form as a quantity's code (Tab)"),
+        ("Medication/med0309", "a code its HL7 Terminology system doesn't have: a dose form as a quantity's code (Tab)"),
+        ("MedicationRequest/medrx0313", "a code its HL7 Terminology system doesn't have: a dose form as a quantity's code (Tab)"),
+        ("MedicationRequest/medrx0314", "a code its HL7 Terminology system doesn't have: a dose form as a quantity's code (Tab)"),
+        ("MedicationRequest/medrx0327", "a code its HL7 Terminology system doesn't have: a dose form as a quantity's code (patch)"),
+        ("MedicationStatement/example001", "a code its HL7 Terminology system doesn't have: a dose form as a quantity's code (Tab)"),
+        ("MedicationStatement/example002", "a code its HL7 Terminology system doesn't have: a dose form as a quantity's code (Tab)"),
+        ("MedicationStatement/example003", "a code its HL7 Terminology system doesn't have: a dose form as a quantity's code (tab)"),
     ];
 
     /// The R4 examples (examples-json.zip, as NDJSON in `R4_EXAMPLES`) fit,

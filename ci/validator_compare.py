@@ -68,6 +68,24 @@ KNOWN_SAZARE_ONLY = {
 }
 
 
+# Broken copies the validator refuses and sazare stores, on purpose: kind →
+# (the start of the validator's message, or "" for any; reason). Each is
+# counted; one that no longer differs fails as stale.
+KNOWN_VALIDATOR_ONLY = {
+    # The maintainer's decision (2026-12-03): a coding's display isn't compared.
+    # The validator has an option making it a warning
+    # (-display-issues-are-warnings); a display changes between releases of HL7
+    # Terminology (6 between 6.2.0 and 7.5.0), and the validator compares it in
+    # English only.
+    "coding-wrong-display": ("", "a coding's display isn't compared with its code system's"),
+    # A coding's version that the validator doesn't have, in meta.tag: it stops
+    # on an internal error (7.0.8: "Unexpected internal condition - unsupported
+    # code system could be supported?"), no rule; elsewhere outside a required
+    # binding it warns, and sazare accepts.
+    "coding-version-unknown": ("Unexpected internal condition", "the validator's internal error on a tag's version, no rule"),
+}
+
+
 def known_sazare_only(name, resource_type, refusal):
     """A listed difference: by the file's name, or by the element (`Type.path`)
     its refusal names — the copies' numbering moves as breakages are added."""
@@ -279,6 +297,29 @@ def mutations(resource):
                                                "valueCode": code}]}
                 out.append((kind, r))
                 break
+    # A coding of an HL7 code system (HL7 Terminology's, R4's): its code put
+    # outside the system — the validator's "Unknown code", whatever the
+    # element's binding; beside a coding kept as it was (the binding still
+    # met, so only the system can refuse it); a quantity's; the code in
+    # another case (some systems aren't case sensitive); a display not the
+    # system's; a version the validator doesn't have (it warns).
+    hl7 = lambda v: isinstance(v, dict) and s(v.get("code")) and v["code"] \
+        and re.match(r"http://(terminology\.)?hl7\.org/", str(v.get("system", "")))
+    quantity = ("Quantity", "Age", "Count", "Distance", "Duration", "SimpleQuantity", "MoneyQuantity")
+    apply("coding-unknown-code", lambda v, p, t: t == "Coding" and hl7(v),
+          lambda h, k, i: get(h, k, i).update(code="not-a-code"))
+    apply("coding-unknown-beside-known",
+          lambda v, p, t: t == "CodeableConcept" and isinstance(v, dict) and any(hl7(c) for c in v.get("coding", [])),
+          lambda h, k, i: get(h, k, i)["coding"].append(
+              dict(next(c for c in get(h, k, i)["coding"] if hl7(c)), code="not-a-code")))
+    apply("quantity-unknown-code", lambda v, p, t: t in quantity and hl7(v),
+          lambda h, k, i: get(h, k, i).update(code="not-a-code"))
+    apply("coding-code-case", lambda v, p, t: t == "Coding" and hl7(v) and v["code"].upper() != v["code"],
+          lambda h, k, i: get(h, k, i).update(code=get(h, k, i)["code"].upper()))
+    apply("coding-wrong-display", lambda v, p, t: t == "Coding" and hl7(v) and s(v.get("display")),
+          lambda h, k, i: get(h, k, i).update(display="Not the display of this code"))
+    apply("coding-version-unknown", lambda v, p, t: t == "Coding" and hl7(v),
+          lambda h, k, i: get(h, k, i).update(version="0.0.0-none"))
     # A literal reference given a `type` other than the one its URL names.
     apply("reference-type-mismatch",
           lambda v, p, t: t == "Reference" and isinstance(v, dict) and "type" not in v
@@ -620,7 +661,10 @@ def compare(dirname, vpath, base, baseline_path=None):
         if v_ok and not s_ok and not known_sazare_only(name, resource["resourceType"], refusal):
             sazare_only.append(f"{name} ({resource['resourceType']}): {refusal}")
         elif not v_ok and s_ok:
-            if broken or pair or control:
+            if broken and kind in KNOWN_VALIDATOR_ONLY and all(
+                    m.startswith(KNOWN_VALIDATOR_ONLY[kind][0]) for m in v[name]):
+                pass
+            elif broken or pair or control:
                 missed.append(f"{name}: validator: {v[name][0]}")
             else:
                 only_validator_examples += 1
@@ -637,7 +681,13 @@ def compare(dirname, vpath, base, baseline_path=None):
     for kind in sorted({k for k, _, _ in tally}):
         row = [tally[(kind, True, True)], tally[(kind, False, False)], tally[(kind, False, True)], tally[(kind, True, False)]]
         print(f"| {kind} | " + " | ".join(map(str, row)) + " |")
-    failed = bool(sazare_only or missed or disagree)
+    stale = [k for k in KNOWN_VALIDATOR_ONLY if not tally[(k, True, False)]]
+    for k in stale:
+        print(f"\nKNOWN_VALIDATOR_ONLY lists {k}, but no copy of it differs now: take it off.")
+    for k, (_, why) in KNOWN_VALIDATOR_ONLY.items():
+        if tally[(k, True, False)]:
+            print(f"\n{k}: the validator alone refuses {tally[(k, True, False)]}, on purpose: {why}.")
+    failed = bool(sazare_only or missed or disagree or stale)
     if baseline_path:
         baseline = json.load(open(baseline_path))["only_validator_examples"]
         if only_validator_examples > baseline:

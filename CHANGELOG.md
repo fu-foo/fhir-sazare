@@ -4,6 +4,35 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Behavior changes
+- **A coding of an HL7 code system must name one of its codes, whatever the binding**:
+  `{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code":
+  "bogus"}` is refused (400) in `Observation.category` (bound `preferred`), in an
+  `example`-bound element and in an extension's value alike, as the HL7 validator
+  refuses it ("Unknown code"); a quantity's system and code likewise. The code systems
+  are every complete one the validator knows without a terminology server — HL7
+  Terminology 7.5.0's, R4's, the extension packages' (1,277) — generated from the
+  packages (`generate.py --code-systems`, `code-systems.tsv`); case is compared as the
+  system says. A system the validator doesn't hold (LOINC, SNOMED CT) isn't checked. A
+  coding may not name a supplement as its system. Fourteen R4 examples have such a code
+  (`Tab` and `patch` as a dose form's code, three others): they're listed in the
+  examples' test as invalid, and the search comparison leaves them out of both servers.
+- **At an element R4 binds `required`, a coding's version must be one the validator has**
+  (`condition-clinical` `2.0.0` is refused; `3.0.0` and R4's `4.0.1` are taken, or
+  none): the value set can't be checked otherwise, and the validator refuses it.
+  Elsewhere a version isn't compared (the validator warns).
+- **Not compared, on purpose: a coding's display.** The validator refuses a display that
+  isn't the system's in English; its own option (`-display-issues-are-warnings`) makes
+  that a warning, a display changes between releases of HL7 Terminology, and one in
+  another language is no error. The comparison with the validator counts each such copy
+  as a listed difference (`KNOWN_VALIDATOR_ONLY`).
+- The validator comparison breaks codings six more ways (an unknown code, one beside a
+  known coding, a quantity's, the code's case, a display, a version): all agree with the
+  validator but the listed display and the validator's internal error on a version in
+  `meta.tag`.
+
 ## 0.24.0 — 2026-12-01
 
 ### Behavior changes
