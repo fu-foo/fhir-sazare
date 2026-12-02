@@ -226,15 +226,15 @@ def mutations(resource):
           lambda h, k, i: put(h, k, i, get(h, k, i) + "  x"))
     # A value at an element R4 binds `required`, put outside the value set:
     # a code changed, or given no value but a data-absent-reason; a
-    # CodeableConcept's codes changed, its codes kept under another system, or
-    # text in place of its codings. Every
+    # CodeableConcept's codes changed, its codes kept under another system,
+    # text in place of its codings, or a SNOMED CT coding alone. Every
     # bound element of the example, a copy each — the first found would be
     # Narrative.status nearly every time, and a corpus-wide "tried once" was
     # spent on examples the validator refuses as they are.
     dar = {"extension": [{"url": "http://hl7.org/fhir/StructureDefinition/data-absent-reason", "valueCode": "unknown"}]}
     kinds = (("binding-code-outside", "code"), ("binding-code-absent", "code"),
              ("binding-coding-outside", "CodeableConcept"), ("binding-coding-other-system", "CodeableConcept"),
-             ("binding-text-only", "CodeableConcept"))
+             ("binding-text-only", "CodeableConcept"), ("binding-coding-snomed-only", "CodeableConcept"))
     for kind, ty in kinds:
         seen = set()
         for n in range(1000):
@@ -255,6 +255,10 @@ def mutations(resource):
                     elif kind == "binding-coding-other-system":
                         for c in v["coding"]:
                             c["system"] = "urn:oid:1.2.3.4.5.6.7"
+                    elif kind == "binding-coding-snomed-only":
+                        # A system the validator leaves to a terminology server:
+                        # without one it doesn't check the binding.
+                        v["coding"] = [{"system": "http://snomed.info/sct", "code": "261665006"}]
                     else:
                         put(holder, key, i, {"text": v.get("text") or "x"})
                 else:
