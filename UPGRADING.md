@@ -48,7 +48,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
-### Unreleased (to 0.25.0)
+### To 0.25.0
 
 - **Nothing on disk changes from 0.24.**
 - **Writes are refused that were stored before**: a coding naming an HL7 code system
