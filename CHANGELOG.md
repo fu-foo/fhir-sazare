@@ -4,7 +4,7 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
-## Unreleased
+## 0.25.1 — 2026-12-03
 
 ### Behavior changes
 - **A CodeableConcept with a coding of NDF-RT (`http://hl7.org/fhir/ndfrt`) is taken as it
@@ -21,6 +21,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 - CI regenerates every generated file from its published source (`ci/regenerate.sh`, the
   `generated` job) and fails if one isn't the file checked in: a generated file edited by
   hand, or a generator changed without its output, no longer goes unseen.
+
+### Known differences with the newest HL7 validator
+- Validator 7.0.9 (released after 0.25.0; CI pins 7.0.8, which this release agrees with)
+  refuses an `address`, `dl`, `h1`–`h6` or `hr` inside a narrative's `<p>` (txt-1; HTML 4
+  allows only inline content there). sazare stores them, as 7.0.8 does; it refuses the
+  other block elements there (`div`, `ul`, `table`…) already. To follow in the next
+  version, with the pinned validator raised to 7.0.9. Nothing else differs.
 
 ## 0.25.0 — 2026-12-03
 

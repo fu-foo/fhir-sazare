@@ -48,6 +48,13 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.25.1
+
+- **Nothing on disk changes from 0.25.0.**
+- **Writes are stored that were refused before**: a CodeableConcept with a coding of
+  NDF-RT (`http://hl7.org/fhir/ndfrt`) is taken as it is, as one with SNOMED CT or LOINC
+  is since 0.25.0 (the HL7 validator, without a terminology server, checks none of it).
+
 ### To 0.25.0
 
 - **Nothing on disk changes from 0.24.**
