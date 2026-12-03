@@ -3,13 +3,17 @@
 on the R4 examples and on copies broken on purpose, through every write path.
 
   python3 ci/validator_compare.py corpus <r4-examples.ndjson> <profiles-resources.json> <profiles-types.json> <dir> \
-      <hl7.terminology package dir>
-      (extension-definitions.json is read from beside profiles-resources.json)
+      <packages dir>
+      (extension-definitions.json is read from beside profiles-resources.json;
+      <packages dir> holds <name>/package for each package the validator
+      loads, ci/validator-packages.txt)
       write the corpus: every example once (definitional resources left out),
-      and for every 2nd one up to 16 KB copies with one thing broken each; and
-      an unknown HL7 code beside a coding of each other code system — every
+      and for every 2nd one up to 16 KB copies with one thing broken each; an
+      unknown HL7 code beside a coding of each other code system — every
       one the examples name and every one HL7 Terminology's NamingSystems
-      name — in two examples each
+      name — in six examples each; and where packages define a code system
+      more than once, an unknown code and each code some complete copies have
+      and others don't, in a meta.tag of its own: which copy the validator reads
   java -jar validator_cli.jar <dir> -version 4.0.1 -tx n/a -locale en -output validator.json
   python3 ci/validator_compare.py compare <dir> validator.json <sazare base URL> [baseline.json]
       send every file to sazare by all ten write paths — POST, PUT,
@@ -579,7 +583,53 @@ def beside_systems(examples, systems, dst, per_system=6):
     return len(written)
 
 
-def corpus(src, resources, types, dst, tho):
+CODE_COPY = "code-copy"
+UNKNOWN_CODE = "sazare-no-such-code"
+
+
+def code_copies(packages, dst):
+    """Where the packages the validator loads define a code system more than
+    once, an unknown code (is the copy it reads complete, so checked?) and,
+    where complete copies' codes differ, each code in some and not in all; each
+    as a meta.tag of a Basic both accept: sazare's code-systems.tsv must have
+    read the copy the validator reads. Returns how many."""
+    copies = collections.defaultdict(list)
+    for name in sorted(os.listdir(packages)):
+        d = os.path.join(packages, name, "package")
+        for file in sorted(os.listdir(d)):
+            if not file.endswith(".json"):
+                continue
+            try:
+                r = json.load(open(os.path.join(d, file)))
+            except ValueError:
+                continue
+            if isinstance(r, dict) and r.get("resourceType") == "CodeSystem" and r.get("url") \
+                    and r.get("content") != "supplement":
+                codes = set()
+                stack = list(r.get("concept", []))
+                while stack:
+                    c = stack.pop()
+                    codes.add(c["code"])
+                    stack += c.get("concept", [])
+                copies[r["url"]].append((r.get("content"), codes))
+    base = {"resourceType": "Basic", "id": CODE_COPY, "code": {"text": "a code some copies of its system have"}}
+    json.dump(base, open(os.path.join(dst, f"{CODE_COPY}.json"), "w"))
+    n = 0
+    for url in sorted(copies):
+        if len(copies[url]) < 2:
+            continue
+        complete = [codes for content, codes in copies[url] if content == "complete"]
+        differ = set().union(*complete) - set.intersection(*complete) if complete else set()
+        for code in [UNKNOWN_CODE] + sorted(differ):
+            r = copy.deepcopy(base)
+            r["meta"] = {"tag": [{"system": url, "code": code}]}
+            n += 1
+            json.dump(r, open(os.path.join(dst, f"{CODE_COPY}~{CODE_COPY}.{n}.json"), "w"), ensure_ascii=False)
+    return n
+
+
+def corpus(src, resources, types, dst, packages):
+    tho = os.path.join(packages, "hl7.terminology", "package")
     load_definitions(resources, types)
     # The core extensions whose value R4 binds `required`, from
     # extension-definitions.json beside profiles-resources.json.
@@ -619,7 +669,9 @@ def corpus(src, resources, types, dst, tho):
                         systems.setdefault(u["value"], "x")
     beside = beside_systems(examples, systems, dst)
     pairs = element_pairs(dst, n)
-    print(f"{n} examples, {m} broken copies, {beside} beside {len(systems)} code systems, {pairs} element pairs in {dst}")
+    copies = code_copies(packages, dst)
+    print(f"{n} examples, {m} broken copies, {beside} beside {len(systems)} code systems, {pairs} element pairs, "
+          f"{copies} codes of systems defined more than once, in {dst}")
 
 
 def validator_results(path):
@@ -836,6 +888,8 @@ def compare(dirname, vpath, base, baseline_path=None):
                 for k, text in keys.items():
                     gaps[k] += 1
                     gap_text.setdefault(k, shorten(bucket(text)))
+    if any(n.startswith(CODE_COPY + "~") for n in v) and f"{CODE_COPY}.json" not in accepted:
+        missed.append(f"{CODE_COPY}.json is refused as it is: the codes the copies of a system disagree on weren't asked")
     unasked, refused_system, left = beside_judgement(beside, beside_verdict, tally, sazare_only, missed)
     print(f"Each file was sent by each of {len(path_names)} write paths ({', '.join(path_names)}); "
           + ("they agreed on each verdict below.\n" if not disagree else f"they disagreed on {len(disagree)} files.\n"))

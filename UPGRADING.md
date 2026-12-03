@@ -48,6 +48,16 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Unreleased
+
+- **Nothing on disk changes from 0.26.0.**
+- **Writes are refused that were stored before**: a coding of DICOM
+  (`http://dicom.nema.org/resources/ontology/DCM`) with a code DICOM doesn't have; of
+  `http://hl7.org/fhir/concept-properties` with one of the codes only HL7 Terminology's
+  copy has (`synonym`, `status`…); of `artifact-version-policy-codes` with `loose` or
+  `package` (the HL7 validator refuses each). What is stored already isn't rechecked and
+  is served as it was. `sazare-server check --config …` lists it.
+
 ### To 0.26.0
 
 - **Nothing on disk changes from 0.25.1.**
