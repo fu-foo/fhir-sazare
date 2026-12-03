@@ -4,6 +4,19 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Behavior changes
+- **A CodeableConcept with a coding of NDF-RT (`http://hl7.org/fhir/ndfrt`) is taken as it
+  is too**, like one of SNOMED CT or LOINC: the HL7 validator leaves NDF-RT to a
+  terminology server as well. Found by asking it of every code system the R4 examples
+  name and every one HL7 Terminology has a NamingSystem for (681), not only the 186 the
+  examples name; no other system does it.
+- The validator comparison asks that on every run: an unknown HL7 code beside a coding of
+  each of those systems, in six examples each, with controls (the element refuses an
+  unknown code alone; the validator takes the system's coding beside a valid one). A
+  system the validator adds to or drops from the ones it leaves to a server fails there.
+
 ## 0.25.0 — 2026-12-03
 
 ### Behavior changes

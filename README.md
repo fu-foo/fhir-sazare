@@ -89,7 +89,7 @@ Know these before you rely on sazare:
   (THO 7.5.0), R4's and the extension packages', 1,277, generated from the packages; a
   system it doesn't hold, such as LOINC or SNOMED CT, isn't checked, and a
   CodeableConcept with a coding of SNOMED CT, LOINC, RxNorm, NDC, CVX, ICD-9-CM, ICD-10,
-  ICD-10-CM or CPT isn't checked at all, a required binding included, as the validator
+  ICD-10-CM, CPT or NDF-RT isn't checked at all, a required binding included, as the validator
   without a terminology server doesn't — and
   declared (or default) profiles, with what each inherits — cardinality, the
   types a choice is narrowed to, fixed values and patterns, required slices (by value or

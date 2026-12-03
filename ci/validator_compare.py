@@ -2,10 +2,14 @@
 """Compare sazare's write checks with the HL7 FHIR validator, accept or refuse,
 on the R4 examples and on copies broken on purpose, through every write path.
 
-  python3 ci/validator_compare.py corpus <r4-examples.ndjson> <profiles-resources.json> <profiles-types.json> <dir>
+  python3 ci/validator_compare.py corpus <r4-examples.ndjson> <profiles-resources.json> <profiles-types.json> <dir> \
+      <hl7.terminology package dir>
       (extension-definitions.json is read from beside profiles-resources.json)
       write the corpus: every example once (definitional resources left out),
-      and for every 2nd one up to 16 KB copies with one thing broken each
+      and for every 2nd one up to 16 KB copies with one thing broken each; and
+      an unknown HL7 code beside a coding of each other code system — every
+      one the examples name and every one HL7 Terminology's NamingSystems
+      name — in two examples each
   java -jar validator_cli.jar <dir> -version 4.0.1 -tx n/a -locale en -output validator.json
   python3 ci/validator_compare.py compare <dir> validator.json <sazare base URL> [baseline.json]
       send every file to sazare by all ten write paths — POST, PUT,
@@ -110,6 +114,14 @@ T = {}  # path → (min, max, [types] or "@target")
 REQUIRED_BINDING = set()  # paths R4 binds `required` (whatever the value set)
 REQUIRED_EXTENSION = set()  # core extensions whose value R4 binds `required`
 DEFINED = set()
+HL7_SYSTEM = re.compile(r"http://(terminology\.)?hl7\.org/")
+
+
+def beside_systems_path(dirname):
+    """Each copy of the beside-a-system breakage and the system beside which
+    its unknown code is put: written next to the corpus, not in it (the
+    validator would read it as a resource)."""
+    return dirname.rstrip("/") + "-beside-systems.json"
 
 
 def load_definitions(*paths):
@@ -495,7 +507,79 @@ def element_pairs(dst, start):
     return n - start
 
 
-def corpus(src, resources, types, dst):
+def code_systems(obj, out):
+    """system → a code the examples give it (every coding and quantity)."""
+    if isinstance(obj, dict):
+        if isinstance(obj.get("system"), str) and isinstance(obj.get("code"), str):
+            out.setdefault(obj["system"], obj["code"])
+        for v in obj.values():
+            code_systems(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            code_systems(v, out)
+
+
+def hl7_concept(resource):
+    """The first CodeableConcept of `resource` with a coding of an HL7 code
+    system: (holder, key, index), or None."""
+    for holder, key, i, path, ty in walk(resource, resource["resourceType"]):
+        v = get(holder, key, i)
+        if ty == "CodeableConcept" and isinstance(v, dict) and any(
+                isinstance(c, dict) and isinstance(c.get("code"), str) and c["code"]
+                and HL7_SYSTEM.match(str(c.get("system", ""))) for c in v.get("coding", [])):
+            return holder, key, i
+    return None
+
+
+def beside_systems(examples, systems, dst, per_system=6):
+    """Asks, for each code system, whether the validator checks an unknown
+    code of an HL7 code system beside a coding of it: it leaves some systems
+    (SNOMED CT, LOINC...) to a terminology server, and with none checks no
+    coding of a CodeableConcept that has one of them. sazare's
+    LEFT_TO_A_SERVER must be those systems, no more and no fewer: asked of the
+    validator for every system there is a name for, not the ones that come to
+    mind.
+
+    In `per_system` examples each, one CodeableConcept (with a coding of an
+    HL7 system) is made of
+      beside:  [the HL7 coding with an unknown code, a coding of the system]
+      control: [the HL7 coding as it was, a coding of the system]
+    and once per example
+      alone:   [the HL7 coding with an unknown code]
+    A beside copy is judged when its example's `alone` is refused (the
+    element is checked) and its `control` is accepted by the validator (the
+    system's coding is no error of its own: an example.org URL, a URL under
+    hl7.org/fhir that names no definition)."""
+    candidates = [(name, r) for name, r in examples if hl7_concept(r)][:60]
+    written = {}
+
+    def write(name, resource, tag, codings, entry):
+        r = copy.deepcopy(resource)
+        holder, key, i = hl7_concept(r)
+        cc = get(holder, key, i)
+        known = next(c for c in cc["coding"] if isinstance(c, dict) and HL7_SYSTEM.match(str(c.get("system", ""))))
+        cc["coding"] = codings(known)
+        file = f"{name}~{tag}.json"
+        json.dump(r, open(os.path.join(dst, file), "w"), ensure_ascii=False)
+        written[file] = entry
+
+    for name, resource in candidates:
+        write(name, resource, "coding-unknown-alone", lambda known: [dict(known, code="not-a-code")],
+              {"role": "alone", "example": name})
+    for k, (system, code) in enumerate(sorted(systems.items())):
+        for j in range(per_system):
+            name, resource = candidates[(k + j * 11) % len(candidates)]
+            other = {"system": system, "code": code}
+            entry = {"system": system, "example": name}
+            write(name, resource, f"coding-unknown-beside-system.{k}.{j}",
+                  lambda known: [dict(known, code="not-a-code"), other], dict(entry, role="beside"))
+            write(name, resource, f"coding-beside-system-control.{k}.{j}",
+                  lambda known: [known, other], dict(entry, role="control"))
+    json.dump(written, open(beside_systems_path(dst), "w"), indent=0)
+    return len(written)
+
+
+def corpus(src, resources, types, dst, tho):
     load_definitions(resources, types)
     # The core extensions whose value R4 binds `required`, from
     # extension-definitions.json beside profiles-resources.json.
@@ -507,6 +591,7 @@ def corpus(src, resources, types, dst):
             REQUIRED_EXTENSION.add(sd["url"])
     os.makedirs(dst, exist_ok=True)
     seen, n, m = set(), 0, 0
+    systems, examples = {}, []
     for line in open(src):
         r = json.loads(line)
         key = (r["resourceType"], r.get("id"))
@@ -517,13 +602,24 @@ def corpus(src, resources, types, dst):
         r["id"] = f"e{n}"
         name = f"{n:05d}"
         json.dump(r, open(os.path.join(dst, name + ".json"), "w"), ensure_ascii=False)
+        code_systems(r, systems)
         if n % 2 or r["resourceType"] in NOT_BROKEN or len(line) > BREAK_UP_TO:
             continue
+        examples.append((name, r))
         for kind, broken in mutations(r):
             json.dump(broken, open(os.path.join(dst, f"{name}~{kind}.json"), "w"), ensure_ascii=False)
             m += 1
+    # Every code system HL7 Terminology has a NamingSystem for.
+    for file in os.listdir(tho):
+        if file.startswith("NamingSystem-") and file.endswith(".json"):
+            ns = json.load(open(os.path.join(tho, file)))
+            if ns.get("kind") == "codesystem":
+                for u in ns.get("uniqueId", []):
+                    if u.get("type") == "uri" and u.get("preferred", True):
+                        systems.setdefault(u["value"], "x")
+    beside = beside_systems(examples, systems, dst)
     pairs = element_pairs(dst, n)
-    print(f"{n} examples, {m} broken copies, {pairs} element pairs in {dst}")
+    print(f"{n} examples, {m} broken copies, {beside} beside {len(systems)} code systems, {pairs} element pairs in {dst}")
 
 
 def validator_results(path):
@@ -632,6 +728,58 @@ def shorten(text, limit=160):
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " …"
 
 
+def beside_judgement(beside, verdict, tally, sazare_only, missed):
+    """The beside-a-system copies (see beside_systems), judged with their
+    controls: a system is asked when one of its beside copies sits in an
+    element shown checked (its example's `alone` refused by both) and its
+    control is accepted by the validator. Every system must be asked, but one
+    whose coding the validator refuses wherever it is put (its control
+    refused) — that one is listed."""
+    def differs(file, s_ok, v_ok, msg, refusal, kind):
+        tally[(kind, s_ok, v_ok)] += 1
+        if v_ok and not s_ok:
+            sazare_only.append(f"{file}: {refusal}")
+        elif s_ok and not v_ok:
+            missed.append(f"{file}: validator: {msg}")
+        return s_ok == v_ok
+
+    checked = set()  # examples whose element refuses an unknown code (both agree)
+    for file, e in beside.items():
+        if e["role"] == "alone" and file in verdict:
+            s_ok, v_ok, msg, refusal = verdict[file]
+            if differs(file, s_ok, v_ok, msg, refusal, "coding-unknown-alone") and not v_ok:
+                checked.add(e["example"])
+    judged, control_refused = collections.defaultdict(set), collections.defaultdict(int)
+    for file, e in beside.items():
+        if e["role"] != "beside" or e["example"] not in checked or file not in verdict:
+            continue
+        control = file.replace("coding-unknown-beside-system", "coding-beside-system-control")
+        if control not in verdict:
+            continue
+        s_ok, v_ok, msg, refusal = verdict[control]
+        if not v_ok:
+            control_refused[e["system"]] += 1  # the validator refuses the system's coding itself
+            continue
+        if not differs(control, s_ok, v_ok, msg, refusal, "coding-beside-system-control"):
+            continue
+        s_ok, v_ok, msg, refusal = verdict[file]
+        differs(file, s_ok, v_ok, msg, refusal, "coding-unknown-beside-system")
+        judged[e["system"]].add(v_ok)  # asked; a difference is listed above
+    systems = {e["system"] for e in beside.values() if e["role"] == "beside"}
+    refused_system = sorted(k for k in systems - set(judged) if control_refused[k])
+    unasked = sorted(systems - set(judged) - set(refused_system))
+    left = sorted(k for k, v in judged.items() if True in v)
+    print(f"\nAn unknown HL7 code beside a coding of each of {len(systems)} code systems: {len(judged)} asked "
+          f"in an element shown checked; the validator takes it beside {len(left)}"
+          + (f" ({', '.join(left)})" if left else "") + ".")
+    if refused_system:
+        print(f"Not asked, the validator refusing the system's coding itself ({len(refused_system)}): "
+              + ", ".join(refused_system) + ".")
+    if unasked:
+        print(f"Not asked, no copy in an element shown checked ({len(unasked)}): {', '.join(unasked)}.")
+    return unasked, refused_system, left
+
+
 def compare(dirname, vpath, base, baseline_path=None):
     v = validator_results(vpath)
     sazare_only, missed, disagree, gaps = [], [], [], collections.Counter()
@@ -640,6 +788,8 @@ def compare(dirname, vpath, base, baseline_path=None):
     tally = collections.Counter()
     accepted = {}  # examples every path and the validator accept: their broken copies are compared
     only_validator_examples = 0
+    beside = json.load(open(beside_systems_path(dirname)))
+    beside_verdict = {}  # file → (sazare stores, the validator accepts, its first message)
     for name in sorted(os.listdir(dirname)):
         if not name.endswith(".json") or name not in v:
             continue
@@ -666,6 +816,9 @@ def compare(dirname, vpath, base, baseline_path=None):
             accepted[name] = resource  # examples and controls
         kind = ("element pairs" if pair else "element controls" if control
                 else name.split("~")[1][:-5].split(".")[0] if broken else "example")
+        if name in beside:
+            beside_verdict[name] = (s_ok, v_ok, (v[name] or [""])[0], refusal)
+            continue  # judged below, with its controls
         tally[(kind, s_ok, v_ok)] += 1
         if v_ok and not s_ok and not known_sazare_only(name, resource["resourceType"], refusal):
             sazare_only.append(f"{name} ({resource['resourceType']}): {refusal}")
@@ -683,6 +836,7 @@ def compare(dirname, vpath, base, baseline_path=None):
                 for k, text in keys.items():
                     gaps[k] += 1
                     gap_text.setdefault(k, shorten(bucket(text)))
+    unasked, refused_system, left = beside_judgement(beside, beside_verdict, tally, sazare_only, missed)
     print(f"Each file was sent by each of {len(path_names)} write paths ({', '.join(path_names)}); "
           + ("they agreed on each verdict below.\n" if not disagree else f"they disagreed on {len(disagree)} files.\n"))
     print("| kind | both accept | both refuse | only sazare refuses | only the validator refuses |")
@@ -696,7 +850,7 @@ def compare(dirname, vpath, base, baseline_path=None):
     for k, (_, why) in KNOWN_VALIDATOR_ONLY.items():
         if tally[(k, True, False)]:
             print(f"\n{k}: the validator alone refuses {tally[(k, True, False)]}, on purpose: {why}.")
-    failed = bool(sazare_only or missed or disagree or stale)
+    failed = bool(sazare_only or missed or disagree or stale or unasked)
     if baseline_path:
         baseline = json.load(open(baseline_path))["only_validator_examples"]
         if only_validator_examples > baseline:
@@ -732,8 +886,8 @@ def compare(dirname, vpath, base, baseline_path=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["corpus"] and len(sys.argv) == 6:
-        corpus(*sys.argv[2:6])
+    if sys.argv[1:2] == ["corpus"] and len(sys.argv) == 7:
+        corpus(*sys.argv[2:7])
     elif sys.argv[1:2] == ["compare"] and len(sys.argv) in (5, 6):
         sys.exit(compare(sys.argv[2], sys.argv[3], sys.argv[4].rstrip("/"), sys.argv[5] if len(sys.argv) == 6 else None))
     else:
