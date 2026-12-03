@@ -4,6 +4,24 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- The packages the HL7 validator loads are checked after each comparison against
+  `ci/validator-packages.txt`, the ones `code-systems.tsv` is generated from: the
+  validator takes the newest release of HL7 Terminology and the extension packages when
+  it runs, so a new release changed what it knows with nothing in sazare or CI's pin
+  changing. It now fails the job, to be regenerated from (`ci/regenerate.sh` reads the
+  versions from the same file).
+- The systems the validator leaves to a terminology server are read from its jar (the
+  strings its `isServerSide` compares with) and must be `LEFT_TO_A_SERVER`, beside the
+  measurement system by system: a system no example and no HL7 Terminology NamingSystem
+  names is covered too.
+
+### Docs
+- UPGRADING's "To 0.25.0" lists the writes stored that were refused before (a
+  CodeableConcept with a coding of SNOMED CT, LOINC…), not only those refused now.
+
 ## 0.26.0 — 2026-12-03
 
 ### Behavior changes

@@ -1,0 +1,13 @@
+# The packages the HL7 validator loads with `-version 4.0.1 -tx n/a`, as its log's
+# "Package Summary" names them: the ones sazare's code-systems.tsv is generated from
+# (ci/regenerate.sh reads the versions here). The validator pins the R4 ones and takes
+# the newest release of the others when it runs, so a new release of HL7 Terminology
+# changes its verdicts with no change here: the validator job fails then
+# (ci/validator_pins.py packages), and code-systems.tsv is regenerated from it.
+hl7.fhir.r4.core#4.0.1
+hl7.fhir.xver-extensions#0.1.0
+hl7.terminology.r4#6.2.0
+hl7.fhir.uv.extensions.r4#5.2.0
+hl7.terminology#7.5.0
+hl7.terminology.r5#7.5.0
+hl7.fhir.uv.extensions#5.4.1

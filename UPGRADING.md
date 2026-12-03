@@ -73,6 +73,11 @@ into `data_dir`, delete every `search_index*` file — the index generations
   and is served as it was; it is refused only when written again. To find it, run the
   new version's `sazare-server check --config …` on the data directory (read-only: it
   lists what a write would now refuse).
+- **Writes are stored that were refused before**: a CodeableConcept with a coding of
+  SNOMED CT, LOINC, RxNorm, NDC, CVX, ICD-9-CM, ICD-10, ICD-10-CM or CPT isn't checked
+  at all, its other codings included (a Condition's clinicalStatus given only in
+  SNOMED CT; an unknown HL7 code beside a SNOMED CT one), as the HL7 validator without a
+  terminology server doesn't check it. NDF-RT joins them in 0.25.1.
 
 ### To 0.24.0
 
