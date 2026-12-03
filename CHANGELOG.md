@@ -4,6 +4,16 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Behavior changes
+- **A narrative's `<p>` holds only inline content**: a heading (`h1`–`h6`), `address`,
+  `dl` or `hr` inside a paragraph, at any depth (`<p><span><hr/></span></p>`), is refused
+  (400), as HL7 validator 7.0.9 refuses it (txt-1; HTML 4 allows only inline content in a
+  paragraph). 7.0.8 took them, and so did sazare; outside a paragraph they're taken as
+  before. The difference listed in 0.25.1, followed.
+- CI's comparison pins validator 7.0.9 (was 7.0.8); nothing else differs between them.
+
 ## 0.25.1 — 2026-12-03
 
 ### Behavior changes

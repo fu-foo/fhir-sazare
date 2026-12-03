@@ -110,8 +110,8 @@ Know these before you rely on sazare:
   extensions, not both), txt-1 and txt-2 (a narrative's `<div>` is parsed as XML: one
   XHTML `<div>`, well-formed, with content, only the elements and attributes txt-1 allows —
   the HL7 validator's list — and no `javascript:`, `vbscript:` or `data:` link but `data:`
-  images), with the validator's structure (no block inside running text, list items in
-  lists, table parts in tables, no link in a link); the others are not. **A narrative is
+  images), with the validator's structure (no block inside running text, only inline
+  content in a paragraph, list items in lists, table parts in tables, no link in a link); the others are not. **A narrative is
   checked, not sanitized:** txt-1 is a list of HTML 4 formatting, not a security policy —
   it allows `style` attributes (`background:url(…)`) and images (an `image/svg+xml` one
   can carry script), as the validator does. A client escapes or sanitizes a narrative

@@ -687,14 +687,19 @@ const NARRATIVE_ELEMENT_ATTRIBUTES: &[&str] = &[
 ];
 /// Elements of running text: none may hold a block (`div`, `ul`, `ol`,
 /// `table`, `pre`) at any depth — the HL7 validator's rule, as it applies it
-/// (asked element by element: `h3`, `hr`, `dl` are allowed in them).
+/// (asked element by element: `h3`, `hr`, `dl` are allowed in them, but in a
+/// paragraph).
 const NARRATIVE_TEXT_ELEMENTS: &[&str] = &[
     "p", "span", "a", "h1", "h2", "h3", "h4", "h5", "h6", "em", "i", "strong", "b", "small", "big", "tt", "code", "pre",
     "q", "cite", "sub", "sup", "dfn", "var", "abbr", "acronym", "kbd", "samp", "bdo", "address", "caption", "dt", "dd",
 ];
 const NARRATIVE_BLOCKS: &[&str] = &["div", "ul", "ol", "table", "pre"];
-/// In a paragraph, besides those blocks.
-const NARRATIVE_NOT_IN_PARAGRAPH: &[&str] = &["p", "blockquote"];
+/// In a paragraph, at any depth, besides those blocks: HTML 4 allows only
+/// inline content there. Validator 7.0.9 added the headings, `address`, `dl`
+/// and `hr` (7.0.8 took them); asked at every depth (`<p><span><em><hr/>`
+/// is refused, `<span><em><hr/>` outside a paragraph isn't).
+const NARRATIVE_NOT_IN_PARAGRAPH: &[&str] =
+    &["p", "blockquote", "address", "dl", "h1", "h2", "h3", "h4", "h5", "h6", "hr"];
 /// The only children some elements have (no text either).
 const NARRATIVE_CHILDREN: &[(&str, &[&str])] = &[
     ("ul", &["li"]),
@@ -1163,7 +1168,7 @@ mod tests {
             "<span>a<span>b</span></span><h2>a<h2>b</h2></h2>",
             "<table><colgroup><p>a</p></colgroup><tr><td>b</td></tr></table>",
             "<p id=\"d1\">a</p><p id=\"d1\">b</p>",
-            "<p>a<b>b</b><h3>c</h3><hr/><dl><dt>t</dt><dd>d</dd></dl></p>",
+            "<span>a<b>b</b><h3>c</h3><hr/><dl><dt>t</dt><dd>d</dd></dl><address>e</address></span>",
             "<ul>\n  <li><p>a</p><div>b</div></li>\n</ul><blockquote><p>q</p><div>d</div></blockquote>",
             "<table><caption>c</caption><colgroup><col/></colgroup><thead><tr><th><div>h</div></th></tr></thead><tbody><tr><td><table><tr><td>n</td></tr></table></td></tr></tbody></table>",
             "<img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"x\"/>",
@@ -1194,6 +1199,11 @@ mod tests {
             // The validator's structure.
             "<p><div>a</div></p>",
             "<p>a<span>b<p>c</p></span></p>",
+            // In a paragraph, at any depth (validator 7.0.9).
+            "<p>a<h3>c</h3></p>",
+            "<p><span><em><hr/></em></span></p>",
+            "<p><address>a</address></p>",
+            "<p><b><dl><dt>t</dt></dl></b></p>",
             "<span>a<b>b<div>c</div></b></span>",
             "<h1>a<ol><li>b</li></ol></h1>",
             "<li>a</li>",
