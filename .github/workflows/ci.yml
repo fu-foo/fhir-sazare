@@ -99,7 +99,7 @@ jobs:
   validator:
     uses: ./.github/workflows/validator.yml
     with:
-      version: "7.0.8"
+      version: "7.0.9"
 
   # sazare's search against HAPI FHIR's, pinned (ci/search_compare.py,
   # design/search-compare.md): a search for every parameter both servers list,

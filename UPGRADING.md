@@ -48,6 +48,14 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Unreleased (to 0.26.0)
+
+- **Nothing on disk changes from 0.25.1.**
+- **Writes are refused that were stored before**: a narrative with a heading (`h1`–`h6`),
+  `address`, `dl` or `hr` inside a `<p>`, at any depth (HL7 validator 7.0.9 refuses it;
+  7.0.8 took it). What is stored already isn't rechecked and is served as it was; it is
+  refused only when written again. `sazare-server check --config …` lists it.
+
 ### To 0.25.1
 
 - **Nothing on disk changes from 0.25.0.**
