@@ -26,10 +26,12 @@ fetch https://hl7.org/fhir/R4/definitions.json.zip "$work/definitions.json.zip"
 mkdir -p "$work/defs"
 unzip -oq "$work/definitions.json.zip" -d "$work/defs"
 defs=$work/defs
-package hl7.terminology 7.5.0 tho75
-package hl7.terminology.r4 6.2.0 tho62
-package hl7.fhir.uv.extensions 5.4.1 ext541
-package hl7.fhir.uv.extensions.r4 5.2.0 ext520
+# The releases the validator loads (ci/validator-packages.txt, checked against it).
+pinned() { python3 -I ci/validator_pins.py version "$1" ci/validator-packages.txt; }
+package hl7.terminology "$(pinned hl7.terminology)" tho
+package hl7.terminology.r4 "$(pinned hl7.terminology.r4)" tho-r4
+package hl7.fhir.uv.extensions "$(pinned hl7.fhir.uv.extensions)" ext
+package hl7.fhir.uv.extensions.r4 "$(pinned hl7.fhir.uv.extensions.r4)" ext-r4
 package hl7.fhir.us.core 8.0.0 uscore
 
 py() { python3 -I "$@"; }
@@ -37,8 +39,8 @@ s=sazare-core/structure
 py $s/generate.py "$defs/profiles-resources.json" "$defs/profiles-types.json" > $s/r4.tsv
 py $s/generate.py --primitives "$defs/profiles-types.json" > $s/r4-primitives.tsv
 py $s/generate.py --bindings "$defs" > $s/r4-bindings.tsv
-py $s/generate.py --code-systems "$defs" "$work/tho75/package" "$work/tho62/package" \
-  "$work/ext541/package" "$work/ext520/package" > $s/code-systems.tsv
+py $s/generate.py --code-systems "$defs" "$work/tho/package" "$work/tho-r4/package" \
+  "$work/ext/package" "$work/ext-r4/package" > $s/code-systems.tsv
 p=sazare-core/search-parameters
 py $p/generate.py "$defs/search-parameters.json" > $p/r4.tsv
 py $p/generate.py "$defs/search-parameters.json" "$work/uscore/package" > $p/us-core.tsv

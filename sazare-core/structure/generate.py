@@ -41,7 +41,9 @@ knows without a terminology server, and its codes, into code-systems.tsv:
   python3 sazare-core/structure/generate.py --code-systems <definitions dir> \
       tho75/package tho62/package ext541/package ext520/package > sazare-core/structure/code-systems.tsv
 
-The packages are the ones validator 7.0.9 (as 7.0.8) loads with `-version 4.0.1 -tx n/a`,
+The packages are the ones validator 7.0.9 (as 7.0.8) loads with `-version 4.0.1 -tx n/a`
+(ci/validator-packages.txt, which CI checks against the validator's log and
+ci/regenerate.sh takes the versions from),
 and where two define a system, the one it reads it from wins (asked of it, not
 of its code): HL7 Terminology over R4's own copy, its newer release over the
 older; R4 over the extension packages, their newer release over the older.

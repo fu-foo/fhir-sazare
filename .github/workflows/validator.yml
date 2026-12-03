@@ -32,10 +32,12 @@ jobs:
           for f in examples-json.zip profiles-resources.json profiles-types.json extension-definitions.json v3-codesystems.json; do
             curl -sfL --retry 3 -o "$RUNNER_TEMP/$f" "https://hl7.org/fhir/R4/$f"
           done
-          # HL7 Terminology, the release the validator loads: its NamingSystems
-          # name the code systems an unknown code is put beside.
+          # HL7 Terminology, the release the validator loads (checked after it
+          # runs): its NamingSystems name the code systems an unknown code is put beside.
           mkdir -p "$RUNNER_TEMP/tho"
-          curl -sfL --retry 3 https://packages.fhir.org/hl7.terminology/7.5.0 | tar -xz -C "$RUNNER_TEMP/tho"
+          tho=$(python3 ci/validator_pins.py version hl7.terminology ci/validator-packages.txt)
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/tho.tgz" "https://packages.fhir.org/hl7.terminology/$tho"
+          tar -xzf "$RUNNER_TEMP/tho.tgz" -C "$RUNNER_TEMP/tho"
           python3 ci/r4_examples.py "$RUNNER_TEMP/examples-json.zip" > "$RUNNER_TEMP/r4-examples.ndjson"
           python3 ci/validator_compare.py corpus "$RUNNER_TEMP/r4-examples.ndjson" \
             "$RUNNER_TEMP/profiles-resources.json" "$RUNNER_TEMP/profiles-types.json" "$RUNNER_TEMP/corpus" \
@@ -47,6 +49,13 @@ jobs:
           java -Xmx8g -jar "$RUNNER_TEMP/validator_cli.jar" "$RUNNER_TEMP/corpus" -version 4.0.1 -tx n/a -locale en \
             -output "$RUNNER_TEMP/validator.json" > "$RUNNER_TEMP/validator.log" 2>&1 || (tail -40 "$RUNNER_TEMP/validator.log"; exit 1)
           tail -1 "$RUNNER_TEMP/validator.log"
+      - name: What sazare takes from the validator
+        # The packages it loaded are the ones code-systems.tsv is generated from
+        # (it takes the newest release of some when it runs), and the systems it
+        # leaves to a terminology server are LEFT_TO_A_SERVER (ci/validator_pins.py).
+        run: |
+          python3 ci/validator_pins.py packages "$RUNNER_TEMP/validator.log" ci/validator-packages.txt
+          python3 ci/validator_pins.py server-side "$RUNNER_TEMP/validator_cli.jar" sazare-core/src/validation/structure.rs
       - name: sazare.dev definitions
         # The canonical URLs' definitions published from site/: valid R4.
         run: |
