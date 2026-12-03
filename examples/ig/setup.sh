@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fetch FHIR implementation-guide packages and lay them out the way sazare
-# loads them at startup (from its working directory):
+# loads them at startup (from its IG directory: ig.dir, else the configuration
+# file's directory, else the directory it starts in; examples/ig/README.md):
 #
 #   <dir>/profiles/          StructureDefinition-*.json   (profile validation)
 #   <dir>/searchparameters/  SearchParameter-*.json       (the IG's search parameters)

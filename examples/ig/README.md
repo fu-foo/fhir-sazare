@@ -2,7 +2,7 @@
 
 sazare validates against US Core out of the box. Any other FHIR implementation guide
 (IG) — a national base profile set such as JP Core, a project's own profiles — is loaded
-at startup from three directories in the server's **working directory**:
+at startup from three directories in one **IG directory**:
 
 | directory | holds | gives you |
 |---|---|---|
@@ -11,6 +11,17 @@ at startup from three directories in the server's **working directory**:
 | `terminology/` | `CodeSystem-*.json`, `ValueSet-*.json` | required bindings to those code systems are checked |
 
 Nothing is bundled; you fetch the IG's published package.
+
+**Which directory** is the IG directory, the first that applies:
+
+1. `ig.dir` in the configuration file, or `SAZARE_IG_DIR`;
+2. the directory of the configuration file sazare uses (`--config`, `SAZARE_CONFIG`,
+   `./config.yaml`, or the user configuration file — see the main README, Configuration);
+3. without a configuration file, the directory sazare starts in, if it holds one of the
+   three (the log notes it);
+4. otherwise the data directory.
+
+The log says which it read: `IG: /srv/sazare (profiles/, searchparameters/, terminology/)`.
 
 ## 1. Fetch the package
 
@@ -42,12 +53,17 @@ bash examples/ig/setup.sh --dir /srv/sazare --terminology \
 
 You can also copy the files there by hand; the script is a convenience.
 
-## 2. Start sazare from that directory
+## 2. Start sazare with that directory as its IG directory
 
 ```bash
 cd /srv/sazare
-sazare-server start
+sazare-server start                       # no configuration file: the current directory
+sazare-server start --config /srv/sazare/config.yaml   # or a configuration file there
 ```
+
+With a configuration file elsewhere, set `ig.dir: "/srv/sazare"` in it (or
+`SAZARE_IG_DIR=/srv/sazare`): the configuration file's own directory comes before the
+current one.
 
 The log (`data/logs/sazare.log`) says what was loaded, e.g. for JP Core:
 
@@ -66,7 +82,8 @@ INFO sazare_server: Terminology: 117 code systems, 107 value sets loaded (13 val
 
 ### With Docker
 
-The container's working directory is `/etc/sazare`; mount the directories there.
+The image's configuration file is `/etc/sazare/config.yaml`, so its IG directory is
+`/etc/sazare`; mount the directories there.
 
 ```yaml
 services:
