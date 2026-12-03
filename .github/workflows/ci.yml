@@ -23,6 +23,15 @@ jobs:
           python3 ci/r4_examples.py "$RUNNER_TEMP/examples-json.zip" > "$RUNNER_TEMP/r4-examples.ndjson"
           R4_EXAMPLES="$RUNNER_TEMP/r4-examples.ndjson" cargo test -p sazare-core -- --ignored r4_examples
 
+  # Every generated file (sazare-core's *.tsv, the US Core profiles) is what
+  # its generator makes from the published source now: none edited by hand,
+  # no generator changed without its output.
+  generated:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ci/regenerate.sh "$RUNNER_TEMP/regen"
+
   # Known vulnerabilities in the dependencies (RustSec). Fails on an advisory;
   # "unmaintained" notices are shown, not failed on.
   audit:

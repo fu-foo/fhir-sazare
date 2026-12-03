@@ -60,6 +60,9 @@ rule is in the change that taught it (CHANGELOG, the PR named).
   and copies broken where US Core is stricter than R4, against the validator with the
   US Core package. The built-in profiles are generated from the package's snapshots
   (`sazare-core/profiles/generate.py`), never edited by hand.
+- Generated files (`ci/regenerate.sh`, the CI `generated` job): every generator is run
+  again on its published source, and the output must be the file checked in. A
+  generated file is changed by changing its generator, never by hand.
 - Search (`ci/search_compare.py`, the CI `search` job): the R4 examples in sazare and in
   HAPI FHIR (pinned, configured in `ci/hapi/`), a search for every parameter both list,
   ids compared over all pages. A difference is listed with why: HAPI's, a reading of
