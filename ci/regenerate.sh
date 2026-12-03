@@ -15,7 +15,7 @@ mkdir -p "$work"
 repo=$(git rev-parse --show-toplevel)
 cd "$repo"
 
-fetch() { curl -sfL --retry 3 -o "$2" "$1"; }
+fetch() { curl -sSfL --retry 3 -o "$2" "$1"; }
 package() {  # name version dir
   mkdir -p "$work/$3"
   fetch "https://packages.fhir.org/$1/$2" "$work/$3.tgz"

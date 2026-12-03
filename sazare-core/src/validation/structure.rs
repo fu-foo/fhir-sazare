@@ -179,10 +179,12 @@ fn check_binding(value: &Value, path: &str, ty: &str, loc: &str, issues: &mut Ve
 /// Code systems the HL7 validator leaves to a terminology server: without one
 /// (`-tx n/a`), a CodeableConcept with a coding of any of them isn't checked at
 /// all — not its other codings, not a required binding (a clinicalStatus coded
-/// in SNOMED CT alone is taken). Asked of validator 7.0.8 with each of the 186
-/// systems the R4 examples name outside code-systems.tsv, and common ones (UCUM,
-/// BCP 47, ISO 3166 and the rest don't do it).
-const LEFT_TO_A_SERVER: [&str; 9] = [
+/// in SNOMED CT alone is taken). Asked of the validator for every code system
+/// the R4 examples name and every one HL7 Terminology has a NamingSystem for
+/// (681): these, and no other, do it. The CI comparison asks again on each run
+/// (`ci/validator_compare.py`, the beside-a-system breakage), so a system the
+/// validator adds or drops fails there.
+const LEFT_TO_A_SERVER: [&str; 10] = [
     "http://snomed.info/sct",
     "http://loinc.org",
     "http://www.nlm.nih.gov/research/umls/rxnorm",
@@ -192,6 +194,7 @@ const LEFT_TO_A_SERVER: [&str; 9] = [
     "http://hl7.org/fhir/sid/icd-10",
     "http://hl7.org/fhir/sid/icd-10-cm",
     "http://www.ama-assn.org/go/cpt",
+    "http://hl7.org/fhir/ndfrt",
 ];
 
 fn left_to_a_server(cc: &Value) -> bool {
@@ -1071,6 +1074,7 @@ mod tests {
         assert!(category(json!({"system": OC, "code": "bogus"})).len() == 1);
         assert!(obs(json!({"category": [{"coding": [{"system": SCT, "code": "1"}, {"system": OC, "code": "bogus"}]}]})).is_empty());
         assert!(obs(json!({"category": [{"coding": [{"system": OC, "code": "bogus"}, {"system": "http://loinc.org", "code": "1"}]}]})).is_empty());
+        assert!(obs(json!({"category": [{"coding": [{"system": OC, "code": "bogus"}, {"system": "http://hl7.org/fhir/ndfrt", "code": "1"}]}]})).is_empty());
         assert_eq!(obs(json!({"category": [{"coding": [{"system": "urn:oid:1.2.3", "code": "1"}, {"system": OC, "code": "bogus"}]}]})).len(), 1);
         assert!(clinical(json!([{"system": SCT, "code": "55561003"}])).is_empty());
         assert!(clinical(json!([{"system": SCT, "code": "55561003"}, {"system": CC, "code": "bogus", "version": "2.0.0"}])).is_empty());
