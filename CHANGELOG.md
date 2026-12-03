@@ -4,6 +4,12 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+- CI regenerates every generated file from its published source (`ci/regenerate.sh`, the
+  `generated` job) and fails if one isn't the file checked in: a generated file edited by
+  hand, or a generator changed without its output, no longer goes unseen.
+
 ## 0.25.0 — 2026-12-03
 
 ### Behavior changes
