@@ -48,7 +48,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
-### Unreleased (to 0.26.0)
+### To 0.26.0
 
 - **Nothing on disk changes from 0.25.1.**
 - **Writes are refused that were stored before**: a narrative with a heading (`h1`–`h6`),
