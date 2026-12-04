@@ -87,7 +87,10 @@ Know these before you rely on sazare:
   coding names (or a quantity's), whatever the element's binding, for every complete
   code system the HL7 validator knows without a terminology server — HL7 Terminology's
   (THO 7.5.0), R4's and the extension packages', 1,278, generated from the packages, each
-  from the copy the validator reads where several define it; a
+  from the copy the validator reads where several define it (compared with the validator:
+  an unknown code of each system the R4 examples name, and, for each system defined more
+  than once, an unknown code and every code its copies disagree on; the other systems'
+  codes are generated, not each asked); a
   system it doesn't hold, such as LOINC or SNOMED CT, isn't checked, and a
   CodeableConcept with a coding of SNOMED CT, LOINC, RxNorm, NDC, CVX, ICD-9-CM, ICD-10,
   ICD-10-CM, CPT or NDF-RT isn't checked at all, a required binding included, as the validator

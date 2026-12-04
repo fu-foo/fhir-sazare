@@ -53,8 +53,9 @@ rule is in the change that taught it (CHANGELOG, the PR named).
   validator. A new rule gets a breakage there; a ratchet (`ci/validator_baseline.json`)
   catches checking less. The packages the validator loads (it takes the newest release
   of some) must be `ci/validator-packages.txt`, the ones the code systems are generated
-  from, and the systems it leaves to a terminology server, read from its jar, must be
-  `LEFT_TO_A_SERVER` (`ci/validator_pins.py`).
+  from, the systems it leaves to a terminology server, read from its jar, must be
+  `LEFT_TO_A_SERVER`, and its jar orders versions as the generator's `compare_versions`
+  does (`ci/validator_pins.py`).
 - A fix is checked with what it now meets, not only the case it fixes: a stop, a client
   that goes away, a write at the same time. A test puts it in each one that applies.
   (Writes run apart from their connections so a client leaving no longer cut them

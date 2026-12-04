@@ -4,6 +4,27 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- The generator orders the versions of a code system's copies as the HL7 validator does,
+  and CI checks it: the validator's own comparison
+  (`CanonicalResourceManager.compareByResourceVersion`, called on the pinned jar) and the
+  generator's `compare_versions` must agree on every pair of versions the packages it
+  loads give one system (132). It ordered 20 of them otherwise (R4's dated versions,
+  `2018-08-12`, against HL7 Terminology's semver), with no effect on `code-systems.tsv`
+  (R4's copy is left out where HL7 Terminology has one); now it follows the validator's
+  natural order.
+- The check of the systems the validator leaves to a terminology server also requires
+  the methods its InstanceValidator calls (`isServerSide`, `hasServerSide`) to be in the
+  classes read, so a decision moved elsewhere fails rather than comparing a list nothing
+  uses; and reads a `tableswitch`'s bounds as signed, as the JVM defines them.
+
+### Docs
+- README says which codes the comparison asks of the validator: an unknown code of each
+  system the R4 examples name, and every system defined more than once; the other
+  systems' codes are generated, not each asked.
+
 ## 0.27.0 — 2026-12-04
 
 ### Behavior changes
