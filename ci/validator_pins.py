@@ -27,7 +27,11 @@ define a code system more than once, every pair of their versions, ordered by th
 validator's own comparison (CanonicalResourceManager.compareByResourceVersion,
 called on the jar by ci/VersionOrder.java; needs a JDK) and by the generator's
 compare_versions, which picks the copy code-systems.tsv is read from: they must
-agree on each.
+agree on each. And every pair of FORMS, versions made in each shape the grammar
+tells apart (leading zeros, empty parts, numeric and other labels, builds, no
+patch, dates, integers), so a new package's version in a shape not yet seen is
+covered before it comes; a pair the validator itself fails on ("x") is skipped
+there, where in the packages it fails the check.
 
 `version`: prints the listed version of one package (for ci/regenerate.sh).
 """
@@ -226,6 +230,33 @@ def server_side(jar_path, rs_path):
     return bad
 
 
+def forms():
+    cores = {f"{a}.{b}" for a in ("0", "1", "01", "10") for b in ("0", "1", "00", "2")}
+    cores |= {f"{a}.{b}.{c}" for a in ("0", "1", "01", "10") for b in ("0", "1", "00") for c in ("0", "1", "01", "10")}
+    labels = ("", "-0", "-1", "-01", "-00", "-0a", "-a", "-A", "-a-b", "-alpha.1", "-alpha.01", "-alpha.2",
+              "-alpha.10", "-a..b", "-a.", "-.a", "-", "-x.7.z.92", "-\u00e9")
+    builds = ("", "+b", "+01", "+b.1", "+a..b", "+", "+a.")
+    out = set(cores)
+    for core in ("1.0.0", "1.0", "01.0.0", "00.1.10", "1.0.1"):
+        out |= {core + label + build for label in labels for build in builds}
+    out |= {"8c79.", "8c79", "1.0.0.", "1..0", ".1.0", "1.2.3.4", "v1.0", "R4", "2018-08-12", "2013-11", "1,2",
+            " 1.0", "1.0 ", "10", "0006", "01", "-1", "2147483648", "99999999999"}
+    return sorted(out)
+
+
+def compare(jar_path, pairs):
+    """The validator's sign for each pair ("x": it fails on it), and compare_versions's."""
+    run = subprocess.run(["java", "-cp", jar_path, os.path.join(HERE, "VersionOrder.java")],
+                         input="".join(f"{a}\t{b}\n" for a, b in pairs).encode("utf-8"), capture_output=True, check=True)
+    theirs = {tuple(line.split("\t")[:2]): line.split("\t")[2] for line in run.stdout.decode("utf-8").splitlines()}
+    spec = importlib.util.spec_from_file_location("generate", os.path.join(HERE, "..", "sazare-core", "structure", "generate.py"))
+    generate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generate)
+    for a, b in pairs:
+        ours = generate.compare_versions(a, b)
+        yield a, b, theirs.get((a, b), "no answer"), str((ours > 0) - (ours < 0))
+
+
 def version_order(jar_path, packages):
     versions = {}
     for name in sorted(os.listdir(packages)):
@@ -242,25 +273,24 @@ def version_order(jar_path, packages):
     if not pairs:
         print(f"No code system in {packages} has two versions: nothing to compare (wrong directory?).")
         return 1
-    run = subprocess.run(["java", "-cp", jar_path, os.path.join(HERE, "VersionOrder.java")],
-                         input="".join(f"{a}\t{b}\n" for a, b in pairs), capture_output=True, text=True, check=True)
-    theirs = {tuple(line.split("\t")[:2]): line.split("\t")[2] for line in run.stdout.splitlines()}
-    spec = importlib.util.spec_from_file_location("generate", os.path.join(HERE, "..", "sazare-core", "structure", "generate.py"))
-    generate = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(generate)
-    wrong = []
-    for a, b in pairs:
-        ours = generate.compare_versions(a, b)
-        ours = str((ours > 0) - (ours < 0))
-        if theirs.get((a, b)) != ours:
-            wrong.append(f"{a!r} against {b!r}: the validator {theirs.get((a, b), 'no answer')}, compare_versions {ours}")
+    wrong = [f"{a!r} against {b!r}: the validator {t}, compare_versions {o}"
+             for a, b, t, o in compare(jar_path, pairs) if t != o]
+    made = list(itertools.product(forms(), repeat=2))
+    skipped = 0
+    for a, b, t, o in compare(jar_path, made):
+        if t == "x":
+            skipped += 1
+        elif t != o:
+            wrong.append(f"{a!r} against {b!r} (made): the validator {t}, compare_versions {o}")
     if wrong:
-        print(f"compare_versions orders {len(wrong)} of {len(pairs)} pairs of versions otherwise than the validator "
+        print(f"compare_versions orders {len(wrong)} pairs of versions otherwise than the validator "
               "('x': it fails on the pair itself):")
-        for w in wrong:
+        for w in wrong[:200]:
             print(f"  {w}")
         return 1
-    print(f"compare_versions orders the {len(pairs)} pairs of versions the packages give one code system as the validator does.")
+    print(f"compare_versions orders the {len(pairs)} pairs of versions the packages give one code system as the "
+          f"validator does, and {len(made) - skipped} of {len(made)} pairs of versions made in each shape "
+          f"(the validator fails on the other {skipped}).")
     return 0
 
 
