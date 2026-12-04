@@ -299,8 +299,16 @@ def compare_versions(a, b):
 def natural_order(a, b):
     """The validator's NaturalOrderComparator (org.hl7.fhir.utilities): runs of
     digits compared as numbers, the longer run winning ('.' and ',' count as
-    digits within a run), leading zeros and spaces skipped."""
+    digits within a run), leading zeros and spaces skipped. Java walks a String
+    by chars, UTF-16 code units: so does this, a character outside the BMP being
+    two surrogates (neither a digit nor a space), compared by their values."""
     import unicodedata
+
+    def units(s):
+        b = s.encode("utf-16-be", "surrogatepass")
+        return [chr(int.from_bytes(b[i:i + 2], "big")) for i in range(0, len(b), 2)]
+
+    a, b = units(a), units(b)
 
     def at(s, i):
         return s[i] if i < len(s) else "\0"
