@@ -7,6 +7,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Checks
+- The generator's `compare_versions` reads a version as semver only by Semantic
+  Versioning 2.0's grammar (the patch optional), as the HL7 validator does: a number or
+  numeric label with a leading zero (`01.0.0`, `1.0.0-01`) or a label with an empty part
+  (`1.0.0-a..b`) is not semver, and is ordered by the validator's natural order. It
+  ordered such versions otherwise; none is in the packages, so `code-systems.tsv` is
+  unchanged. CI's comparison with the validator's own ordering now also covers every
+  pair of 744 versions made in each shape the grammar tells apart (553,536 pairs; the
+  validator itself fails on 834 of them, which are skipped), besides the 132 pairs the
+  packages give. With 0.27.1's code it fails on 16,872 of them.
+- `ci/VersionOrder.java` writes UTF-8, as it reads.
 - The Inferno US Core job checks each run against a list of the tests not passed
   (`ci/inferno_summary.py`, `KNOWN`), each with its outside cause: a test not passed
   that isn't listed fails the job, and so does one listed that passes again or is gone.
@@ -24,7 +34,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## 0.27.1 — 2026-12-04
 
 ### Checks
-- The generator orders the versions of a code system's copies as the HL7 validator does,
+- The generator orders the versions of a code system's copies as the HL7 validator does
+  on the 132 pairs the packages give (not on every shape of version: see Unreleased),
   and CI checks it: the validator's own comparison
   (`CanonicalResourceManager.compareByResourceVersion`, called on the pinned jar) and the
   generator's `compare_versions` must agree on every pair of versions the packages it
