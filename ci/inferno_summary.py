@@ -33,13 +33,15 @@ LINE = re.compile(r"^(\d+(?:\.\d+)*) (.*): \S+ (pass|fail|skip|omit|error|cancel
 BAR = "=" * 80
 
 V7, V8 = "us_core_v700", "us_core_v800"
-RXNORM = ("tx.fhir.org, which the kit's validator asks, holds RxNorm 2026-11-24 only, and US Core's "
-          "Medication Clinical Drug value set names version 05052025: the RxNorm codes in the seed's "
-          "medications can't be validated (issue #136; the same answers passed before 2026-12-01)")
-# What each of RXNORM's failures says: every error message of the test must be one of these.
-RXNORM_MESSAGES = [
-    r"A definition for CodeSystem 'http://www\.nlm\.nih\.gov/research/umls/rxnorm' version '05052025' "
-    r"could not be found, so the code cannot be validated\. Valid versions: .*",
+TX = ("tx.fhir.org, the terminology server the kit's validator asks, refuses a request over 10 MB "
+      "that has no client-side cache (X-Cache-Id), and the kit's validator sends 11-12 MB without one "
+      "when it checks the seed's medication codes, so the check errs (issue #136; the same answers "
+      "passed before 2026-12-01)")
+# What TX's failures say: every error message of such a test must be one of these.
+TX_MESSAGES = [
+    r"[A-Za-z]+/[\w.-]+: [\w.()\[\]]+: Error from https://tx\.fhir\.org/r4: Error: This request sends "
+    r"[\d.]+ MB with no client side cache \(no X-Cache-Id header\): without one, a request may send at most "
+    r"10 MB \(uncachedMaxBodyMB\)\. .*",
 ]
 
 
@@ -47,7 +49,9 @@ class Known:
     """A test a run doesn't pass, for an outside cause, named, that goes when the
     cause does. Not a place to hide a sazare defect: `messages` (each error
     message of a fail) or `summary` (a skip's) must all be what the cause says,
-    so anything else in the same test fails the check."""
+    so anything else in the same test fails the check. What it can't see: an
+    error the cause stands in for (what the validator would say of an element
+    whose check erred, were the server to answer); that goes with the cause."""
 
     def __init__(self, result, suites, why, messages=None, summary=None):
         self.result, self.suites, self.why = result, suites, why
@@ -72,32 +76,44 @@ KNOWN = {
     "FHIR server secured by transport layer security":
         Known("omit", {V7, V8}, "needs an HTTPS deployment; CI serves plain HTTP (INFERNO_DISABLE_TLS_TEST)"),
     "MedicationDispense resources returned during previous tests conform to the US Core MedicationDispense Profile":
-        Known("fail", {V7, V8}, RXNORM, messages=RXNORM_MESSAGES),
+        Known("fail", {V7, V8}, TX, messages=TX_MESSAGES),
+    # The seed's MedicationRequest with a contained Medication: that Medication
+    # matches no profile because its own check erred, for TX alone (the Medication
+    # test, below, requires that of it).
     "MedicationRequest resources returned during previous tests conform to the US Core MedicationRequest Profile":
-        Known("fail", {V7, V8}, RXNORM, messages=RXNORM_MESSAGES),
+        Known("fail", {V7, V8}, TX, messages=TX_MESSAGES + [
+            r"MedicationRequest/medreq-contained-example: MedicationRequest\.medication\.ofType\(Reference\): "
+            r"Unable to find a profile match for #med-contained-example among choices: "
+            r"http://hl7\.org/fhir/us/core/StructureDefinition/us-core-medication"]),
     "Medication resources returned during previous tests conform to the US Core Medication Profile":
-        Known("fail", {V7, V8}, RXNORM, messages=RXNORM_MESSAGES),
+        Known("fail", {V7, V8}, TX, messages=TX_MESSAGES),
     # The kit counts a reference as resolved only when what it points to is valid
     # against the target profile. Its summary names the reference, not why: that
-    # the Medication is invalid for RXNORM alone is the Medication test's check,
-    # above, in the same run.
+    # the MedicationRequest is invalid for TX alone is the MedicationRequest
+    # test's check, above, in the same run.
     "MustSupport references within MedicationDispense resources are valid":
         Known("skip", {V7, V8}, "the kit counts a reference as resolved only when what it points to is valid "
-                                "against the target profile, and the Medication isn't, for the reason above (#136)",
-              summary=r"Could not resolve and validate any Must Support references for "
-                      r"MedicationDispense\.medication\[x\] element: Reference\(http://hl7\.org/fhir/us/core/"
-                      r"StructureDefinition/us-core-medication\)"),
+                                "against the target profile, and the MedicationRequest the dispense's "
+                                "authorizingPrescription points to isn't, for the reason above (#136)",
+              summary=r"Could not resolve and validate any Must Support references for authorizingPrescription "
+                      r"element: Reference\(http://hl7\.org/fhir/us/core/StructureDefinition/"
+                      r"us-core-medicationrequest\)"),
 }
 
 
 def results_of(path):
     """[(id, title, result, the result's JSON)] in the run's order, groups too."""
-    text = open(path, encoding="utf-8", errors="replace").read()
-    m = re.search(rf"^JSON Test Results:\n{BAR}\n(.*?)\n{BAR}\n", text, re.M | re.S)
-    if not m:
+    text = open(path, encoding="utf-8", errors="replace").read().split("\n")
+    try:
+        start = text.index("JSON Test Results:") + 2
+    except ValueError:
         sys.exit(f"no 'JSON Test Results' in {path} (run with --verbose)")
-    as_json = json.loads(m.group(1))
-    lines = [LINE.match(line) for line in text[m.end():].splitlines()]
+    # The JSON starts at a line "[" (stderr, Ruby's warnings, is in the same
+    # output) and ends at the bar after it.
+    start = text.index("[", start)
+    end = text.index(BAR, start)
+    as_json = json.loads("\n".join(text[start:end]))
+    lines = [LINE.match(line) for line in text[end:]]
     lines = [x.groups() for x in lines if x]
     if len(lines) != len(as_json) or any(r != j.get("result") for (_, _, r), j in zip(lines, as_json)):
         sys.exit(f"{path}: the result lines ({len(lines)}) and the JSON results ({len(as_json)}) don't agree")
