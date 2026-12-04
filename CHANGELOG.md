@@ -4,7 +4,7 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
-## Unreleased
+## 0.27.4 — 2026-12-04
 
 ### Checks
 - `compare_versions` walks a version that isn't semver by UTF-16 code units in the
@@ -44,7 +44,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `1.0.0-１a` are not), while a 10-digit integer is bounded as the validator bounds it,
   by comparing strings (`１000000000` is not one). Strings are compared by UTF-16 code
   units, as Java does. (Only in semver: the natural order, where other versions go, was
-  corrected after 0.27.3.) None of these shapes is in the packages: `code-systems.tsv` is
+  corrected in 0.27.4.) None of these shapes is in the packages: `code-systems.tsv` is
   unchanged.
 - The version-order check also compares the versions the reviews gave
   (`ci/version-order-cases.json`), fixed, besides those `forms()` makes, which now has
