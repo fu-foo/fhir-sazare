@@ -4,6 +4,29 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- The Inferno job's list of tests not passed (`ci/inferno_summary.py`, `KNOWN`) is
+  matched by what each test says, not by its result alone: every error message of a
+  listed fail, and a listed skip's summary, must be what the listed cause says, so a new
+  failure inside a listed test fails the job too (a listed test sums up every resource
+  of its type). A listed title must name exactly one test of the run. The kit runs with
+  `--verbose` for the messages; its whole output is kept as a job artifact.
+- The cause, from those messages (v7 and v8 alike): tx.fhir.org refuses a request over
+  10 MB that has no client-side cache (`X-Cache-Id`), and the kit's validator sends
+  11–12 MB without one when it checks the seed's medication codes. 0.27.2 named the
+  RxNorm version US Core's value set names, from a reproduction with another validator,
+  not from the run. The skipped test follows from the MedicationRequest the dispense's
+  `authorizingPrescription` points to, not from the Medication.
+- The version-order check also compares the versions two reviews gave
+  (`ci/version-order-cases.json`, 175 and 56), fixed, besides those `forms()` makes: 924
+  versions, 853,776 pairs, 0 differ (the validator fails on 1,029, skipped).
+
+### Docs
+- README names the Inferno failures' cause as above.
+- CHANGELOG 0.27.1 and 0.27.2 say where they were corrected.
+
 ## 0.27.2 — 2026-12-04
 
 ### Checks
@@ -21,12 +44,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   (`ci/inferno_summary.py`, `KNOWN`), each with its outside cause: a test not passed
   that isn't listed fails the job, and so does one listed that passes again or is gone.
   It had failed on every run since 2026-12-01 on the three medication profile tests
-  (#136: the terminology server the kit asks no longer holds the RxNorm version US Core
-  names), so a new failure would have been lost among them; and a run with validator
+  (#136), so a new failure would have been lost among them; and a run with validator
   errors besides those wasn't retried. The fourth test listed, MustSupport references
-  in MedicationDispense, is skipped for the same reason: the kit counts a reference
-  only when the Medication it points to is valid. The conformance page shows each test
-  not passed with its cause, from the latest run.
+  in MedicationDispense, is skipped for the same reason. The conformance page shows
+  each test not passed with its cause, from the latest run. (Corrected in 0.27.3: this
+  named the cause as the RxNorm version US Core names, missing from the terminology
+  server, and the skip as following from the Medication; the tests' own messages show
+  otherwise, and a listed test was matched by its result alone.)
 
 ### Docs
 - README no longer says the Inferno suites pass: every test passes but the listed ones.
@@ -35,7 +59,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ### Checks
 - The generator orders the versions of a code system's copies as the HL7 validator does
-  on the 132 pairs the packages give (not on every shape of version: see 0.27.2),
+  on the 132 pairs the packages give (corrected in 0.27.2: this said "as the HL7
+  validator does" alone, and it didn't on every shape of version),
   and CI checks it: the validator's own comparison
   (`CanonicalResourceManager.compareByResourceVersion`, called on the pinned jar) and the
   generator's `compare_versions` must agree on every pair of versions the packages it

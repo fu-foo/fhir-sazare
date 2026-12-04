@@ -27,11 +27,12 @@ define a code system more than once, every pair of their versions, ordered by th
 validator's own comparison (CanonicalResourceManager.compareByResourceVersion,
 called on the jar by ci/VersionOrder.java; needs a JDK) and by the generator's
 compare_versions, which picks the copy code-systems.tsv is read from: they must
-agree on each. And every pair of FORMS, versions made in each shape the grammar
-tells apart (leading zeros, empty parts, numeric and other labels, builds, no
-patch, dates, integers), so a new package's version in a shape not yet seen is
-covered before it comes; a pair the validator itself fails on ("x") is skipped
-there, where in the packages it fails the check.
+agree on each. And every pair of versions made: forms(), in each shape the
+grammar tells apart (leading zeros, empty parts, numeric and other labels,
+builds, no patch, dates, integers), and the fixed lists of
+ci/version-order-cases.json (from reviews), so a new package's version in a
+shape not yet seen is covered before it comes; a pair the validator itself
+fails on ("x") is skipped there, where in the packages it fails the check.
 
 `version`: prints the listed version of one package (for ci/regenerate.sh).
 """
@@ -275,7 +276,9 @@ def version_order(jar_path, packages):
         return 1
     wrong = [f"{a!r} against {b!r}: the validator {t}, compare_versions {o}"
              for a, b, t, o in compare(jar_path, pairs) if t != o]
-    made = list(itertools.product(forms(), repeat=2))
+    cases = json.load(open(os.path.join(HERE, "version-order-cases.json"), encoding="utf-8"))
+    made = sorted(set(forms()).union(*(v for k, v in cases.items() if k != "_")))
+    made = list(itertools.product(made, repeat=2))
     skipped = 0
     for a, b, t, o in compare(jar_path, made):
         if t == "x":
@@ -289,7 +292,8 @@ def version_order(jar_path, packages):
             print(f"  {w}")
         return 1
     print(f"compare_versions orders the {len(pairs)} pairs of versions the packages give one code system as the "
-          f"validator does, and {len(made) - skipped} of {len(made)} pairs of versions made in each shape "
+          f"validator does, and {len(made) - skipped} of {len(made)} pairs of versions made (forms() and "
+          f"version-order-cases.json) "
           f"(the validator fails on the other {skipped}).")
     return 0
 
