@@ -4,6 +4,8 @@
 
 *Lightweight, single-binary FHIR server powered by SQLite. No external database required.*
 
+**Site:** [sazare.dev](https://sazare.dev/) · **What CI shows:** [sazare.dev/conformance](https://sazare.dev/conformance/)
+
 ![The sazare dashboard: resource counts, the search builder and recent activity](site/images/dashboard.png)
 
 > **sazare** (細石 / さざれ) refers to small pebbles in Japanese — tiny stones that, as a poem from the *Kokin Wakashū* (905 AD) says, gather over time to form great rocks. This server starts small but aims to grow into something solid and reliable.
