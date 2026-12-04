@@ -44,9 +44,16 @@ knows without a terminology server, and its codes, into code-systems.tsv:
 The packages are the ones validator 7.0.9 (as 7.0.8) loads with `-version 4.0.1 -tx n/a`
 (ci/validator-packages.txt, which CI checks against the validator's log and
 ci/regenerate.sh takes the versions from),
-and where two define a system, the one it reads it from wins (asked of it, not
-of its code): HL7 Terminology over R4's own copy, its newer release over the
-older; R4 over the extension packages, their newer release over the older.
+and where two define a system, the one it reads it from wins: R4's own copy of
+any system it defines outside terminology.hl7.org (R4 is the validator's master
+package there, even where HL7 Terminology has a newer copy: concept-properties);
+otherwise, R4's copy left out where HL7 Terminology has one, the copy whose own
+`version` is highest (semver, else natural order), a complete one over a
+fragment at the same version. So an extension package's copy of a
+terminology.hl7.org system wins over HL7 Terminology's when its version is
+higher (artifact-version-policy-codes: 5.2.0 over 3.0.0). The validator
+comparison asks it of every system defined more than once: an unknown code and
+each code the complete copies disagree on (ci/validator_compare.py, code-copy).
 `cs <system> <s|i> <codes…>` (`i`: the system says its codes aren't case
 sensitive), `version <system> <versions…>` (the versions of every copy the
 validator loads: a coding at an element R4 binds `required` naming another is
@@ -208,6 +215,36 @@ def bindings(d):
         print(f"codes not checked ({len(paths)}): {why}: {', '.join(paths)}", file=sys.stderr)
 
 
+def compare_versions(a, b):
+    """<0, 0 or >0, as the validator orders two versions of a resource: none
+    lowest, then semver (a pre-release below its release), integers, and
+    natural order for the rest (dates)."""
+    import re
+    if a is None or b is None:
+        return (a is not None) - (b is not None)
+    sem = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$")
+    ma, mb = sem.match(a), sem.match(b)
+    if ma and mb:
+        ka, kb = [int(ma.group(i) or 0) for i in (1, 2, 3)], [int(mb.group(i) or 0) for i in (1, 2, 3)]
+        if ka != kb:
+            return -1 if ka < kb else 1
+        if ma.group(4) == mb.group(4):
+            return 0
+        if ma.group(4) is None or mb.group(4) is None:
+            return 1 if ma.group(4) is None else -1
+        a, b = ma.group(4), mb.group(4)
+    elif a.isdigit() and b.isdigit():
+        return (int(a) > int(b)) - (int(a) < int(b))
+    ta = [int(x) if x.isdigit() else x for x in re.findall(r"\d+|\D+", a)]
+    tb = [int(x) if x.isdigit() else x for x in re.findall(r"\d+|\D+", b)]
+    for x, y in zip(ta, tb):
+        if x != y:
+            if type(x) is type(y):
+                return -1 if x < y else 1
+            return -1 if isinstance(x, int) else 1
+    return (len(ta) > len(tb)) - (len(ta) < len(tb))
+
+
 def code_systems(defs, tho_new, tho_old, ext_new, ext_old):
     import glob
     import os
@@ -226,13 +263,25 @@ def code_systems(defs, tho_new, tho_old, ext_new, ext_old):
                 core.setdefault(r["url"], r)
     tho = (package(tho_new), package(tho_old))
     ext = (package(ext_new), package(ext_old))
+    content_rank = {"not-present": 1, "example": 2, "fragment": 3, "supplement": 4, "complete": 5}
+
+    def newer(a, b):
+        """Is copy `a` the one the validator takes over `b` (a later one wins a tie)?"""
+        c = compare_versions(a.get("version"), b.get("version"))
+        if c == 0:
+            c = content_rank.get(a.get("content"), 0) - content_rank.get(b.get("content"), 0)
+        return c > 0
     chosen = {}
     for url in set(core) | {u for p in tho + ext for u in p}:
-        # terminology.hl7.org's systems come from HL7 Terminology, R4's copy
-        # only if it has none; the rest from R4, an extension package's only
-        # if R4 has none.
-        order = (*tho, core, *ext) if any(url in p for p in tho) else (core, *ext)
-        chosen[url] = next(p[url] for p in order if url in p)
+        in_tho = any(url in p for p in tho)
+        if url in core and not url.startswith("http://terminology.hl7.org/"):
+            chosen[url] = core[url]
+            continue
+        best = None
+        for p in (*tho, *ext, () if in_tho else core):
+            if url in p and (best is None or newer(p[url], best)):
+                best = p[url]
+        chosen[url] = best
 
     def codes(c):
         out = []

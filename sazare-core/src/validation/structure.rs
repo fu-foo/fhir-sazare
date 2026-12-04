@@ -1053,6 +1053,19 @@ mod tests {
         // A supplement is no system to name.
         let sup = obs(json!({"code": {"coding": [{"system": "http://hl7.org/fhir/CodeSystem/example-supplement", "code": "chol"}]}}));
         assert!(sup[0].contains("supplement"), "{sup:?}");
+        // The copy the validator reads where packages define a system more than
+        // once: the highest version (the extension package's 5.2.0 over HL7
+        // Terminology's 3.0.0, which has `loose`); R4's outside
+        // terminology.hl7.org, even beside a newer one (concept-properties'
+        // `synonym` is only in HL7 Terminology's), and complete where the
+        // other copy holds no codes (DICOM).
+        let code = |system: &str, code: &str| obs(json!({"code": {"coding": [{"system": system, "code": code}]}}));
+        const POLICY: &str = "http://terminology.hl7.org/CodeSystem/artifact-version-policy-codes";
+        assert!(code(POLICY, "strict").is_empty() && !code(POLICY, "loose").is_empty());
+        const PROPS: &str = "http://hl7.org/fhir/concept-properties";
+        assert!(code(PROPS, "inactive").is_empty() && !code(PROPS, "synonym").is_empty());
+        const DCM: &str = "http://dicom.nema.org/resources/ontology/DCM";
+        assert!(code(DCM, "CT").is_empty() && !code(DCM, "NOSUCH").is_empty());
         // Not compared: a display (the maintainer's decision), a system the
         // validator doesn't hold (LOINC), a fragment, a version outside a
         // required binding.

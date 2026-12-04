@@ -6,7 +6,23 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Behavior changes
+- **A code system defined by more than one package is read from the copy the HL7
+  validator reads.** sazare took HL7 Terminology's first, R4's next; the validator takes
+  R4's own copy of a system R4 defines outside terminology.hl7.org, and otherwise the
+  copy with the highest version. Three systems change, each now as the validator has it:
+  - DICOM (`http://dicom.nema.org/resources/ontology/DCM`): R4's copy is complete (3,156
+    codes) and HL7 Terminology's holds none, so its codes weren't checked; an unknown
+    one is now refused (400), as the validator refuses it.
+  - `http://hl7.org/fhir/concept-properties`: R4's 5 codes, not HL7 Terminology's 20.
+  - `artifact-version-policy-codes`: the extension package's 5.2.0 (`metadata`,
+    `strict`), not HL7 Terminology's 3.0.0, which adds `loose` and `package`.
+
 ### Checks
+- The validator comparison asks, for every code system the packages it loads define more
+  than once (1,756 codings), an unknown code and each code some complete copies have and
+  others don't: which copy it reads. Before this release 18 of them differed (sazare
+  stored what the validator refuses); none do now.
 - The packages the HL7 validator loads are checked after each comparison against
   `ci/validator-packages.txt`, the ones `code-systems.tsv` is generated from: the
   validator takes the newest release of HL7 Terminology and the extension packages when
