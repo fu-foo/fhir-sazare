@@ -105,7 +105,7 @@ def results_of(path):
     """[(id, title, result, the result's JSON)] in the run's order, groups too."""
     text = open(path, encoding="utf-8", errors="replace").read().split("\n")
     try:
-        start = text.index("JSON Test Results:") + 2
+        start = text.index("JSON Test Results:") + 1
     except ValueError:
         sys.exit(f"no 'JSON Test Results' in {path} (run with --verbose)")
     # The JSON starts at a line "[" (stderr, Ruby's warnings, is in the same

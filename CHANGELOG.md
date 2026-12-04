@@ -4,6 +4,23 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- `compare_versions` walks a version that isn't semver by UTF-16 code units in the
+  natural order too (the validator's `NaturalOrderComparator` walks a Java String by
+  chars), so a character outside the BMP is two surrogates, neither a digit, compared by
+  their values: `1.0.0-😀` is before `1.0.0-１a`, as the validator has it (it was after).
+  0.27.3 said strings are compared by UTF-16 code units; only the semver part was. No such
+  version is in the packages: `code-systems.tsv` is unchanged.
+- The version-order check makes versions with characters outside the BMP (an emoji, a
+  mathematical digit `𝟏`, alone and as a release label) and keeps the reviewed pair in
+  `ci/version-order-cases.json`: 1,352 versions, 1,827,904 pairs, none ordered otherwise
+  than the validator 7.0.9 jar (3,179 it fails on itself skipped). With 0.27.3's
+  `natural_order` it fails, naming 6,550 pairs.
+- `ci/inferno_summary.py` looks for the JSON from the line after "JSON Test Results:",
+  not two lines after, so it doesn't depend on the bar between them.
+
 ## 0.27.3 — 2026-12-04
 
 ### Checks
@@ -26,7 +43,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   (equal labels go on to the build); and semver takes ASCII digits only (`1０.0.0`,
   `1.0.0-１a` are not), while a 10-digit integer is bounded as the validator bounds it,
   by comparing strings (`１000000000` is not one). Strings are compared by UTF-16 code
-  units, as Java does. None of these shapes is in the packages: `code-systems.tsv` is
+  units, as Java does. (Only in semver: the natural order, where other versions go, was
+  corrected after 0.27.3.) None of these shapes is in the packages: `code-systems.tsv` is
   unchanged.
 - The version-order check also compares the versions the reviews gave
   (`ci/version-order-cases.json`), fixed, besides those `forms()` makes, which now has
