@@ -17,6 +17,19 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   validator itself fails on 834 of them, which are skipped), besides the 132 pairs the
   packages give. With 0.27.1's code it fails on 16,872 of them.
 - `ci/VersionOrder.java` writes UTF-8, as it reads.
+- The Inferno US Core job checks each run against a list of the tests not passed
+  (`ci/inferno_summary.py`, `KNOWN`), each with its outside cause: a test not passed
+  that isn't listed fails the job, and so does one listed that passes again or is gone.
+  It had failed on every run since 2026-12-01 on the three medication profile tests
+  (#136: the terminology server the kit asks no longer holds the RxNorm version US Core
+  names), so a new failure would have been lost among them; and a run with validator
+  errors besides those wasn't retried. The fourth test listed, MustSupport references
+  in MedicationDispense, is skipped for the same reason: the kit counts a reference
+  only when the Medication it points to is valid. The conformance page shows each test
+  not passed with its cause, from the latest run.
+
+### Docs
+- README no longer says the Inferno suites pass: every test passes but the listed ones.
 
 ## 0.27.1 — 2026-12-04
 

@@ -93,11 +93,13 @@ def inferno_section(art, run):
         out.append(f'<tr><td><code>{e(s["suite"])}</code></td><td>{e(s["kit_version"])}</td><td>{tests}</td>'
                    f"<td>{passed}</td><td>{tests - passed}</td></tr>")
         for t in s["not_passed"]:
-            notes.append(f'<li><code>{e(s["suite"])}</code> {e(t["id"])} {e(t["title"])}: {e(t["result"])}</li>')
+            why = f' — {e(t["why"])}' if t.get("why") else ""
+            notes.append(f'<li><code>{e(s["suite"])}</code> {e(t["id"])} {e(t["title"])}: {e(t["result"])}{why}</li>')
     out.append("</tbody></table></div>")
     if notes:
-        out.append("<p>Not passed (an omitted test is one the run leaves out: TLS needs an HTTPS deployment, and "
-                   "CI serves plain HTTP):</p><ul>" + "".join(notes) + "</ul>")
+        out.append("<p>Not passed, each with its cause. CI fails on a test not passed that isn't listed with one, "
+                   f'and on one listed that now passes (<a href="{REPO}/blob/main/ci/inferno_summary.py">'
+                   "<code>ci/inferno_summary.py</code></a>, <code>KNOWN</code>):</p><ul>" + "".join(notes) + "</ul>")
     out.append(f'<p>How: <a href="{REPO}/blob/main/.github/workflows/inferno.yml"><code>inferno.yml</code></a>.</p>')
     return "\n".join(out)
 
