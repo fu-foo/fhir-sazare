@@ -2,6 +2,7 @@
 
   python3 ci/validator_pins.py packages <validator log> ci/validator-packages.txt
   python3 ci/validator_pins.py server-side <validator_cli.jar> sazare-core/src/validation/structure.rs
+  python3 ci/validator_pins.py version-order <validator_cli.jar> <packages dir>
   python3 ci/validator_pins.py version <package name> ci/validator-packages.txt
 
 `packages`: the packages the validator loaded (its log's "Package Summary") must be
@@ -16,14 +17,31 @@ loads its dependencies too, older releases of the same packages among them.
 strings `isServerSide(String)` compares a system with, read from its bytecode in the
 jar — must be structure.rs's LEFT_TO_A_SERVER. The validator comparison measures the
 same thing system by system (ci/validator_compare.py, beside_systems); this also
-covers a system neither the examples nor HL7 Terminology names.
+covers a system neither the examples nor HL7 Terminology names. The methods the
+validator's InstanceValidator calls to decide it (isServerSide, hasServerSide) must
+be in the classes read: if it moved the decision elsewhere, leaving these behind,
+the check would otherwise compare a list nothing uses.
+
+`version-order`: where the packages the validator loads (<packages dir>/<name>/package)
+define a code system more than once, every pair of their versions, ordered by the
+validator's own comparison (CanonicalResourceManager.compareByResourceVersion,
+called on the jar by ci/VersionOrder.java; needs a JDK) and by the generator's
+compare_versions, which picks the copy code-systems.tsv is read from: they must
+agree on each.
 
 `version`: prints the listed version of one package (for ci/regenerate.sh).
 """
+import importlib.util
+import itertools
+import json
+import os
 import re
 import struct
+import subprocess
 import sys
 import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def listed(path):
@@ -86,8 +104,14 @@ def u4(b, i):
     return struct.unpack(">I", b[i:i + 4])[0]
 
 
+def s4(b, i):
+    return struct.unpack(">i", b[i:i + 4])[0]
+
+
 def constant_pool(b):
-    """{index: ('utf', text) | ('str', utf index)}, and where the pool ends."""
+    """{index: ('utf', text) | ('str', utf index) | ('class', utf index) |
+    ('ref', class index, name-and-type index) | ('nat', name index, descriptor
+    index)}, and where the pool ends."""
     n, i, k, cp = u2(b, 8), 10, 1, {}
     while k < n:
         tag = b[i]
@@ -96,15 +120,18 @@ def constant_pool(b):
             length = u2(b, i)
             cp[k] = ("utf", b[i + 2:i + 2 + length].decode("utf-8", "replace"))
             i += 2 + length
-        elif tag == 8:
-            cp[k] = ("str", u2(b, i))
+        elif tag in (7, 8):
+            cp[k] = ("class" if tag == 7 else "str", u2(b, i))
             i += 2
-        elif tag in (3, 4, 9, 10, 11, 12, 17, 18):
+        elif tag in (9, 10, 11, 12):
+            cp[k] = ("nat" if tag == 12 else "ref", u2(b, i), u2(b, i + 2))
+            i += 4
+        elif tag in (3, 4, 17, 18):
             i += 4
         elif tag in (5, 6):
             i += 8
             k += 1
-        elif tag in (7, 16, 19, 20):
+        elif tag in (16, 19, 20):
             i += 2
         elif tag == 15:
             i += 3
@@ -125,7 +152,7 @@ def loaded_strings(code, cp):
                 out.append(cp[cp[idx][1]][1])
         if op == 0xAA:  # tableswitch
             j = (i + 4) & ~3
-            i = j + 12 + 4 * (u4(code, j + 8) - u4(code, j + 4) + 1)
+            i = j + 12 + 4 * (s4(code, j + 8) - s4(code, j + 4) + 1)  # low, high: signed
         elif op == 0xAB:  # lookupswitch
             j = (i + 4) & ~3
             i = j + 8 + 8 * u4(code, j + 4)
@@ -170,6 +197,21 @@ def server_side(jar_path, rs_path):
         print(f"No isServerSide(String) in {jar_path}: the validator's code changed; find where it now decides.")
         return 1
     bad = 0
+    # Where InstanceValidator, which validates a resource, asks it.
+    cp, _ = constant_pool(jar.read("org/hl7/fhir/validation/instance/InstanceValidator.class"))
+    callees = set()
+    for e in cp.values():
+        if e[0] == "ref":
+            cls, method = cp[cp[e[1]][1]][1], cp[cp[e[2]][1]][1]
+            if method in ("isServerSide", "hasServerSide"):
+                callees.add((cls + ".class", method))
+    if not callees:
+        bad = 1
+        print("InstanceValidator calls no isServerSide or hasServerSide: find where it now decides.")
+    for cls, method in sorted(callees):
+        if cls not in lists:
+            bad = 1
+            print(f"InstanceValidator calls {cls[:-6]}.{method}, which isn't among the classes read.")
     for name, theirs in sorted(lists.items()):
         if theirs != ours:
             bad = 1
@@ -179,8 +221,47 @@ def server_side(jar_path, rs_path):
             for s in sorted(ours - theirs):
                 print(f"  only sazare: {s}")
     if not bad:
-        print(f"isServerSide in the validator ({len(lists)} classes) is LEFT_TO_A_SERVER ({len(ours)} systems).")
+        print(f"isServerSide in the validator ({len(lists)} classes, what InstanceValidator calls among them) "
+              f"is LEFT_TO_A_SERVER ({len(ours)} systems).")
     return bad
+
+
+def version_order(jar_path, packages):
+    versions = {}
+    for name in sorted(os.listdir(packages)):
+        d = os.path.join(packages, name, "package")
+        for file in sorted(os.listdir(d)):
+            if file.endswith(".json"):
+                try:
+                    r = json.load(open(os.path.join(d, file)))
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("resourceType") == "CodeSystem" and r.get("url") and r.get("version"):
+                    versions.setdefault(r["url"], set()).add(r["version"])
+    pairs = sorted({p for vs in versions.values() for p in itertools.permutations(sorted(vs), 2)})
+    if not pairs:
+        print(f"No code system in {packages} has two versions: nothing to compare (wrong directory?).")
+        return 1
+    run = subprocess.run(["java", "-cp", jar_path, os.path.join(HERE, "VersionOrder.java")],
+                         input="".join(f"{a}\t{b}\n" for a, b in pairs), capture_output=True, text=True, check=True)
+    theirs = {tuple(line.split("\t")[:2]): line.split("\t")[2] for line in run.stdout.splitlines()}
+    spec = importlib.util.spec_from_file_location("generate", os.path.join(HERE, "..", "sazare-core", "structure", "generate.py"))
+    generate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generate)
+    wrong = []
+    for a, b in pairs:
+        ours = generate.compare_versions(a, b)
+        ours = str((ours > 0) - (ours < 0))
+        if theirs.get((a, b)) != ours:
+            wrong.append(f"{a!r} against {b!r}: the validator {theirs.get((a, b), 'no answer')}, compare_versions {ours}")
+    if wrong:
+        print(f"compare_versions orders {len(wrong)} of {len(pairs)} pairs of versions otherwise than the validator "
+              "('x': it fails on the pair itself):")
+        for w in wrong:
+            print(f"  {w}")
+        return 1
+    print(f"compare_versions orders the {len(pairs)} pairs of versions the packages give one code system as the validator does.")
+    return 0
 
 
 if __name__ == "__main__":
@@ -189,6 +270,8 @@ if __name__ == "__main__":
         sys.exit(packages(args[1], args[2]))
     elif args[:1] == ["server-side"] and len(args) == 3:
         sys.exit(server_side(args[1], args[2]))
+    elif args[:1] == ["version-order"] and len(args) == 3:
+        sys.exit(version_order(args[1], args[2]))
     elif args[:1] == ["version"] and len(args) == 3:
         print(listed(args[2])[args[1]])
     else:

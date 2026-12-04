@@ -54,11 +54,18 @@ jobs:
           tail -1 "$RUNNER_TEMP/validator.log"
       - name: What sazare takes from the validator
         # The packages it loaded are the ones code-systems.tsv is generated from
-        # (it takes the newest release of some when it runs), and the systems it
-        # leaves to a terminology server are LEFT_TO_A_SERVER (ci/validator_pins.py).
+        # (it takes the newest release of some when it runs), the systems it
+        # leaves to a terminology server are LEFT_TO_A_SERVER, and it orders the
+        # versions of a system's copies as the generator does (ci/validator_pins.py).
+        # Only this run's packages are checked, not the US Core run's below (which
+        # loads US Core's dependencies too, older releases among them; they were
+        # measured not to change a verdict): both run here, in one job, minutes
+        # apart, so a new release of HL7 Terminology that reaches the US Core run
+        # fails this one too. Keep them in one job.
         run: |
           python3 ci/validator_pins.py packages "$RUNNER_TEMP/validator.log" ci/validator-packages.txt
           python3 ci/validator_pins.py server-side "$RUNNER_TEMP/validator_cli.jar" sazare-core/src/validation/structure.rs
+          python3 ci/validator_pins.py version-order "$RUNNER_TEMP/validator_cli.jar" "$RUNNER_TEMP/packages"
       - name: sazare.dev definitions
         # The canonical URLs' definitions published from site/: valid R4.
         run: |

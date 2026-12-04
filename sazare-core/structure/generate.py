@@ -48,8 +48,8 @@ and where two define a system, the one it reads it from wins: R4's own copy of
 any system it defines outside terminology.hl7.org (R4 is the validator's master
 package there, even where HL7 Terminology has a newer copy: concept-properties);
 otherwise, R4's copy left out where HL7 Terminology has one, the copy whose own
-`version` is highest (semver, else natural order), a complete one over a
-fragment at the same version. So an extension package's copy of a
+`version` is highest as the validator orders versions (compare_versions), a
+complete one over a fragment at the same version. So an extension package's copy of a
 terminology.hl7.org system wins over HL7 Terminology's when its version is
 higher (artifact-version-policy-codes: 5.2.0 over 3.0.0). The validator
 comparison asks it of every system defined more than once: an unknown code and
@@ -216,33 +216,101 @@ def bindings(d):
 
 
 def compare_versions(a, b):
-    """<0, 0 or >0, as the validator orders two versions of a resource: none
-    lowest, then semver (a pre-release below its release), integers, and
-    natural order for the rest (dates)."""
+    """<0, 0 or >0: how the validator orders two versions of a resource when it
+    picks one of several copies (CanonicalResourceManager.compareByResourceVersion):
+    none lowest; both semver (patch optional), by major, minor, patch as
+    integers (a missing patch lowest), then the labels as strings (none
+    highest); both integers, as integers; otherwise its natural order.
+    Not a port of its semver parser: CI checks this against the validator's jar
+    on every pair of versions the packages it loads give one code system
+    (ci/validator_pins.py version-order), and fails on a pair it orders
+    otherwise."""
     import re
     if a is None or b is None:
         return (a is not None) - (b is not None)
-    sem = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?$")
-    ma, mb = sem.match(a), sem.match(b)
-    if ma and mb:
-        ka, kb = [int(ma.group(i) or 0) for i in (1, 2, 3)], [int(mb.group(i) or 0) for i in (1, 2, 3)]
-        if ka != kb:
-            return -1 if ka < kb else 1
-        if ma.group(4) == mb.group(4):
-            return 0
-        if ma.group(4) is None or mb.group(4) is None:
-            return 1 if ma.group(4) is None else -1
-        a, b = ma.group(4), mb.group(4)
-    elif a.isdigit() and b.isdigit():
-        return (int(a) > int(b)) - (int(a) < int(b))
-    ta = [int(x) if x.isdigit() else x for x in re.findall(r"\d+|\D+", a)]
-    tb = [int(x) if x.isdigit() else x for x in re.findall(r"\d+|\D+", b)]
-    for x, y in zip(ta, tb):
-        if x != y:
-            if type(x) is type(y):
+
+    def integer(v):
+        return v is not None and re.fullmatch(r"-?\d{1,10}", v) is not None and -2**31 <= int(v) < 2**31
+    sem = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?")
+    ma, mb = sem.fullmatch(a), sem.fullmatch(b)
+    if ma and mb and all(integer(m.group(i)) for m in (ma, mb) for i in (1, 2)) \
+            and all(m.group(3) is None or integer(m.group(3)) for m in (ma, mb)):
+        for i in (1, 2, 3):  # a missing part (only the patch can be) is lowest
+            x, y = ma.group(i), mb.group(i)
+            if x != y:
+                if x is None or y is None:
+                    return -1 if x is None else 1
+                if int(x) != int(y):
+                    return -1 if int(x) < int(y) else 1
+        for i in (4, 5):  # release label, build: none is highest, else as strings
+            x, y = ma.group(i), mb.group(i)
+            if x != y:
+                if x is None or y is None:
+                    return 1 if x is None else -1
                 return -1 if x < y else 1
-            return -1 if isinstance(x, int) else 1
-    return (len(ta) > len(tb)) - (len(ta) < len(tb))
+        return 0
+    if integer(a) and integer(b):
+        return (int(a) > int(b)) - (int(a) < int(b))
+    return natural_order(a, b)
+
+
+def natural_order(a, b):
+    """The validator's NaturalOrderComparator (org.hl7.fhir.utilities): runs of
+    digits compared as numbers, the longer run winning ('.' and ',' count as
+    digits within a run), leading zeros and spaces skipped."""
+    import unicodedata
+
+    def at(s, i):
+        return s[i] if i < len(s) else "\0"
+
+    def number(c):  # Java's Character.isDigit
+        return unicodedata.category(c) == "Nd"
+
+    def space(c):  # Java's Character.isSpaceChar
+        return unicodedata.category(c) in ("Zs", "Zl", "Zp")
+
+    def digit(c):
+        return number(c) or c in ".,"
+
+    def right(a, b):
+        bias, i = 0, 0
+        while True:
+            ca, cb = at(a, i), at(b, i)
+            if not digit(ca) and not digit(cb):
+                return bias
+            if not digit(ca):
+                return -1
+            if not digit(cb):
+                return 1
+            if bias == 0 and ca != cb:
+                bias = -1 if ca < cb else 1
+            i += 1
+    ia = ib = 0
+    while True:
+        nza = nzb = 0
+        ca, cb = at(a, ia), at(b, ib)
+        while ca == "0" or space(ca):
+            nza = nza + 1 if ca == "0" else 0
+            ia += 1
+            ca = at(a, ia)
+        while cb == "0" or space(cb):
+            nzb = nzb + 1 if cb == "0" else 0
+            ib += 1
+            cb = at(b, ib)
+        if number(ca) and number(cb):
+            bias = right(a[ia:], b[ib:])
+            if bias:
+                return bias
+        if ca == "\0" and cb == "\0":
+            if nza != nzb:
+                return nza - nzb
+            if len(a) == len(b):
+                return (a > b) - (a < b)
+            return len(a) - len(b)
+        if ca != cb:
+            return -1 if ca < cb else 1
+        ia += 1
+        ib += 1
 
 
 def code_systems(defs, tho_new, tho_old, ext_new, ext_old):
@@ -304,7 +372,9 @@ def code_systems(defs, tho_new, tho_old, ext_new, ext_old):
             print("\t".join(["cs", url, "i" if r.get("caseSensitive") is False else "s"] + cs))
 
 
-if sys.argv[1] == "--code-systems":
+if __name__ != "__main__":
+    pass  # imported (ci/validator_pins.py checks compare_versions)
+elif sys.argv[1] == "--code-systems":
     code_systems(*sys.argv[2:])
 elif sys.argv[1] == "--bindings":
     bindings(sys.argv[2])
