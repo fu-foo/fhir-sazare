@@ -218,11 +218,13 @@ def bindings(d):
 def compare_versions(a, b):
     """<0, 0 or >0: how the validator orders two versions of a resource when it
     picks one of several copies (CanonicalResourceManager.compareByResourceVersion):
-    none lowest; both semver (patch optional), by major, minor, patch as
+    none lowest; both semver (Semantic Versioning 2.0's grammar, patch
+    optional: a leading zero or an empty part makes a version not semver), by major, minor, patch as
     integers (a missing patch lowest), then the labels as strings (none
     highest); both integers, as integers; otherwise its natural order.
     Not a port of its semver parser: CI checks this against the validator's jar
-    on every pair of versions the packages it loads give one code system
+    on every pair of versions the packages it loads give one code system, and
+    on every pair of versions made in each shape the grammar tells apart
     (ci/validator_pins.py version-order), and fails on a pair it orders
     otherwise."""
     import re
@@ -231,7 +233,12 @@ def compare_versions(a, b):
 
     def integer(v):
         return v is not None and re.fullmatch(r"-?\d{1,10}", v) is not None and -2**31 <= int(v) < 2**31
-    sem = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?")
+    # Semantic Versioning 2.0's grammar, the patch optional: no leading zero in
+    # a number or a numeric label part, no empty part.
+    n = r"(?:0|[1-9]\d*)"
+    label = rf"(?:{n}|\d*[A-Za-z-][0-9A-Za-z-]*)"
+    build = r"[0-9A-Za-z-]+"
+    sem = re.compile(rf"({n})\.({n})(?:\.({n}))?(?:-({label}(?:\.{label})*))?(?:\+({build}(?:\.{build})*))?")
     ma, mb = sem.fullmatch(a), sem.fullmatch(b)
     if ma and mb and all(integer(m.group(i)) for m in (ma, mb) for i in (1, 2)) \
             and all(m.group(3) is None or integer(m.group(3)) for m in (ma, mb)):
