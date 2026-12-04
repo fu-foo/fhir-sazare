@@ -218,25 +218,62 @@ def bindings(d):
 def compare_versions(a, b):
     """<0, 0 or >0: how the validator orders two versions of a resource when it
     picks one of several copies (CanonicalResourceManager.compareByResourceVersion):
-    none lowest; both semver (Semantic Versioning 2.0's grammar, patch
-    optional: a leading zero or an empty part makes a version not semver), by major, minor, patch as
-    integers (a missing patch lowest), then the labels as strings (none
-    highest); both integers, as integers; otherwise its natural order.
+    none lowest; both semver (Semantic Versioning 2.0's grammar, patch optional,
+    ASCII digits only: a leading zero or an empty part makes a version not
+    semver), by major, minor, patch as integers (a missing patch lowest), then
+    the release label, then the build (none highest; each as a string, or as
+    integers where the second is an integer and the first isn't,
+    VersionUtilities.compareVersionStrings); both integers
+    (Utilities.isInteger), as integers; otherwise its natural order.
     Not a port of its semver parser: CI checks this against the validator's jar
     on every pair of versions the packages it loads give one code system, and
-    on every pair of versions made in each shape the grammar tells apart
-    (ci/validator_pins.py version-order), and fails on a pair it orders
-    otherwise."""
+    on every pair of versions made in each shape the grammar tells apart and
+    the fixed lists from reviews (ci/validator_pins.py version-order), and fails
+    on a pair it orders otherwise."""
     import re
+    import unicodedata
     if a is None or b is None:
         return (a is not None) - (b is not None)
 
-    def integer(v):
-        return v is not None and re.fullmatch(r"-?\d{1,10}", v) is not None and -2**31 <= int(v) < 2**31
+    def sign(x):
+        return (x > 0) - (x < 0)
+
+    def java_order(x, y):  # String.compareTo: by UTF-16 code units
+        return sign((x.encode("utf-16-be") > y.encode("utf-16-be")) - (x.encode("utf-16-be") < y.encode("utf-16-be")))
+
+    def java_digit(c):  # Character.isDigit on a char (a UTF-16 code unit)
+        return ord(c) <= 0xFFFF and unicodedata.category(c) == "Nd"
+
+    def integer(v):  # Utilities.isInteger
+        if v is None:
+            return False
+        digits = v[1:] if v.startswith("-") else v
+        if not digits or not all(java_digit(c) for c in digits) or len(digits) > 10:
+            return False
+        if len(digits) == 10:  # its bound, compared as strings (never met by a "-")
+            return java_order(v, "2147483648" if v.startswith("-") else "2147483647") <= 0
+        return True
+
+    def parse_int(v):  # Integer.parseInt; None where it throws
+        if v is None or not re.fullmatch(r"[+-]?[^+-]+", v) or not all(java_digit(c) for c in v.lstrip("+-")):
+            return None
+        n = int(v)
+        return n if -2**31 <= n < 2**31 else None
+
+    def part(x, y):  # compareVersionStrings(x, y, false, true): a label or a build
+        if x is None or y is None:
+            return 0 if x == y else (1 if x is None else -1)
+        if integer(y) and not integer(x):
+            px, py = parse_int(x), parse_int(y)
+            if px is not None and py is not None:
+                return sign(px - py)
+            # The validator throws (NumberFormatException): no order; CI skips such pairs.
+        return java_order(x, y)
+
     # Semantic Versioning 2.0's grammar, the patch optional: no leading zero in
-    # a number or a numeric label part, no empty part.
-    n = r"(?:0|[1-9]\d*)"
-    label = rf"(?:{n}|\d*[A-Za-z-][0-9A-Za-z-]*)"
+    # a number or a numeric label part, no empty part, ASCII digits only.
+    n = r"(?:0|[1-9][0-9]*)"
+    label = rf"(?:{n}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
     build = r"[0-9A-Za-z-]+"
     sem = re.compile(rf"({n})\.({n})(?:\.({n}))?(?:-({label}(?:\.{label})*))?(?:\+({build}(?:\.{build})*))?")
     ma, mb = sem.fullmatch(a), sem.fullmatch(b)
@@ -249,15 +286,13 @@ def compare_versions(a, b):
                     return -1 if x is None else 1
                 if int(x) != int(y):
                     return -1 if int(x) < int(y) else 1
-        for i in (4, 5):  # release label, build: none is highest, else as strings
-            x, y = ma.group(i), mb.group(i)
-            if x != y:
-                if x is None or y is None:
-                    return 1 if x is None else -1
-                return -1 if x < y else 1
+        for i in (4, 5):  # release label, then build
+            r = part(ma.group(i), mb.group(i))
+            if r:
+                return r
         return 0
     if integer(a) and integer(b):
-        return (int(a) > int(b)) - (int(a) < int(b))
+        return sign(int(a) - int(b))
     return natural_order(a, b)
 
 

@@ -49,8 +49,12 @@ server.</p>
   search.html, on a corpus of boundary values. Every difference is listed with why.
   <a href="/conformance/#search">The latest results</a></dd>
   <dt>US Core</dt>
-  <dd>Passes the Inferno US Core v7 and v8 FHIR API test suites, run in CI. Later versions
-  are not yet tested. <a href="/conformance/#us-core">The latest results</a></dd>
+  <dd>CI runs the Inferno US Core v7 and v8 FHIR API test suites. Every test passes but
+  those listed with an outside cause, matched by their messages: the TLS test, which needs
+  an HTTPS deployment, and since 2026-12-01 four medication tests, because the terminology
+  server the kit's validator asks refuses its requests (<a
+  href="https://github.com/fu-foo/fhir-sazare/issues/136">#136</a>). Later versions are not
+  yet tested. <a href="/conformance/#us-core">The latest results</a></dd>
 </dl>
 
 <h2>What it does</h2>

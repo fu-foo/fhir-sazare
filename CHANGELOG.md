@@ -19,12 +19,23 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   RxNorm version US Core's value set names, from a reproduction with another validator,
   not from the run. The skipped test follows from the MedicationRequest the dispense's
   `authorizingPrescription` points to, not from the Medication.
-- The version-order check also compares the versions two reviews gave
-  (`ci/version-order-cases.json`, 175 and 56), fixed, besides those `forms()` makes: 924
-  versions, 853,776 pairs, 0 differ (the validator fails on 1,029, skipped).
+- `compare_versions` follows the validator on two more points (from the validator 7.0.9
+  sources, each pair asked of its jar): a release label or build is compared as an
+  integer where the second is one (`Utilities.isInteger`) and the first isn't, so
+  `1.0.0+00000000010` is after `1.0.0+2` and `1.0.0--00000000010` equals `1.0.0--10`
+  (equal labels go on to the build); and semver takes ASCII digits only (`1０.0.0`,
+  `1.0.0-１a` are not), while a 10-digit integer is bounded as the validator bounds it,
+  by comparing strings (`１000000000` is not one). Strings are compared by UTF-16 code
+  units, as Java does. None of these shapes is in the packages: `code-systems.tsv` is
+  unchanged.
+- The version-order check also compares the versions the reviews gave
+  (`ci/version-order-cases.json`), fixed, besides those `forms()` makes, which now has
+  these shapes too: 1,256 versions, 1,577,536 pairs, 0 differ (the validator fails on
+  3,179, skipped). With 0.27.2's `compare_versions` it fails.
 
 ### Docs
 - README names the Inferno failures' cause as above.
+- sazare.dev's home page no longer says the Inferno suites pass; it says what README says.
 - CHANGELOG 0.27.1 and 0.27.2 say where they were corrected.
 
 ## 0.27.2 — 2026-12-04
