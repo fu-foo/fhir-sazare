@@ -4,7 +4,7 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
-## Unreleased
+## 0.27.2 — 2026-12-04
 
 ### Checks
 - The generator's `compare_versions` reads a version as semver only by Semantic
@@ -35,7 +35,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ### Checks
 - The generator orders the versions of a code system's copies as the HL7 validator does
-  on the 132 pairs the packages give (not on every shape of version: see Unreleased),
+  on the 132 pairs the packages give (not on every shape of version: see 0.27.2),
   and CI checks it: the validator's own comparison
   (`CanonicalResourceManager.compareByResourceVersion`, called on the pinned jar) and the
   generator's `compare_versions` must agree on every pair of versions the packages it

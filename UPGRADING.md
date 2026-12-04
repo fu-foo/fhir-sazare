@@ -48,6 +48,13 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.27.2
+
+- **Nothing changes from 0.27.1**, on disk or in what a write is answered
+  (`code-systems.tsv` is the same): the release is CI's checks (the version order on
+  versions of every shape, the Inferno run against a list of the tests not passed) and
+  the README's account of them.
+
 ### To 0.27.1
 
 - **Nothing changes from 0.27.0**, on disk or in what a write is answered: the release
