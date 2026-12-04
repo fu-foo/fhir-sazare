@@ -48,6 +48,13 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.27.3
+
+- **Nothing changes from 0.27.2**, on disk or in what a write is answered
+  (`code-systems.tsv` is the same): the release is CI's checks (the Inferno run's
+  listed failures matched by their messages, the version order on more shapes of
+  version) and the account of them in README, on sazare.dev and in the CHANGELOG.
+
 ### To 0.27.2
 
 - **Nothing changes from 0.27.1**, on disk or in what a write is answered

@@ -195,7 +195,7 @@ docker run -p 8080:8080 -v sazare-data:/data --log-opt max-size=50m --log-opt ma
 `-e TZ=Asia/Tokyo` (your zone) so that `meta.lastUpdated` is written in local time: a
 container's zone is UTC otherwise (see Dates and time zones, below).
 
-Tags: `latest` is the newest release, `0.27` the newest 0.27.x, `0.27.2` exactly that
+Tags: `latest` is the newest release, `0.27` the newest 0.27.x, `0.27.3` exactly that
 release, and `edge` the newest `main` (unreleased).
 
 `start` runs the server in the background and returns once it is up;
