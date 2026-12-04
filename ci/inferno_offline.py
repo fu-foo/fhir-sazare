@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""What the Inferno run validated, validated again by the HL7 validator CI pins,
+with no terminology server.
+
+  ci/inferno_offline.py collect INFERNO_OUTPUT KIT_GENERATED_DIR SEED OUT_DIR
+  ci/inferno_offline.py check VALIDATOR_OUTPUT
+
+The kit's validator asks tx.fhir.org, so while that server refuses it (issue
+#136) the kit can't say whether the medication resources conform. This asks the
+validator CI pins (-tx n/a, the US Core package of the suite) instead, on the
+same resources against the same profiles, and on the server's CapabilityStatement:
+
+`collect`: INFERNO_OUTPUT is what `inferno execute --verbose` printed, run
+against the server still up; KIT_GENERATED_DIR is the kit's generated suite
+(lib/us_core_test_kit/generated/v8.0.0). Each validation test of the kit names
+a resource type and a profile; its group's requests (in the run's JSON) are
+made again, and every resource of that type they return is the test's, with the
+Medications contained in the group's MedicationRequests (as the kit takes them).
+Each is written to OUT_DIR once, with the profiles of all tests it belongs to
+added to meta.profile, and so is GET /metadata; and so is every other resource
+of SEED (the transaction the server was loaded with), as the server returns it,
+with the profiles it declares: the kit tests no profile of theirs. Nothing
+collected for a test the run passed fails: the mapping would have lost it.
+
+`check`: VALIDATOR_OUTPUT is the validator's -output for OUT_DIR. Any error or
+fatal fails, with the resource and the message; warnings are counted.
+"""
+import collections
+import glob
+import json
+import os
+import re
+import sys
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from inferno_summary import results_of  # noqa: E402
+
+
+def kit_tests(kit):
+    """The kit's validation tests, {test id: (resource type, profile|version)},
+    and each group's first search test (the one whose results the kit keeps)."""
+    validation, first = {}, set()
+    for path in sorted(glob.glob(os.path.join(kit, "*", "*_test.rb"))):
+        src = open(path, encoding="utf-8").read()
+        test = re.search(r"^\s*id :(\w+)", src, re.M)
+        if re.search(r"first_search: true", src):
+            first.add(test.group(1))
+        if not path.endswith("_validation_test.rb"):
+            continue
+        rtype = re.search(r"def resource_type\s+'(\w+)'", src)
+        call = re.search(r"perform_validation_test\(.*?,\s*'([^']+)',\s*'([^']+)'", src, re.S)
+        if not (test and rtype and call):
+            sys.exit(f"{path}: not the shape of a validation test this reads (id, resource_type, perform_validation_test)")
+        validation[test.group(1)] = (rtype.group(1), f"{call.group(1)}|{call.group(2)}")
+    if not validation or not first:
+        sys.exit(f"no validation tests or no first searches in {kit}")
+    return validation, first
+
+
+def get(url):
+    req = urllib.request.Request(url, headers={"Accept": "application/fhir+json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)
+
+
+def resources_in(body):
+    if body.get("resourceType") == "Bundle":
+        return [e["resource"] for e in body.get("entry") or [] if "resource" in e]
+    return [body]
+
+
+def collect(output, kit, seed, out_dir):
+    tests, first = kit_tests(kit)
+    # A test's JSON id is suite-group-group-test; its group is the third part.
+    group_of, result_of, urls, metadata = {}, {}, collections.defaultdict(list), None
+    for _, _, result, j in results_of(output):
+        parts = (j.get("test_id") or "").split("-")
+        if len(parts) != 4:
+            continue
+        group_of[parts[3]], result_of[parts[3]] = parts[2], result
+        for q in j.get("requests") or []:
+            if q.get("verb") == "get" and q.get("status") == 200 and q.get("direction") == "outgoing":
+                if q["url"].endswith("/metadata"):
+                    metadata = q["url"]
+                elif q["url"] not in urls[parts[3]]:
+                    urls[parts[3]].append(q["url"])
+    missing = sorted(t for t in tests if t not in group_of)
+    if missing:
+        sys.exit(f"validation tests of the kit not in the run: {', '.join(missing)}")
+    if not metadata:
+        sys.exit("no GET /metadata in the run")
+    fetched = {}
+
+    def returned(test):
+        for u in urls[test]:
+            if u not in fetched:
+                fetched[u] = resources_in(get(u))
+            yield from fetched[u]
+
+    # What the kit keeps for a group's validation test: what its first search
+    # returned (with the Medications it includes) and what its reads read; for
+    # Provenance, what every group's _revinclude search returned; for
+    # Medication, those contained in the MedicationRequests kept, too.
+    copies, profiles = {}, collections.defaultdict(set)
+    for test, (rtype, profile) in sorted(tests.items()):
+        group = group_of[test]
+        if rtype == "Provenance":
+            sources = [t for t in group_of if t.endswith("_provenance_revinclude_search_test")]
+        else:
+            sources = [t for t in group_of if group_of[t] == group and (t in first or t.endswith("_read_test"))]
+        kept = [r for t in sources for r in returned(t)]
+        found = [r for r in kept if r.get("resourceType") == rtype]
+        if rtype == "Medication":
+            found += [dict(c, id=f"{r['id']}-{c['id']}") for r in kept if r.get("resourceType") == "MedicationRequest"
+                      for c in r.get("contained") or [] if c.get("resourceType") == "Medication"]
+        if not found and result_of[test] == "pass":
+            sys.exit(f"{test}: passed in the run, and nothing collected for it")
+        for r in found:
+            key = f"{r['resourceType']}-{r['id']}"
+            copies[key] = r
+            profiles[key].add(profile)
+    base = metadata[:-len("/metadata")]
+    for e in json.load(open(seed, encoding="utf-8"))["entry"]:
+        key = f"{e['resource']['resourceType']}-{e['resource']['id']}"
+        if key not in copies:
+            copies[key] = get(f"{base}/{e['resource']['resourceType']}/{e['resource']['id']}")
+    os.makedirs(out_dir, exist_ok=True)
+    for key, r in copies.items():
+        r = json.loads(json.dumps(r))
+        if key in profiles:
+            meta = r.setdefault("meta", {})
+            meta["profile"] = sorted(set(meta.get("profile") or []) | profiles[key])
+        json.dump(r, open(os.path.join(out_dir, f"{key}.json"), "w"), indent=1)
+    json.dump(get(metadata), open(os.path.join(out_dir, "CapabilityStatement-metadata.json"), "w"), indent=1)
+    by_type = collections.Counter(k.split("-")[0] for k in copies)
+    print(f"{len(profiles)} resources for the kit's {len(tests)} validation tests "
+          f"({sum(map(len, profiles.values()))} resource-profile pairs), {len(copies) - len(profiles)} other "
+          f"resources of the seed ({', '.join(sorted(set(copies) - set(profiles)))}), and GET /metadata: "
+          + ", ".join(f"{t} {n}" for t, n in sorted(by_type.items())))
+    return 0
+
+
+def check(path):
+    body = json.load(open(path, encoding="utf-8"))
+    outcomes = [e["resource"] for e in body.get("entry") or []] if body.get("resourceType") == "Bundle" else [body]
+    errors, warnings = [], 0
+    for oo in outcomes:
+        source = next((e.get("valueString") for e in oo.get("extension") or []
+                       if e.get("url", "").endswith("operationoutcome-file")), "?")
+        for i in oo.get("issue") or []:
+            if i.get("severity") in ("error", "fatal"):
+                where = ", ".join(i.get("expression") or i.get("location") or [])
+                errors.append(f"{os.path.basename(source)}: {where}: {i.get('details', {}).get('text')}")
+            elif i.get("severity") == "warning":
+                warnings += 1
+    if errors:
+        print(f"the validator finds {len(errors)} errors in what the Inferno run validated:")
+        for e in errors:
+            print(f"  {e}")
+        return 1
+    print(f"{len(outcomes)} resources, no error ({warnings} warnings).")
+    return 0
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if args[:1] == ["collect"] and len(args) == 5:
+        sys.exit(collect(*args[1:]))
+    if args[:1] == ["check"] and len(args) == 2:
+        sys.exit(check(args[1]))
+    sys.exit(__doc__)

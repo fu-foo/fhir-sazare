@@ -41,7 +41,8 @@ TX = ("tx.fhir.org, the terminology server the kit's validator asks, refuses a r
 TX_MESSAGES = [
     r"[A-Za-z]+/[\w.-]+: [\w.()\[\]]+: Error from https://tx\.fhir\.org/r4: Error: This request sends "
     r"[\d.]+ MB with no client side cache \(no X-Cache-Id header\): without one, a request may send at most "
-    r"10 MB \(uncachedMaxBodyMB\)\. .*",
+    r"10 MB \(uncachedMaxBodyMB\)\. Start a cache with \$cache-control, and send each resource once "
+    r"\(a current FHIR validator or IG Publisher does this\)",
 ]
 
 
@@ -55,8 +56,8 @@ class Known:
 
     def __init__(self, result, suites, why, messages=None, summary=None):
         self.result, self.suites, self.why = result, suites, why
-        self.messages = [re.compile(m, re.S) for m in messages or []]
-        self.summary = re.compile(summary, re.S) if summary else None
+        self.messages = [re.compile(m) for m in messages or []]
+        self.summary = re.compile(summary) if summary else None
 
     def unexplained(self, test):
         """What in the test the listed cause doesn't explain."""
@@ -79,7 +80,10 @@ KNOWN = {
         Known("fail", {V7, V8}, TX, messages=TX_MESSAGES),
     # The seed's MedicationRequest with a contained Medication: that Medication
     # matches no profile because its own check erred, for TX alone (the Medication
-    # test, below, requires that of it).
+    # test, below, requires that of it). It is the seed's only Medication (none
+    # stands alone, in v7 or v8), so the Medication test checks it and no other.
+    # Without a terminology server, the validator CI pins finds no error in any
+    # of these resources (ci/inferno_offline.py, the same job).
     "MedicationRequest resources returned during previous tests conform to the US Core MedicationRequest Profile":
         Known("fail", {V7, V8}, TX, messages=TX_MESSAGES + [
             r"MedicationRequest/medreq-contained-example: MedicationRequest\.medication\.ofType\(Reference\): "

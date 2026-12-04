@@ -244,7 +244,8 @@ def forms():
     out |= {"8c79.", "8c79", "1.0.0.", "1..0", ".1.0", "1.2.3.4", "v1.0", "R4", "2018-08-12", "2013-11", "1,2",
             " 1.0", "1.0 ", "10", "0006", "01", "-1", "2147483648", "99999999999", "1\uff10.0.0",
             "\uff11000000000", "2000000000", "\uff12",
-            "\U0001D7CF", "\U0001D7CF0", "a\U0001D7CF", "a2", "\U0001F600", "\uffff"}
+            "\U0001D7CF", "\U0001D7CF0", "a\U0001D7CF", "a2", "\U0001F600", "\uffff",
+            "1.0\r", "1.0\u2028", "1\u00850", "1.0.0-a\u2029"}
     return sorted(out)
 
 
@@ -252,7 +253,8 @@ def compare(jar_path, pairs):
     """The validator's sign for each pair ("x": it fails on it), and compare_versions's."""
     run = subprocess.run(["java", "-cp", jar_path, os.path.join(HERE, "VersionOrder.java")],
                          input="".join(f"{a}\t{b}\n" for a, b in pairs).encode("utf-8"), capture_output=True, check=True)
-    theirs = {tuple(line.split("\t")[:2]): line.split("\t")[2] for line in run.stdout.decode("utf-8").splitlines()}
+    theirs = {tuple(line.split("\t")[:2]): line.split("\t")[2]
+              for line in run.stdout.decode("utf-8").split("\n") if line}  # "\n" alone, as VersionOrder.java
     spec = importlib.util.spec_from_file_location("generate", os.path.join(HERE, "..", "sazare-core", "structure", "generate.py"))
     generate = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(generate)
