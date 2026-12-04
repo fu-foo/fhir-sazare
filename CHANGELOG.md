@@ -4,6 +4,37 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- The Inferno job validates again what the run validated, with the HL7 validator CI
+  pins (7.0.9, `-tx n/a`, the suite's US Core package) instead of the kit's, which asks
+  tx.fhir.org (`ci/inferno_offline.py`): the resources each of the kit's validation
+  tests kept (what its group's first search returned and its reads read, `_revinclude`d
+  Provenance, Medications contained in the MedicationRequests), against that test's
+  profile, the seed's resources no test keeps (Endpoint, Media), and `GET /metadata`.
+  Any error fails. While tx.fhir.org refuses the kit (#136) this is what says the
+  medication resources conform, apart from codes only a terminology server knows.
+  v8: 69 resources for 53 tests (99 resource-profile pairs), 2 others and the
+  CapabilityStatement, no error; v7: 64 for 51 tests (115 pairs), 2 and the
+  CapabilityStatement, no error. With the v8 seed as it was it fails on the two below.
+- The Inferno list of tests not passed matches the terminology server's message in
+  full (it ended in `.*`, read across lines), so a message that says more fails.
+- The version-order check reads the validator's answers split at `\n` alone, as it
+  writes them (Java's `readLine` also split at `\r`, Python's `splitlines` at U+2028
+  and others), and `forms()` makes versions holding them: 1,356 versions, 1,838,736
+  pairs, 0 differ (3,179 skipped).
+
+### Docs
+- `examples/us-core-seed.json` and `examples/us-core-v8-seed.json` (the Inferno seeds):
+  the medication adherence extension's code is SNOMED CT `275928001`, as in US Core's own
+  example (it named a code system `http://hl7.org/fhir/us/core/CodeSystem/us-core-medication-adherence`
+  that doesn't exist: the validator refuses it), and the questionnaire-uri extension
+  names `https://loinc.org/44249-1/` (it named `http://hl7.org/fhir/Questionnaire/phq9`,
+  which doesn't resolve; the validator refuses it, and `example.org` too). The kit's own
+  run didn't show the first: the medication tests stopped at tx.fhir.org (#136).
+- README and sazare.dev say what the offline validation covers.
+
 ## 0.27.4 — 2026-12-04
 
 ### Checks

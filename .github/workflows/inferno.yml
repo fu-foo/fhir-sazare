@@ -21,10 +21,14 @@ jobs:
         include:
           - label: v8
             suite: us_core_v800
+            us_core: "8.0.0"
             seed: examples/10_us_core_v8_seed.sh
+            seed_bundle: examples/us-core-v8-seed.json
           - label: v7
             suite: us_core_v700
+            us_core: "7.0.0"
             seed: examples/09_us_core_seed.sh
+            seed_bundle: examples/us-core-seed.json
     env:
       # The TLS test needs an HTTPS deployment; sazare is served over plain HTTP here.
       INFERNO_DISABLE_TLS_TEST: "true"
@@ -114,6 +118,32 @@ jobs:
             exit 1
           fi
           python3 "$GITHUB_WORKSPACE/ci/inferno_summary.py" check "$RUNNER_TEMP/inferno.txt" ${{ matrix.suite }}
+
+      # What the run validated, validated again with no terminology server, by
+      # the validator CI pins (ci.yml's `validator` job): the same resources
+      # against the same profiles, the seed's others, and GET /metadata
+      # (ci/inferno_offline.py). The kit's validator asks tx.fhir.org, and while
+      # that refuses it (issue #136) the kit can't tell whether the medication
+      # resources conform; this can, apart from codes only a terminology server
+      # knows.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: The run's resources, by the pinned validator, offline
+        run: |
+          version=$(grep -A3 '^  validator:' .github/workflows/ci.yml | sed -n 's/^ *version: "\(.*\)"$/\1/p')
+          test -n "$version" || { echo "::error::no validator version in ci.yml's validator job"; exit 1; }
+          curl -sfL --retry 3 -o "$RUNNER_TEMP/validator_cli.jar" \
+            "https://github.com/hapifhir/org.hl7.fhir.core/releases/download/$version/validator_cli.jar"
+          python3 ci/inferno_offline.py collect "$RUNNER_TEMP/inferno.txt" \
+            "$RUNNER_TEMP/us-core-test-kit/lib/us_core_test_kit/generated/v${{ matrix.us_core }}" \
+            ${{ matrix.seed_bundle }} "$RUNNER_TEMP/offline"
+          java -Xmx6g -jar "$RUNNER_TEMP/validator_cli.jar" "$RUNNER_TEMP/offline" -version 4.0.1 \
+            -ig hl7.fhir.us.core#${{ matrix.us_core }} -tx n/a -locale en -output "$RUNNER_TEMP/offline.json" \
+            > "$RUNNER_TEMP/offline.log" 2>&1 || (tail -40 "$RUNNER_TEMP/offline.log"; exit 1)
+          echo "validator $version: $(tail -1 "$RUNNER_TEMP/offline.log")"
+          python3 ci/inferno_offline.py check "$RUNNER_TEMP/offline.json"
 
       # For the conformance page on sazare.dev.
       - name: Summary

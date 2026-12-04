@@ -4,12 +4,12 @@
 //
 //   java -cp validator_cli.jar ci/VersionOrder.java < pairs.tsv
 //
-// Reads "<version>\t<version>" lines (UTF-8) and writes each with the sign (-1, 0, 1)
-// appended, or "x" where the validator itself fails on the pair (an exception:
-// it couldn't pick between such copies either).
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
+// Reads "<version>\t<version>" lines (UTF-8, ended by "\n" alone: a version may
+// hold "\r" or U+2028) and writes each with the sign (-1, 0, 1) appended, or "x"
+// where the validator itself fails on the pair (an exception: it couldn't pick
+// between such copies either).
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.lang.reflect.Method;
 import org.hl7.fhir.r5.context.CanonicalResourceManager;
 
@@ -18,9 +18,9 @@ public class VersionOrder {
     CanonicalResourceManager<?> manager = new CanonicalResourceManager<>(false, false);
     Method compare = CanonicalResourceManager.class.getDeclaredMethod("compareByResourceVersion", String.class, String.class);
     compare.setAccessible(true);
-    BufferedReader in = new BufferedReader(new InputStreamReader(System.in, "UTF-8"));
+    String input = new String(System.in.readAllBytes(), StandardCharsets.UTF_8);
     PrintStream out = new PrintStream(System.out, true, "UTF-8");
-    for (String line; (line = in.readLine()) != null; ) {
+    for (String line : input.split("\n")) {
       String[] p = line.split("\t", -1);
       String sign;
       try {
@@ -28,7 +28,7 @@ public class VersionOrder {
       } catch (java.lang.reflect.InvocationTargetException e) {
         sign = "x";
       }
-      out.println(p[0] + "\t" + p[1] + "\t" + sign);
+      out.print(p[0] + "\t" + p[1] + "\t" + sign + "\n");
     }
   }
 }
