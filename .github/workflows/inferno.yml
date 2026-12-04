@@ -76,9 +76,10 @@ jobs:
       # browser — not runnable from the CLI), 4 is the US Core FHIR API group.
       #
       # Every test not passed must be listed, with its result and an outside
-      # cause, in ci/inferno_summary.py KNOWN, and every test listed must still
-      # end that way (a stale entry fails), so a new failure isn't lost among
-      # the known ones (issue #136).
+      # cause, in ci/inferno_summary.py KNOWN, with nothing in it but what the
+      # cause says (its messages, from --verbose), and every test listed must
+      # still end that way (a stale entry fails), so a new failure isn't lost
+      # among the known ones (issue #136).
       #
       # The first validations of a run sometimes *error* (an exception while the
       # HL7 validator is still loading packages) rather than *fail*. A run whose
@@ -88,7 +89,7 @@ jobs:
         run: |
           run_kit() {
             bundle exec inferno execute --suite ${{ matrix.suite }} \
-              --groups 4 \
+              --groups 4 --verbose \
               --inputs url:http://localhost:18080 patient_ids:patient-example \
                 'smart_auth_info:{"access_token":"unused-auth-disabled"}' \
               > "$RUNNER_TEMP/inferno.txt" 2>&1 || true
@@ -100,15 +101,15 @@ jobs:
             echo "::warning::only validator errors besides the tests listed — retrying once"
             run_kit
           fi
-          cat "$RUNNER_TEMP/inferno.txt"
+          python3 "$GITHUB_WORKSPACE/ci/inferno_summary.py" lines "$RUNNER_TEMP/inferno.txt" | tee "$RUNNER_TEMP/inferno-lines.txt"
           {
             echo '### Inferno ${{ matrix.suite }} — US Core FHIR API'
             echo '```'
-            grep -vE '^(W|I), \[|warning:' "$RUNNER_TEMP/inferno.txt"
+            cat "$RUNNER_TEMP/inferno-lines.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           # Guard against group renumbering silently testing the wrong group.
-          if ! grep -q '^4 US Core FHIR API' "$RUNNER_TEMP/inferno.txt"; then
+          if ! grep -q '^4 US Core FHIR API' "$RUNNER_TEMP/inferno-lines.txt"; then
             echo "::error::group 4 is not 'US Core FHIR API' — check the suite's group order"
             exit 1
           fi
@@ -124,6 +125,13 @@ jobs:
         with:
           name: conformance-inferno-${{ matrix.label }}
           path: inferno-${{ matrix.label }}.json
+
+      # Everything the kit printed (each result's messages and requests).
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inferno-output-${{ matrix.label }}
+          path: ${{ runner.temp }}/inferno.txt
 
       - name: Server log
         if: always()
