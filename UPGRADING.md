@@ -48,7 +48,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
-### Unreleased
+### To 0.27.0
 
 - **Nothing on disk changes from 0.26.0.**
 - **Writes are refused that were stored before**: a coding of DICOM
