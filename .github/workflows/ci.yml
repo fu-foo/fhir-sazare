@@ -19,7 +19,7 @@ jobs:
       # (but for the ones listed with errors of their own).
       - name: R4 examples
         run: |
-          curl -sfL --retry 3 -o "$RUNNER_TEMP/examples-json.zip" https://hl7.org/fhir/R4/examples-json.zip
+          curl -sfL --retry 5 --retry-delay 15 -o "$RUNNER_TEMP/examples-json.zip" https://hl7.org/fhir/R4/examples-json.zip
           python3 ci/r4_examples.py "$RUNNER_TEMP/examples-json.zip" > "$RUNNER_TEMP/r4-examples.ndjson"
           R4_EXAMPLES="$RUNNER_TEMP/r4-examples.ndjson" cargo test -p sazare-core -- --ignored r4_examples
 

@@ -34,7 +34,7 @@ jobs:
       - name: Corpus
         run: |
           for f in examples-json.zip profiles-resources.json profiles-types.json extension-definitions.json v3-codesystems.json; do
-            curl -sfL --retry 3 -o "$RUNNER_TEMP/$f" "https://hl7.org/fhir/R4/$f"
+            curl -sfL --retry 5 --retry-delay 15 -o "$RUNNER_TEMP/$f" "https://hl7.org/fhir/R4/$f"
           done
           # The packages the validator loads (checked after it runs): HL7
           # Terminology's NamingSystems name the code systems an unknown code is
@@ -42,7 +42,7 @@ jobs:
           # codes their copies disagree on are asked.
           grep -v '^# ' ci/validator-packages.txt | while IFS='#' read -r name version; do
             mkdir -p "$RUNNER_TEMP/packages/$name"
-            curl -sSfL --retry 3 -o "$RUNNER_TEMP/package.tgz" "https://packages.fhir.org/$name/$version"
+            curl -sSfL --retry 5 --retry-delay 15 -o "$RUNNER_TEMP/package.tgz" "https://packages.fhir.org/$name/$version"
             tar -xzf "$RUNNER_TEMP/package.tgz" -C "$RUNNER_TEMP/packages/$name"
           done
           python3 ci/r4_examples.py "$RUNNER_TEMP/examples-json.zip" > "$RUNNER_TEMP/r4-examples.ndjson"
@@ -51,7 +51,7 @@ jobs:
             "$RUNNER_TEMP/packages"
       - name: HL7 validator
         run: |
-          curl -sfL --retry 3 -o "$RUNNER_TEMP/validator_cli.jar" \
+          curl -sfL --retry 5 --retry-delay 15 -o "$RUNNER_TEMP/validator_cli.jar" \
             "https://github.com/hapifhir/org.hl7.fhir.core/releases/download/$VALIDATOR_VERSION/validator_cli.jar"
           java -Xmx8g -jar "$RUNNER_TEMP/validator_cli.jar" "$RUNNER_TEMP/corpus" -version 4.0.1 -tx n/a -locale en \
             -output "$RUNNER_TEMP/validator.json" > "$RUNNER_TEMP/validator.log" 2>&1 || (tail -40 "$RUNNER_TEMP/validator.log"; exit 1)
@@ -111,12 +111,12 @@ jobs:
         # As in `compare`: the packages, asked of a run without an IG (it
         # validates sazare.dev's definitions), must be the listed ones.
         run: |
-          curl -sfL --retry 3 -o "$RUNNER_TEMP/validator_cli.jar" \
+          curl -sfL --retry 5 --retry-delay 15 -o "$RUNNER_TEMP/validator_cli.jar" \
             "https://github.com/hapifhir/org.hl7.fhir.core/releases/download/$VALIDATOR_VERSION/validator_cli.jar"
           # R4's definitions as `compare` takes them (the scripts read some beside
           # profiles-resources.json by name: v3-codesystems.json, extension-definitions.json).
           for f in profiles-resources.json profiles-types.json extension-definitions.json v3-codesystems.json; do
-            curl -sfL --retry 3 -o "$RUNNER_TEMP/$f" "https://hl7.org/fhir/R4/$f"
+            curl -sfL --retry 5 --retry-delay 15 -o "$RUNNER_TEMP/$f" "https://hl7.org/fhir/R4/$f"
           done
           java -jar "$RUNNER_TEMP/validator_cli.jar" site/StructureDefinition/import-result.json site/OperationDefinition/import.json \
             -version 4.0.1 -tx n/a -locale en > "$RUNNER_TEMP/site.log" 2>&1 || (cat "$RUNNER_TEMP/site.log"; exit 1)
@@ -130,7 +130,7 @@ jobs:
       - name: Declared profiles (US Core 8.0.0), HL7 validator
         run: |
           mkdir -p "$RUNNER_TEMP/uscore"
-          curl -sfL --retry 3 -o "$RUNNER_TEMP/uscore.tgz" https://packages.fhir.org/hl7.fhir.us.core/8.0.0
+          curl -sfL --retry 5 --retry-delay 15 -o "$RUNNER_TEMP/uscore.tgz" https://packages.fhir.org/hl7.fhir.us.core/8.0.0
           tar -xzf "$RUNNER_TEMP/uscore.tgz" -C "$RUNNER_TEMP/uscore"
           python3 ci/profile_compare.py corpus "$RUNNER_TEMP/uscore/package" "$RUNNER_TEMP/profiles-resources.json" \
             "$RUNNER_TEMP/profile-corpus"

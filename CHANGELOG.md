@@ -11,6 +11,11 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   times are in the log: in one step, the 21 minutes it once took (0.27.9, after the R4
   comparison in the same job; under 2 minutes alone since 0.27.10) could not be split
   between them.
+- CI's downloads (the R4 definitions and examples, the HL7 validator, the packages,
+  Synthea's jar, the generators' sources) try again for about 75 seconds, not 7:
+  packages.fhir.org failed to resolve twice on 2026-12-05 through all four tries of
+  `--retry 3` (curl retries a name that does not resolve, 1, 2 and 4 seconds apart), and
+  passed when run again.
 
 ## 0.27.10 — 2026-12-05
 
