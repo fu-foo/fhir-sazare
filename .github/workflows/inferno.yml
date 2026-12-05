@@ -141,9 +141,14 @@ jobs:
             ${{ matrix.seed_bundle }} "$RUNNER_TEMP/offline"
           java -Xmx6g -jar "$RUNNER_TEMP/validator_cli.jar" "$RUNNER_TEMP/offline" -version 4.0.1 \
             -ig hl7.fhir.us.core#${{ matrix.us_core }} -tx n/a -locale en -output "$RUNNER_TEMP/offline.json" \
-            > "$RUNNER_TEMP/offline.log" 2>&1 || (tail -40 "$RUNNER_TEMP/offline.log"; exit 1)
-          echo "validator $version: $(tail -1 "$RUNNER_TEMP/offline.log")"
-          python3 ci/inferno_offline.py check "$RUNNER_TEMP/offline.json"
+            > "$RUNNER_TEMP/offline.log" 2>&1 || status=$?
+          echo "validator $version (exit ${status:-0}): $(tail -1 "$RUNNER_TEMP/offline.log")"
+          # On an error the validator (7.0.9) exits 1 when it validates one resource, 0 for several, its
+          # -output written either way: check runs whatever it exits, listing each error
+          # with its resource, and the step fails if either does.
+          if [ ! -s "$RUNNER_TEMP/offline.json" ]; then tail -40 "$RUNNER_TEMP/offline.log"; exit 1; fi
+          python3 ci/inferno_offline.py check "$RUNNER_TEMP/offline.json" "$RUNNER_TEMP/offline"
+          if [ -n "${status:-}" ]; then tail -40 "$RUNNER_TEMP/offline.log"; exit 1; fi
 
       # For the conformance page on sazare.dev.
       - name: Summary

@@ -4,6 +4,25 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- The offline validation's `collect` refuses an output directory that isn't empty (or is
+  a file): the validator checks every file in it, and one left by an earlier run would
+  have been checked as if this run had returned it.
+- `check` takes the output directory too, and passes only when the validator's output
+  holds one OperationOutcome for each of its files, naming it, and none other, and is
+  newer than every file in it. What passed before:
+  - an output of an earlier run, or of another directory;
+  - an output of an earlier run into the same path, the directory since removed and
+    collected again;
+  - an output missing a file the validator skipped, or with an outcome naming no file;
+  - a JSON that isn't the validator's output (the seed Bundle: "70 resources, no
+    error");
+  - an output with no OperationOutcome, for an empty directory ("0 resources, no
+    error").
+- The CI step runs `check` whatever the validator exits, and fails if either does.
+
 ## 0.27.8 — 2026-12-05
 
 ### Checks
