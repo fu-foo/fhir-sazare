@@ -13,8 +13,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   arm64 under the same tags).
 
 ### Checks
-- A pull request builds the Docker image for both platforms, pushing nothing: arm64 was
-  first built after the merge. The release's image is checked to hold both.
+- CI builds and runs the Docker image on arm64 too (the upgrade from a root-owned volume
+  included): arm64 was first built after the merge, and never run. The published image
+  is checked to hold both platforms.
 
 ## 0.27.9 — 2026-12-05
 
