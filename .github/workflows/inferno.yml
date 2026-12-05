@@ -121,8 +121,8 @@ jobs:
 
       # What the run validated, validated again with no terminology server, by
       # the validator CI pins (ci.yml's `validator` job): the same resources
-      # against the same profiles, the seed's others, and GET /metadata
-      # (ci/inferno_offline.py). The kit's validator asks tx.fhir.org, and while
+      # against the same profiles, the seed's others, GET /metadata, and the
+      # seed Bundle as sent (ci/inferno_offline.py). The kit's validator asks tx.fhir.org, and while
       # that refuses it (issue #136) the kit can't tell whether the medication
       # resources conform; this can, apart from codes only a terminology server
       # knows.

@@ -19,8 +19,9 @@ Medications contained in the group's MedicationRequests (as the kit takes them).
 Each is written to OUT_DIR once, with the profiles of all tests it belongs to
 added to meta.profile, and so is GET /metadata; and so is every other resource
 of SEED (the transaction the server was loaded with), as the server returns it,
-with the profiles it declares: the kit tests no profile of theirs. Nothing
-collected for a test the run passed fails: the mapping would have lost it.
+with the profiles it declares: the kit tests no profile of theirs; and so is
+SEED itself, the Bundle as it is sent. Nothing collected for a test the run
+passed fails: the mapping would have lost it.
 
 `check`: VALIDATOR_OUTPUT is the validator's -output for OUT_DIR. Any error or
 fatal fails, with the resource and the message; warnings are counted.
@@ -30,6 +31,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import sys
 import urllib.request
 
@@ -133,10 +135,11 @@ def collect(output, kit, seed, out_dir):
             meta["profile"] = sorted(set(meta.get("profile") or []) | profiles[key])
         json.dump(r, open(os.path.join(out_dir, f"{key}.json"), "w"), indent=1)
     json.dump(get(metadata), open(os.path.join(out_dir, "CapabilityStatement-metadata.json"), "w"), indent=1)
+    shutil.copyfile(seed, os.path.join(out_dir, "Bundle-seed.json"))
     by_type = collections.Counter(k.split("-")[0] for k in copies)
     print(f"{len(profiles)} resources for the kit's {len(tests)} validation tests "
           f"({sum(map(len, profiles.values()))} resource-profile pairs), {len(copies) - len(profiles)} other "
-          f"resources of the seed ({', '.join(sorted(set(copies) - set(profiles)))}), and GET /metadata: "
+          f"resources of the seed ({', '.join(sorted(set(copies) - set(profiles)))}), GET /metadata, and the seed Bundle: "
           + ", ".join(f"{t} {n}" for t, n in sorted(by_type.items())))
     return 0
 

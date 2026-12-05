@@ -4,6 +4,32 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- The Inferno job's offline validation (`ci/inferno_offline.py`) also validates the seed
+  Bundle as it is sent. v8: 73 resources, v7: 68, no error. With the seeds' fullUrls as
+  they were it fails on every entry (70 errors in v8).
+
+### Docs
+- The Inferno seeds' entries have `urn:uuid:` fullUrls (a UUID v5 of the entry's
+  `Type/id`, in the URL namespace): they were relative (`Patient/patient-example`), which
+  the validator refuses ("The fullUrl must be an absolute URL"). The references in them
+  stay relative and so point at the server, where the transaction's PUTs put them; an
+  absolute URL would have named a base the seed can't know. sazare answers the
+  transaction as before (70 entries, 201 each; references stored as written). That
+  sazare accepts a relative fullUrl is left for the review of the REST API.
+- The seeds' medication adherence code is SNOMED CT `1156699004` "Complies with drug
+  therapy", in the extension's value set (VSAC 2.16.840.1.113762.1.4.1240.8), as the
+  code it replaced (`taking-as-directed`) meant. 0.27.5 had put `275928001` "Drugs -
+  partial non-compliance", from US Core's own examples: outside that value set, and
+  meaning otherwise. The binding is extensible and the code SNOMED CT, so neither the
+  validator without a terminology server nor sazare tells the two apart.
+- README and sazare.dev say what the offline validation leaves unchecked: a
+  CodeableConcept holding a SNOMED CT, LOINC, RxNorm or other code only a terminology
+  server knows is not checked at all, the medication codes among them. They said "codes
+  only a terminology server knows", narrower than that.
+
 ## 0.27.5 — 2026-12-05
 
 ### Checks
