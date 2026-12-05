@@ -1,8 +1,10 @@
 # sazare's write checks against the HL7 FHIR validator (ci/validator_compare.py):
 # the R4 examples, copies broken on purpose, and every pair of narrative
-# elements, through all ten write paths. Called by ci.yml with the pinned
-# version; validator-latest.yml runs it monthly with the newest release, so
-# a change in the validator's rules shows as a list of what now differs.
+# elements, through all ten write paths; and the declared profiles with US Core.
+# Called by ci.yml with the pinned version; validator-latest.yml runs it monthly
+# with the newest release, so a change in the validator's rules shows as a list
+# of what now differs. The two run as two jobs, side by side (one job took 39
+# minutes, 21 of them US Core's).
 name: Validator comparison
 
 on:
@@ -57,11 +59,10 @@ jobs:
         # (it takes the newest release of some when it runs), the systems it
         # leaves to a terminology server are LEFT_TO_A_SERVER, and it orders the
         # versions of a system's copies as the generator does (ci/validator_pins.py).
-        # Only this run's packages are checked, not the US Core run's below (which
-        # loads US Core's dependencies too, older releases among them; they were
-        # measured not to change a verdict): both run here, in one job, minutes
-        # apart, so a new release of HL7 Terminology that reaches the US Core run
-        # fails this one too. Keep them in one job.
+        # Only a run without an IG is checked: with US Core the validator loads its
+        # dependencies too, older releases among them (measured not to change a
+        # verdict). The `profiles` job checks its own the same way, so a job run
+        # again alone, later, after a new release of HL7 Terminology, fails too.
         run: |
           python3 ci/validator_pins.py packages "$RUNNER_TEMP/validator.log" ci/validator-packages.txt
           python3 ci/validator_pins.py server-side "$RUNNER_TEMP/validator_cli.jar" sazare-core/src/validation/structure.rs
@@ -80,10 +81,43 @@ jobs:
           set -o pipefail
           COMPARE_JSON=validator-compare.json python3 ci/validator_compare.py compare "$RUNNER_TEMP/corpus" "$RUNNER_TEMP/validator.json" \
             http://127.0.0.1:18080 ci/validator_baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          # For the conformance page on sazare.dev (the pinned version's run).
+          name: conformance-validator-${{ inputs.version }}
+          path: validator-compare.json
+
+  # The declared profiles (ci/profile_compare.py): the US Core examples and copies
+  # broken where US Core is stricter than R4, against the validator with the US
+  # Core package — the profiles sazare has built in.
+  profiles:
+    runs-on: ubuntu-latest
+    env:
+      VALIDATOR_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: cargo build --release
+      - name: HL7 validator, and the packages it loads
+        # As in `compare`: the packages, asked of a run without an IG (it
+        # validates sazare.dev's definitions), must be the listed ones.
+        run: |
+          curl -sfL --retry 3 -o "$RUNNER_TEMP/validator_cli.jar" \
+            "https://github.com/hapifhir/org.hl7.fhir.core/releases/download/$VALIDATOR_VERSION/validator_cli.jar"
+          curl -sfL --retry 3 -o "$RUNNER_TEMP/profiles-resources.json" https://hl7.org/fhir/R4/profiles-resources.json
+          java -jar "$RUNNER_TEMP/validator_cli.jar" site/StructureDefinition/import-result.json site/OperationDefinition/import.json \
+            -version 4.0.1 -tx n/a -locale en > "$RUNNER_TEMP/site.log" 2>&1 || (cat "$RUNNER_TEMP/site.log"; exit 1)
+          python3 ci/validator_pins.py packages "$RUNNER_TEMP/site.log" ci/validator-packages.txt
+      - name: Start sazare
+        run: |
+          printf 'server:\n  port: 18080\nauth:\n  enabled: false\nstorage:\n  data_dir: "%s/data"\nlog:\n  level: "warn"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/config.yaml"
+          target/release/sazare-server start --config "$RUNNER_TEMP/config.yaml"
       - name: Declared profiles (US Core 8.0.0)
-        # The US Core examples and copies broken where US Core is stricter
-        # than R4 (ci/profile_compare.py), against the validator with the
-        # US Core package — the profiles sazare has built in.
         run: |
           mkdir -p "$RUNNER_TEMP/uscore"
           curl -sfL --retry 3 -o "$RUNNER_TEMP/uscore.tgz" https://packages.fhir.org/hl7.fhir.us.core/8.0.0
@@ -96,8 +130,3 @@ jobs:
           set -o pipefail
           python3 ci/profile_compare.py compare "$RUNNER_TEMP/profile-corpus" "$RUNNER_TEMP/profile-validator.json" \
             http://127.0.0.1:18080 ci/profile_baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        with:
-          # For the conformance page on sazare.dev (the pinned version's run).
-          name: conformance-validator-${{ inputs.version }}
-          path: validator-compare.json

@@ -4,6 +4,15 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- The validator comparison runs as two jobs side by side: the R4 examples and their
+  broken copies, and the declared profiles with US Core (one job took 39 minutes, 21 of
+  them US Core's). Each checks that the validator loaded the listed packages, asked of a
+  run without an IG, so either one run again alone, later, still fails on a new release
+  of HL7 Terminology.
+
 ## 0.27.9 — 2026-12-05
 
 ### Checks
