@@ -134,7 +134,7 @@ jobs:
         run: |
           version=$(grep -A3 '^  validator:' .github/workflows/ci.yml | sed -n 's/^ *version: "\(.*\)"$/\1/p')
           test -n "$version" || { echo "::error::no validator version in ci.yml's validator job"; exit 1; }
-          curl -sfL --retry 3 -o "$RUNNER_TEMP/validator_cli.jar" \
+          curl -sfL --retry 5 --retry-delay 15 -o "$RUNNER_TEMP/validator_cli.jar" \
             "https://github.com/hapifhir/org.hl7.fhir.core/releases/download/$version/validator_cli.jar"
           python3 ci/inferno_offline.py collect "$RUNNER_TEMP/inferno.txt" \
             "$RUNNER_TEMP/us-core-test-kit/lib/us_core_test_kit/generated/v${{ matrix.us_core }}" \

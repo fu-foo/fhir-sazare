@@ -33,7 +33,7 @@ jobs:
       - name: Corpus
         run: |
           for f in examples-json.zip search-parameters.json; do
-            curl -sfL --retry 3 -o "$RUNNER_TEMP/$f" "https://hl7.org/fhir/R4/$f"
+            curl -sfL --retry 5 --retry-delay 15 -o "$RUNNER_TEMP/$f" "https://hl7.org/fhir/R4/$f"
           done
           python3 ci/r4_examples.py "$RUNNER_TEMP/examples-json.zip" > "$RUNNER_TEMP/r4-examples.ndjson"
       - name: Compare
@@ -82,7 +82,7 @@ jobs:
           jar=~/synthea/synthea.jar
           if [ ! -f "$jar" ]; then
             mkdir -p ~/synthea
-            curl -sfL --retry 3 -o "$jar" https://github.com/synthetichealth/synthea/releases/download/v4.0.0/synthea-with-dependencies.jar
+            curl -sfL --retry 5 --retry-delay 15 -o "$jar" https://github.com/synthetichealth/synthea/releases/download/v4.0.0/synthea-with-dependencies.jar
           fi
           echo "ed43c20ad40ba5c3bc724503a5af032715fe3c491620b766148e7c2361e6ecc1  $jar" | sha256sum -c -
           java -jar "$jar" -p 20 -s 42 -cs 42 -r 20260301 --exporter.baseDirectory "$RUNNER_TEMP/synthea-out" \
