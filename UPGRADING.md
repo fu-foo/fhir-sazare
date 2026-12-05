@@ -48,6 +48,16 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.27.6
+
+- **Nothing changes from 0.27.5**, on disk or in what a write is answered
+  (`code-systems.tsv` is the same): the release is CI's checks (the seed Bundle
+  validated offline too; Medications gathered from MedicationDispense as the kit
+  gathers them), the Inferno seeds under `examples/` (`urn:uuid:` fullUrls, the
+  adherence code in its value set), and the account of them in the README,
+  sazare.dev and the CHANGELOG. If you load a seed yourself, sazare answers it as
+  before.
+
 ### To 0.27.5
 
 - **Nothing changes from 0.27.4**, on disk or in what a write is answered
