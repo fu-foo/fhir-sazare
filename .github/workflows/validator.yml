@@ -113,7 +113,11 @@ jobs:
         run: |
           curl -sfL --retry 3 -o "$RUNNER_TEMP/validator_cli.jar" \
             "https://github.com/hapifhir/org.hl7.fhir.core/releases/download/$VALIDATOR_VERSION/validator_cli.jar"
-          curl -sfL --retry 3 -o "$RUNNER_TEMP/profiles-resources.json" https://hl7.org/fhir/R4/profiles-resources.json
+          # R4's definitions as `compare` takes them (the scripts read some beside
+          # profiles-resources.json by name: v3-codesystems.json, extension-definitions.json).
+          for f in profiles-resources.json profiles-types.json extension-definitions.json v3-codesystems.json; do
+            curl -sfL --retry 3 -o "$RUNNER_TEMP/$f" "https://hl7.org/fhir/R4/$f"
+          done
           java -jar "$RUNNER_TEMP/validator_cli.jar" site/StructureDefinition/import-result.json site/OperationDefinition/import.json \
             -version 4.0.1 -tx n/a -locale en > "$RUNNER_TEMP/site.log" 2>&1 || (cat "$RUNNER_TEMP/site.log"; exit 1)
           python3 ci/validator_pins.py packages "$RUNNER_TEMP/site.log" ci/validator-packages.txt
