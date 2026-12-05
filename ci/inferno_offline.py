@@ -192,7 +192,8 @@ def check(path, out_dir):
     newer = sorted(f for f in written if os.path.getmtime(f) > os.path.getmtime(path))
     if newer:
         sys.exit(f"{path} is older than {len(newer)} files of {out_dir} "
-                 f"({', '.join(map(os.path.basename, newer[:5]))}): it is an earlier run's output")
+                 f"({', '.join(map(os.path.basename, newer[:5]))}): it is an earlier run's output; "
+                 f"run the validator on {out_dir} again")
     errors, warnings = [], 0
     for oo, source in zip(outcomes, sources):
         for i in oo.get("issue") or []:
