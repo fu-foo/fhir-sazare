@@ -143,7 +143,7 @@ jobs:
             -ig hl7.fhir.us.core#${{ matrix.us_core }} -tx n/a -locale en -output "$RUNNER_TEMP/offline.json" \
             > "$RUNNER_TEMP/offline.log" 2>&1 || status=$?
           echo "validator $version (exit ${status:-0}): $(tail -1 "$RUNNER_TEMP/offline.log")"
-          # On an error the validator (7.0.9) exits 1 for one file, 0 for a directory, its
+          # On an error the validator (7.0.9) exits 1 when it validates one resource, 0 for several, its
           # -output written either way: check runs whatever it exits, listing each error
           # with its resource, and the step fails if either does.
           if [ ! -s "$RUNNER_TEMP/offline.json" ]; then tail -40 "$RUNNER_TEMP/offline.log"; exit 1; fi
