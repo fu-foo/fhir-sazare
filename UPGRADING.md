@@ -48,6 +48,13 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.27.10
+
+- **Nothing changes from 0.27.9**, on disk or in what a write is answered
+  (`code-systems.tsv` is the same). The Docker image is built another way (each
+  platform on a runner of its architecture) from the same Dockerfile, under the same
+  tags; the rest is CI's checks.
+
 ### To 0.27.9
 
 - **Nothing changes from 0.27.8**, on disk or in what a write is answered
