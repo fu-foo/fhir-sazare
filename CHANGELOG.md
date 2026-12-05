@@ -6,7 +6,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Changed
+- The Docker image is built for each platform on a runner of that architecture, and the
+  two are tagged as one image: arm64 was built under emulation on an amd64 runner, about
+  55 minutes a build. The image is the same (Debian, the same Dockerfile, amd64 and
+  arm64 under the same tags).
+
 ### Checks
+- CI builds and runs the Docker image on arm64 too (the upgrade from a root-owned volume
+  included): arm64 was first built after the merge, and never run. The published image
+  is checked to hold both platforms.
 - The validator comparison runs as two jobs side by side: the R4 examples and their
   broken copies, and the declared profiles with US Core (one job took 39 minutes, 21 of
   them US Core's). Each checks that the validator loaded the listed packages, asked of a

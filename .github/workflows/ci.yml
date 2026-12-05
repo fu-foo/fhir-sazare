@@ -216,8 +216,13 @@ jobs:
 
   # The image runs as an unprivileged user. Upgrade path: a data volume written
   # by an older (root) image must keep working without manual steps.
+  # Both platforms the image is published for, each on a runner of its own
+  # architecture: arm64 was otherwise first built after the merge.
   docker:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -226,8 +231,8 @@ jobs:
           context: .
           load: true
           tags: sazare:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=docker-${{ matrix.runner }}
+          cache-to: type=gha,mode=max,scope=docker-${{ matrix.runner }}
       - name: Root-owned volume from an older image → non-root server
         run: |
           set -eux
