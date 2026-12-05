@@ -13,7 +13,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 - `check` takes the output directory too, and fails unless the validator's output holds
   one OperationOutcome for each of its files and none other: an output of an earlier run
   or of another directory, a file the validator skipped, or a JSON that isn't its output
-  (the seed Bundle passed as "70 resources, no error") passed.
+  (the seed Bundle passed as "70 resources, no error") passed, and so did an output with
+  no OperationOutcome for an empty directory ("0 resources, no error").
 - The CI step runs `check` whatever the validator exits, and fails if either does.
 
 ## 0.27.8 — 2026-12-05

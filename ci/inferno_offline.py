@@ -170,6 +170,8 @@ def collect(output, kit, seed, out_dir):
 def check(path, out_dir):
     body = json.load(open(path, encoding="utf-8"))
     outcomes = [e.get("resource") or {} for e in body.get("entry") or []] if body.get("resourceType") == "Bundle" else [body]
+    if not outcomes:
+        sys.exit(f"{path} holds no OperationOutcome: the validator validated nothing")
     if any(oo.get("resourceType") != "OperationOutcome" for oo in outcomes):
         sys.exit(f"{path} is not the validator's -output: it holds more than OperationOutcomes")
     sources = [next((e.get("valueString") for e in oo.get("extension") or []
