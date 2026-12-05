@@ -40,14 +40,17 @@ from inferno_summary import results_of  # noqa: E402
 
 
 def kit_tests(kit):
-    """The kit's validation tests, {test id: (resource type, profile|version)},
-    and each group's first search test (the one whose results the kit keeps)."""
-    validation, first = {}, set()
+    """The kit's validation tests, {test id: (resource type, profile|version)};
+    each group's first search test (the one whose results the kit keeps); and
+    the search tests that gather Medications (test_medication_inclusion)."""
+    validation, first, inclusion = {}, set(), set()
     for path in sorted(glob.glob(os.path.join(kit, "*", "*_test.rb"))):
         src = open(path, encoding="utf-8").read()
         test = re.search(r"^\s*id :(\w+)", src, re.M)
         if re.search(r"first_search: true", src):
             first.add(test.group(1))
+        if re.search(r"test_medication_inclusion: true", src):
+            inclusion.add(test.group(1))
         if not path.endswith("_validation_test.rb"):
             continue
         rtype = re.search(r"def resource_type\s+'(\w+)'", src)
@@ -55,9 +58,9 @@ def kit_tests(kit):
         if not (test and rtype and call):
             sys.exit(f"{path}: not the shape of a validation test this reads (id, resource_type, perform_validation_test)")
         validation[test.group(1)] = (rtype.group(1), f"{call.group(1)}|{call.group(2)}")
-    if not validation or not first:
-        sys.exit(f"no validation tests or no first searches in {kit}")
-    return validation, first
+    if not validation or not first or not inclusion:
+        sys.exit(f"no validation tests, first searches or Medication inclusions in {kit}")
+    return validation, first, inclusion
 
 
 def get(url):
@@ -73,7 +76,7 @@ def resources_in(body):
 
 
 def collect(output, kit, seed, out_dir):
-    tests, first = kit_tests(kit)
+    tests, first, inclusion = kit_tests(kit)
     # A test's JSON id is suite-group-group-test; its group is the third part.
     group_of, result_of, urls, metadata = {}, {}, collections.defaultdict(list), None
     for _, _, result, j in results_of(output):
@@ -101,25 +104,32 @@ def collect(output, kit, seed, out_dir):
             yield from fetched[u]
 
     # What the kit keeps for a group's validation test: what its first search
-    # returned (with the Medications it includes) and what its reads read; for
+    # returned and what its reads read (search_test.rb, read_test.rb); for
     # Provenance, what every group's _revinclude search returned; for
-    # Medication, those contained in the MedicationRequests kept, too.
+    # Medication, what the searches that gather them (MedicationRequest's and
+    # MedicationDispense's, test_medication_inclusion) included, and the
+    # Medications contained in what they returned, where its medication
+    # references one ('#'). A contained one keeps its id, and is written under
+    # its container's: ids needn't be unique across resources.
     copies, profiles = {}, collections.defaultdict(set)
     for test, (rtype, profile) in sorted(tests.items()):
         group = group_of[test]
         if rtype == "Provenance":
             sources = [t for t in group_of if t.endswith("_provenance_revinclude_search_test")]
+        elif rtype == "Medication":
+            sources = [t for t in group_of if t in inclusion]
         else:
             sources = [t for t in group_of if group_of[t] == group and (t in first or t.endswith("_read_test"))]
         kept = [r for t in sources for r in returned(t)]
-        found = [r for r in kept if r.get("resourceType") == rtype]
+        found = [(f"{r['resourceType']}-{r['id']}", r) for r in kept if r.get("resourceType") == rtype]
         if rtype == "Medication":
-            found += [dict(c, id=f"{r['id']}-{c['id']}") for r in kept if r.get("resourceType") == "MedicationRequest"
+            found += [(f"Medication-{r['resourceType']}-{r['id']}-{c['id']}", c) for r in kept
+                      if r.get("resourceType") in ("MedicationRequest", "MedicationDispense")
+                      and ((r.get("medicationReference") or {}).get("reference") or "").startswith("#")
                       for c in r.get("contained") or [] if c.get("resourceType") == "Medication"]
         if not found and result_of[test] == "pass":
             sys.exit(f"{test}: passed in the run, and nothing collected for it")
-        for r in found:
-            key = f"{r['resourceType']}-{r['id']}"
+        for key, r in found:
             copies[key] = r
             profiles[key].add(profile)
     base = metadata[:-len("/metadata")]

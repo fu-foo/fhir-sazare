@@ -10,6 +10,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 - The Inferno job's offline validation (`ci/inferno_offline.py`) also validates the seed
   Bundle as it is sent. v8: 73 resources, v7: 68, no error. With the seeds' fullUrls as
   they were it fails on every entry (70 errors in v8).
+- The offline validation collects the Medications the kit keeps from MedicationDispense
+  too: the kit gathers them in both groups' searches (`test_medication_inclusion`:
+  `_include`d, and contained where the medication references one); it looked at
+  MedicationRequest's alone. A contained Medication keeps its id (it was given its
+  container's id before its own, which can pass the 64 characters an id may have: a
+  75-character one made an error of its own). The seeds' one MedicationDispense has a
+  coded medication, so the numbers are unchanged; a seed with a contained one there is
+  collected now and was not.
+- `ci/VersionOrder.java` skips an empty line: no input at all gave `[""]` and an
+  `ArrayIndexOutOfBoundsException`.
 
 ### Docs
 - The Inferno seeds' entries have `urn:uuid:` fullUrls (a UUID v5 of the entry's
