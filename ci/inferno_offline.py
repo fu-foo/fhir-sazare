@@ -24,8 +24,9 @@ SEED itself, the Bundle as it is sent. Nothing collected for a test the run
 passed fails: the mapping would have lost it.
 
 `check`: VALIDATOR_OUTPUT is the validator's -output for OUT_DIR. It must hold
-one OperationOutcome for each file of OUT_DIR and none other (an output of an
-earlier run, of another directory, a file the validator skipped, or a JSON that
+one OperationOutcome for each file of OUT_DIR and none other, each naming its
+file, and be newer than every file of OUT_DIR (an output of an earlier run, of
+another directory, a file the validator skipped, an empty output, or a JSON that
 isn't its output fail). Any error or fatal fails, with the resource and the
 message; warnings are counted.
 """
@@ -180,12 +181,18 @@ def check(path, out_dir):
     # files of out_dir are those of this run, and an -output of another is told apart.
     checked = collections.Counter(os.path.realpath(s) for s in sources if s)
     written = {os.path.realpath(f) for f in glob.glob(os.path.join(out_dir, "*.json"))}
-    if None in sources or set(checked) != written or max(checked.values(), default=1) > 1:
+    if not all(sources) or set(checked) != written or max(checked.values(), default=1) > 1:
         unchecked, other = sorted(written - set(checked)), sorted(set(checked) - written)
         sys.exit(f"{path} doesn't validate {out_dir} file by file: "
                  f"{len(written)} files, {len(outcomes)} outcomes; not validated: "
                  f"{', '.join(map(os.path.basename, unchecked[:5])) or '-'}; not in it: "
-                 f"{', '.join(other[:5]) or '-'}; without a file: {sources.count(None)}")
+                 f"{', '.join(other[:5]) or '-'}; without a file: {sum(not s for s in sources)}")
+    # The validator writes its output after collect wrote the files: a file newer is
+    # of a later collect, into the same path, that this output didn't validate.
+    newer = sorted(f for f in written if os.path.getmtime(f) > os.path.getmtime(path))
+    if newer:
+        sys.exit(f"{path} is older than {len(newer)} files of {out_dir} "
+                 f"({', '.join(map(os.path.basename, newer[:5]))}): it is an earlier run's output")
     errors, warnings = [], 0
     for oo, source in zip(outcomes, sources):
         for i in oo.get("issue") or []:
