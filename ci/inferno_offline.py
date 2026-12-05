@@ -110,7 +110,11 @@ def collect(output, kit, seed, out_dir):
     # MedicationDispense's, test_medication_inclusion) included, and the
     # Medications contained in what they returned, where its medication
     # references one ('#'). A contained one keeps its id, and is written under
-    # its container's: ids needn't be unique across resources.
+    # its container's: ids needn't be unique across resources. Its key is
+    # Medication_<container type>-<container id>_<id>: an id can't hold "_"
+    # ([A-Za-z0-9-.]), so it is no other key (a Medication whose id is
+    # "MedicationRequest-x-y" would otherwise have had a contained one's key, and
+    # one of the two would have gone unchecked, silently).
     copies, profiles = {}, collections.defaultdict(set)
     for test, (rtype, profile) in sorted(tests.items()):
         group = group_of[test]
@@ -123,7 +127,7 @@ def collect(output, kit, seed, out_dir):
         kept = [r for t in sources for r in returned(t)]
         found = [(f"{r['resourceType']}-{r['id']}", r) for r in kept if r.get("resourceType") == rtype]
         if rtype == "Medication":
-            found += [(f"Medication-{r['resourceType']}-{r['id']}-{c['id']}", c) for r in kept
+            found += [(f"Medication_{r['resourceType']}-{r['id']}_{c['id']}", c) for r in kept
                       if r.get("resourceType") in ("MedicationRequest", "MedicationDispense")
                       and ((r.get("medicationReference") or {}).get("reference") or "").startswith("#")
                       for c in r.get("contained") or [] if c.get("resourceType") == "Medication"]
@@ -146,7 +150,7 @@ def collect(output, kit, seed, out_dir):
         json.dump(r, open(os.path.join(out_dir, f"{key}.json"), "w"), indent=1)
     json.dump(get(metadata), open(os.path.join(out_dir, "CapabilityStatement-metadata.json"), "w"), indent=1)
     shutil.copyfile(seed, os.path.join(out_dir, "Bundle-seed.json"))
-    by_type = collections.Counter(k.split("-")[0] for k in copies)
+    by_type = collections.Counter(re.split("[-_]", k)[0] for k in copies)
     print(f"{len(profiles)} resources for the kit's {len(tests)} validation tests "
           f"({sum(map(len, profiles.values()))} resource-profile pairs), {len(copies) - len(profiles)} other "
           f"resources of the seed ({', '.join(sorted(set(copies) - set(profiles)))}), GET /metadata, and the seed Bundle: "

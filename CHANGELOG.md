@@ -4,6 +4,19 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- The offline validation's key for a contained Medication is
+  `Medication_<container type>-<container id>_<id>`: with `-` between them it could be a
+  stand-alone Medication's (whose id were `MedicationRequest-x-y`), and one of the two
+  would have gone unchecked, silently. An id can't hold `_`.
+
+### Docs
+- README and sazare.dev name the ten systems whose CodeableConcepts the validator leaves
+  unchecked without a terminology server (`LEFT_TO_A_SERVER`): "a code only such a server
+  knows" read wider (UCUM is not among them).
+
 ## 0.27.6 — 2026-12-05
 
 ### Checks
