@@ -54,9 +54,11 @@ server.</p>
   an HTTPS deployment, and since 2026-12-01 four medication tests, because the terminology
   server the kit's validator asks refuses its requests (<a
   href="https://github.com/fu-foo/fhir-sazare/issues/136">#136</a>). What the run validated,
-  the seed's other resources and the server's CapabilityStatement are validated again with
-  the HL7 validator CI pins and no terminology server: no error, codes only a terminology
-  server knows unchecked. Later versions are not
+  the seed's other resources, the server's CapabilityStatement and the seed Bundle as sent
+  are validated again with the HL7 validator CI pins and no terminology server: no error.
+  Without one, the validator doesn't check a CodeableConcept that holds a SNOMED CT, LOINC,
+  RxNorm or other code only a terminology server knows, at all (not its other codes, not
+  its binding), so neither does this: the medication codes among them. Later versions are not
   yet tested. <a href="/conformance/#us-core">The latest results</a></dd>
 </dl>
 

@@ -21,6 +21,9 @@ public class VersionOrder {
     String input = new String(System.in.readAllBytes(), StandardCharsets.UTF_8);
     PrintStream out = new PrintStream(System.out, true, "UTF-8");
     for (String line : input.split("\n")) {
+      if (line.isEmpty()) {
+        continue; // "".split gives [""]: no input, or a blank line
+      }
       String[] p = line.split("\t", -1);
       String sign;
       try {
