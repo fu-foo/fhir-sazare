@@ -4,6 +4,18 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Changed
+- The Docker image is built for each platform on a runner of that architecture, and the
+  two are tagged as one image: arm64 was built under emulation on an amd64 runner, about
+  55 minutes a build. The image is the same (Debian, the same Dockerfile, amd64 and
+  arm64 under the same tags).
+
+### Checks
+- A pull request builds the Docker image for both platforms, pushing nothing: arm64 was
+  first built after the merge. The release's image is checked to hold both.
+
 ## 0.27.9 — 2026-12-05
 
 ### Checks
