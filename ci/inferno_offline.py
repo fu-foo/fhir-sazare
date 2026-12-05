@@ -76,6 +76,10 @@ def resources_in(body):
 
 
 def collect(output, kit, seed, out_dir):
+    # The validator checks every file in out_dir: one left by an earlier run would be
+    # checked as if this run had returned it.
+    if os.path.isdir(out_dir) and os.listdir(out_dir):
+        sys.exit(f"{out_dir} is not empty: collect writes into an empty or new directory")
     tests, first, inclusion = kit_tests(kit)
     # A test's JSON id is suite-group-group-test; its group is the third part.
     group_of, result_of, urls, metadata = {}, {}, collections.defaultdict(list), None

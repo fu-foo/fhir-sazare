@@ -4,6 +4,13 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- The offline validation's `collect` refuses an output directory that isn't empty: the
+  validator checks every file in it, and one left by an earlier run would have been
+  checked as if this run had returned it.
+
 ## 0.27.8 — 2026-12-05
 
 ### Checks
