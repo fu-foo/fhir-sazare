@@ -4,6 +4,19 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- The offline validation writes the server's CapabilityStatement and the seed Bundle as
+  `CapabilityStatement_metadata.json` and `Bundle_seed.json`: with `-` they were names a
+  resource of the seed could have (a Bundle `seed`, a CapabilityStatement `metadata`),
+  and one would have overwritten the other, silently. No key holds `_` but a contained
+  Medication's, which holds two.
+
+### Docs
+- README: `LEFT_TO_A_SERVER` is checked against the validator's jar in CI (it said "read
+  from", as if CI took the list from the jar).
+
 ## 0.27.7 — 2026-12-05
 
 ### Checks

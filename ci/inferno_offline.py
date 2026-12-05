@@ -148,8 +148,10 @@ def collect(output, kit, seed, out_dir):
             meta = r.setdefault("meta", {})
             meta["profile"] = sorted(set(meta.get("profile") or []) | profiles[key])
         json.dump(r, open(os.path.join(out_dir, f"{key}.json"), "w"), indent=1)
-    json.dump(get(metadata), open(os.path.join(out_dir, "CapabilityStatement-metadata.json"), "w"), indent=1)
-    shutil.copyfile(seed, os.path.join(out_dir, "Bundle-seed.json"))
+    # Named with "_", as no Type-id key can be: a seed holding a Bundle "seed" or
+    # a CapabilityStatement "metadata" would otherwise have been overwritten.
+    json.dump(get(metadata), open(os.path.join(out_dir, "CapabilityStatement_metadata.json"), "w"), indent=1)
+    shutil.copyfile(seed, os.path.join(out_dir, "Bundle_seed.json"))
     by_type = collections.Counter(re.split("[-_]", k)[0] for k in copies)
     print(f"{len(profiles)} resources for the kit's {len(tests)} validation tests "
           f"({sum(map(len, profiles.values()))} resource-profile pairs), {len(copies) - len(profiles)} other "
