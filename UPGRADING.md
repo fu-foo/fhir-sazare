@@ -48,6 +48,13 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.27.8
+
+- **Nothing changes from 0.27.7**, on disk or in what a write is answered
+  (`code-systems.tsv` is the same): the release is CI's checks (the offline
+  validation's file names for the server's CapabilityStatement and the seed Bundle)
+  and a word in the README.
+
 ### To 0.27.7
 
 - **Nothing changes from 0.27.6**, on disk or in what a write is answered
