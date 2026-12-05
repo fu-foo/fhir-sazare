@@ -125,7 +125,9 @@ jobs:
         run: |
           printf 'server:\n  port: 18080\nauth:\n  enabled: false\nstorage:\n  data_dir: "%s/data"\nlog:\n  level: "warn"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/config.yaml"
           target/release/sazare-server start --config "$RUNNER_TEMP/config.yaml"
-      - name: Declared profiles (US Core 8.0.0)
+      # Two steps, so the validator's time and sazare's are each in the run's
+      # record (in one step, 21 minutes once could not be told apart).
+      - name: Declared profiles (US Core 8.0.0), HL7 validator
         run: |
           mkdir -p "$RUNNER_TEMP/uscore"
           curl -sfL --retry 3 -o "$RUNNER_TEMP/uscore.tgz" https://packages.fhir.org/hl7.fhir.us.core/8.0.0
@@ -135,6 +137,9 @@ jobs:
           java -Xmx8g -jar "$RUNNER_TEMP/validator_cli.jar" "$RUNNER_TEMP/profile-corpus" -version 4.0.1 \
             -ig hl7.fhir.us.core#8.0.0 -tx n/a -locale en -output "$RUNNER_TEMP/profile-validator.json" \
             > "$RUNNER_TEMP/profile-validator.log" 2>&1 || (tail -40 "$RUNNER_TEMP/profile-validator.log"; exit 1)
+          tail -1 "$RUNNER_TEMP/profile-validator.log"
+      - name: Declared profiles (US Core 8.0.0), compare with sazare
+        run: |
           set -o pipefail
           python3 ci/profile_compare.py compare "$RUNNER_TEMP/profile-corpus" "$RUNNER_TEMP/profile-validator.json" \
             http://127.0.0.1:18080 ci/profile_baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
