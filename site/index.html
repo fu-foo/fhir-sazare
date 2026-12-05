@@ -56,8 +56,9 @@ server.</p>
   href="https://github.com/fu-foo/fhir-sazare/issues/136">#136</a>). What the run validated,
   the seed's other resources, the server's CapabilityStatement and the seed Bundle as sent
   are validated again with the HL7 validator CI pins and no terminology server: no error.
-  Without one, the validator doesn't check a CodeableConcept that holds a SNOMED CT, LOINC,
-  RxNorm or other code only a terminology server knows, at all (not its other codes, not
+  Without one, the validator doesn't check a CodeableConcept that holds a code of the ten
+  systems it leaves to one (SNOMED CT, LOINC, RxNorm, NDC, CVX, ICD-9-CM, ICD-10, ICD-10-CM,
+  CPT, NDF-RT), at all (not its other codes, not
   its binding), so neither does this: the medication codes among them. Later versions are not
   yet tested. <a href="/conformance/#us-core">The latest results</a></dd>
 </dl>
