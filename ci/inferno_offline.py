@@ -3,7 +3,7 @@
 with no terminology server.
 
   ci/inferno_offline.py collect INFERNO_OUTPUT KIT_GENERATED_DIR SEED OUT_DIR
-  ci/inferno_offline.py check VALIDATOR_OUTPUT
+  ci/inferno_offline.py check VALIDATOR_OUTPUT OUT_DIR
 
 The kit's validator asks tx.fhir.org, so while that server refuses it (issue
 #136) the kit can't say whether the medication resources conform. This asks the
@@ -23,8 +23,11 @@ with the profiles it declares: the kit tests no profile of theirs; and so is
 SEED itself, the Bundle as it is sent. Nothing collected for a test the run
 passed fails: the mapping would have lost it.
 
-`check`: VALIDATOR_OUTPUT is the validator's -output for OUT_DIR. Any error or
-fatal fails, with the resource and the message; warnings are counted.
+`check`: VALIDATOR_OUTPUT is the validator's -output for OUT_DIR. It must hold
+one OperationOutcome for each file of OUT_DIR and none other (an output of an
+earlier run, of another directory, a file the validator skipped, or a JSON that
+isn't its output fail). Any error or fatal fails, with the resource and the
+message; warnings are counted.
 """
 import collections
 import glob
@@ -78,8 +81,8 @@ def resources_in(body):
 def collect(output, kit, seed, out_dir):
     # The validator checks every file in out_dir: one left by an earlier run would be
     # checked as if this run had returned it.
-    if os.path.isdir(out_dir) and os.listdir(out_dir):
-        sys.exit(f"{out_dir} is not empty: collect writes into an empty or new directory")
+    if os.path.lexists(out_dir) and (not os.path.isdir(out_dir) or os.listdir(out_dir)):
+        sys.exit(f"{out_dir} is not an empty directory: collect writes into an empty or new one")
     tests, first, inclusion = kit_tests(kit)
     # A test's JSON id is suite-group-group-test; its group is the third part.
     group_of, result_of, urls, metadata = {}, {}, collections.defaultdict(list), None
@@ -164,13 +167,25 @@ def collect(output, kit, seed, out_dir):
     return 0
 
 
-def check(path):
+def check(path, out_dir):
     body = json.load(open(path, encoding="utf-8"))
-    outcomes = [e["resource"] for e in body.get("entry") or []] if body.get("resourceType") == "Bundle" else [body]
+    outcomes = [e.get("resource") or {} for e in body.get("entry") or []] if body.get("resourceType") == "Bundle" else [body]
+    if any(oo.get("resourceType") != "OperationOutcome" for oo in outcomes):
+        sys.exit(f"{path} is not the validator's -output: it holds more than OperationOutcomes")
+    sources = [next((e.get("valueString") for e in oo.get("extension") or []
+                     if e.get("url", "").endswith("operationoutcome-file")), None) for oo in outcomes]
+    # Compared by real path: collect writes only into an empty directory, so the
+    # files of out_dir are those of this run, and an -output of another is told apart.
+    checked = collections.Counter(os.path.realpath(s) for s in sources if s)
+    written = {os.path.realpath(f) for f in glob.glob(os.path.join(out_dir, "*.json"))}
+    if None in sources or set(checked) != written or max(checked.values(), default=1) > 1:
+        unchecked, other = sorted(written - set(checked)), sorted(set(checked) - written)
+        sys.exit(f"{path} doesn't validate {out_dir} file by file: "
+                 f"{len(written)} files, {len(outcomes)} outcomes; not validated: "
+                 f"{', '.join(map(os.path.basename, unchecked[:5])) or '-'}; not in it: "
+                 f"{', '.join(other[:5]) or '-'}; without a file: {sources.count(None)}")
     errors, warnings = [], 0
-    for oo in outcomes:
-        source = next((e.get("valueString") for e in oo.get("extension") or []
-                       if e.get("url", "").endswith("operationoutcome-file")), "?")
+    for oo, source in zip(outcomes, sources):
         for i in oo.get("issue") or []:
             if i.get("severity") in ("error", "fatal"):
                 where = ", ".join(i.get("expression") or i.get("location") or [])
@@ -190,6 +205,6 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["collect"] and len(args) == 5:
         sys.exit(collect(*args[1:]))
-    if args[:1] == ["check"] and len(args) == 2:
-        sys.exit(check(args[1]))
+    if args[:1] == ["check"] and len(args) == 3:
+        sys.exit(check(*args[1:]))
     sys.exit(__doc__)
