@@ -4,6 +4,14 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- The US Core comparison is two steps, the validator and sazare, and the validator's
+  times are in the log: in one step, the 21 minutes it once took (0.27.9, after the R4
+  comparison in the same job; under 2 minutes alone since 0.27.10) could not be split
+  between them.
+
 ## 0.27.10 — 2026-12-05
 
 ### Changed
