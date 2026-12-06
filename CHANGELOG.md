@@ -13,6 +13,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   Now each is a 400 that says so (`mode` is not supported: `$validate` checks the
   resource as a write would). An empty value, `_format` and `_pretty` are as before.
 
+### Checks
+- STABILITY.md names, for each REST promise, what checks it in CI (the REST comparison's
+  case groups, the search comparison, the tests by name); a promise with nothing named is
+  a defect of that page. Three promises had nothing behind them, and now do:
+  `$validate` over HTTP (`test_validate_operation`), a Subscription's rest-hook delivery
+  end to end (`test_rest_hook_subscription_delivers`), and `_count`'s cap of 1000 with
+  more than 1000 stored (`test_count_is_capped_at_1000`; the test named for it had 123).
+  Each fails with what it guards broken. CLAUDE.md lists the REST comparison among the
+  checks a change meets.
+
 ## 0.29.0 — 2026-12-07
 
 ### Behavior changes

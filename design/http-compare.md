@@ -1,6 +1,6 @@
 # REST answers compared with others
 
-Status: **decided (§9), milestone 1 next; revision 2** (after Opus's review) · Target: before 1.0 (8合目) · Author: Claude Code, with the maintainer
+Status: **decided (§9); milestones 1–3 done (#169, #174, this); revision 2** (after Opus's review) · Target: before 1.0 (8合目) · Author: Claude Code, with the maintainer
 
 ## 1. Why
 

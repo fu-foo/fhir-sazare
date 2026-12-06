@@ -3505,3 +3505,91 @@ async fn test_validate_refuses_what_it_does_not_take() {
     assert_eq!(post("?_format=json&mode=", patient.clone()).await, 200);
     assert_eq!(post("?profile=http://hl7.org/fhir/StructureDefinition/Patient", patient).await, 200);
 }
+
+/// `$validate` over HTTP (STABILITY.md: an operation the REST API promises): a
+/// valid body is 200 with an information issue, an invalid one 200 with the
+/// errors (it inspects, it doesn't refuse), a body of another type 200 with
+/// an error, a body that isn't JSON a 400. Nothing is stored.
+#[tokio::test]
+async fn test_validate_operation() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    let validate = |body: String| {
+        let c = c.clone();
+        let url = format!("{base}/Patient/$validate");
+        async move {
+            let r = c.post(url).header("Content-Type", "application/fhir+json").body(body).send().await.unwrap();
+            let status = r.status().as_u16();
+            (status, r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let severities = |b: &Value| -> Vec<String> {
+        b["issue"].as_array().unwrap().iter().map(|i| i["severity"].as_str().unwrap().to_string()).collect()
+    };
+    let (s, b) = validate(json!({"resourceType": "Patient", "gender": "male"}).to_string()).await;
+    assert_eq!((s, b["resourceType"].as_str()), (200, Some("OperationOutcome")));
+    assert!(!severities(&b).contains(&"error".to_string()), "{b}");
+    let (s, b) = validate(json!({"resourceType": "Patient", "gender": "nope"}).to_string()).await;
+    assert_eq!(s, 200);
+    assert!(severities(&b).contains(&"error".to_string()), "{b}");
+    let (s, b) = validate(json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}}).to_string()).await;
+    assert_eq!(s, 200);
+    assert!(severities(&b).contains(&"error".to_string()), "{b}");
+    // Wrapped in Parameters, as the operation's definition has it.
+    let (s, b) = validate(json!({"resourceType": "Parameters", "parameter": [
+        {"name": "resource", "resource": {"resourceType": "Patient", "gender": "nope"}}]}).to_string()).await;
+    assert_eq!(s, 200);
+    assert!(severities(&b).contains(&"error".to_string()), "{b}");
+    let (s, _) = validate("{not json".into()).await;
+    assert_eq!(s, 400);
+    let t: Value = c.get(format!("{base}/Patient?_summary=count")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(t["total"], 0, "nothing stored");
+}
+
+/// A Subscription's rest-hook delivery end to end (STABILITY.md: Subscriptions,
+/// rest-hook delivery): a resource its criteria match is POSTed to the
+/// endpoint; one they don't match isn't.
+#[tokio::test]
+async fn test_rest_hook_subscription_delivers() {
+    use tokio::sync::mpsc;
+    let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
+    let sink = axum::Router::new().route("/hook", axum::routing::post(webhook_sink)).with_state(tx);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hook = format!("http://{}/hook", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, sink).await.unwrap() });
+
+    // Auth is off in the test server: a private endpoint is allowed.
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    create(&c, &base, "Subscription", &json!({"resourceType": "Subscription", "status": "active", "reason": "test",
+        "criteria": "Observation?status=final",
+        "channel": {"type": "rest-hook", "endpoint": hook, "payload": "application/fhir+json"}})).await;
+    let obs = |status: &str, id: &str| json!({"resourceType": "Observation", "id": id, "status": status, "code": {"text": "x"}});
+    create(&c, &base, "Observation", &obs("preliminary", "no-match")).await;
+    create(&c, &base, "Observation", &obs("final", "match")).await;
+    let got = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv()).await
+        .expect("a notification within 10 s").unwrap();
+    assert_eq!((got["resourceType"].as_str(), got["id"].as_str()), (Some("Observation"), Some("match")), "{got}");
+    // And nothing for the one that doesn't match.
+    let more = tokio::time::timeout(std::time::Duration::from_millis(500), rx.recv()).await;
+    assert!(more.is_err(), "only the matching one: {more:?}");
+}
+
+/// `_count` is capped at 1000 (STABILITY.md: a limit clients see): with more
+/// than that stored, `_count=5000` answers a page of 1000 and a next link.
+#[tokio::test]
+async fn test_count_is_capped_at_1000() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    let entries: Vec<Value> = (0..1005)
+        .map(|n| json!({"request": {"method": "PUT", "url": format!("Patient/cap{n}")},
+                        "resource": {"resourceType": "Patient", "id": format!("cap{n}")}}))
+        .collect();
+    let r = c.post(&base).header("Content-Type", "application/fhir+json")
+        .body(json!({"resourceType": "Bundle", "type": "transaction", "entry": entries}).to_string()).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let b: Value = c.get(format!("{base}/Patient?_count=5000")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(b["total"], 1005);
+    assert_eq!(b["entry"].as_array().unwrap().len(), 1000);
+    assert!(b["link"].as_array().unwrap().iter().any(|l| l["relation"] == "next"), "{}", b["link"]);
+}
