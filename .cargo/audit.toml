@@ -1,0 +1,15 @@
+# cargo audit (CI's `audit` job runs it with --deny warnings): an advisory
+# listed here is known, with why it stays; anything else fails CI, so a
+# yanked version or a newly unmaintained crate isn't left as a warning no one
+# reads (pin-project-lite 0.2.18 was yanked and stayed so).
+[advisories]
+ignore = [
+    # chrono is unmaintained (no vulnerability reported). Replacing it (jiff or
+    # time) touches every date sazare reads, searches and writes: its own
+    # change, checked against the search and validator comparisons.
+    "RUSTSEC-2026-0543",
+    # unsafe-libyaml, through serde_yaml (deprecated), reads config.yaml.
+    # Unmaintained, no vulnerability reported. Replacing the YAML reader
+    # (serde-saphyr) may change what a config file means: its own change.
+    "RUSTSEC-2024-0449",
+]
