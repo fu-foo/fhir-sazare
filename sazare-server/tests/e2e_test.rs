@@ -622,6 +622,7 @@ async fn test_patient_crud_and_search() {
     // 4. PUT /Patient/{id} — Update
     let updated_patient = json!({
         "resourceType": "Patient",
+        "id": id,
         "name": [{"family": "Doe", "given": ["Jane", "M"]}],
         "gender": "female"
     });
@@ -2613,21 +2614,73 @@ async fn test_everything_finds_every_compartment_member() {
     assert_eq!(types, ["EpisodeOfCare", "NutritionOrder", "Patient", "Task"], "{b}");
 }
 
-/// A transaction that writes and then deletes one resource leaves it out of
-/// the index (searches and totals count only what is stored).
+/// A transaction names a resource once (http.html: overlapping identities fail
+/// the transaction): a PUT and a DELETE of one resource were both done, two PUTs
+/// stored two versions. Refused whole, nothing stored or indexed.
 #[tokio::test]
-async fn test_transaction_put_then_delete_one_resource() {
+async fn test_transaction_names_a_resource_once() {
     let (base, _dir) = start_test_server().await;
     let c = reqwest::Client::new();
+    create(&c, &base, "Patient", &json!({"resourceType": "Patient", "id": "there", "gender": "male"})).await;
+    let put = |id: &str, g: &str| json!({"request": {"method": "PUT", "url": format!("Patient/{id}")},
+                                         "resource": {"resourceType": "Patient", "id": id, "gender": g}});
+    let del = |id: &str| json!({"request": {"method": "DELETE", "url": format!("Patient/{id}")}});
+    let found = json!({"request": {"method": "POST", "url": "Patient", "ifNoneExist": "_id=there"},
+                       "resource": {"resourceType": "Patient", "gender": "male"}});
+    for (what, entries) in [
+        ("PUT, DELETE", vec![put("gone", "other"), del("gone")]),
+        ("PUT twice", vec![put("gone", "other"), put("gone", "unknown")]),
+        ("DELETE twice", vec![del("there"), del("there")]),
+        ("a conditional create's match, then DELETE", vec![found, del("there")]),
+    ] {
+        let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": entries});
+        let r = c.post(&base).header("Content-Type", "application/fhir+json").body(bundle.to_string()).send().await.unwrap();
+        assert_eq!(r.status(), 400, "{what}");
+        let b: Value = r.json().await.unwrap();
+        assert!(b["issue"][0]["diagnostics"].as_str().unwrap().contains("appear in a transaction once"), "{what}: {b}");
+    }
+    assert_eq!(c.get(format!("{base}/Patient/gone")).send().await.unwrap().status(), 404);
+    assert_eq!(c.get(format!("{base}/Patient/there")).send().await.unwrap().status(), 200);
+    let b: Value = c.get(format!("{base}/Patient?gender=other,unknown")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(b["total"], 0, "{b}");
+    // Different resources, and one id under two types, are fine.
     let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
-        {"request": {"method": "PUT", "url": "Patient/gone"}, "resource": {"resourceType": "Patient", "id": "gone", "gender": "other"}},
-        {"request": {"method": "DELETE", "url": "Patient/gone"}}]});
+        put("a", "other"), put("b", "other"),
+        {"request": {"method": "PUT", "url": "Group/a"}, "resource": {"resourceType": "Group", "id": "a", "type": "person", "actual": true}}]});
     let r = c.post(&base).header("Content-Type", "application/fhir+json").body(bundle.to_string()).send().await.unwrap();
     assert_eq!(r.status(), 200);
-    let b: Value = c.get(format!("{base}/Patient?gender=other")).send().await.unwrap().json().await.unwrap();
-    assert_eq!(b["total"], 0, "{b}");
-    let b: Value = c.get(format!("{base}/Patient?_summary=count")).send().await.unwrap().json().await.unwrap();
-    assert_eq!(b["total"], 0);
+}
+
+/// A PUT's body carries the URL's id (http.html, update: no id, or another, is
+/// a 400), as a REST update and as a Bundle entry; it was stored under the URL's.
+#[tokio::test]
+async fn test_put_body_without_id() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    let r = c.put(format!("{base}/Patient/noid")).header("Content-Type", "application/fhir+json")
+        .body(json!({"resourceType": "Patient"}).to_string()).send().await.unwrap();
+    assert_eq!(r.status(), 400);
+    assert_eq!(c.get(format!("{base}/Patient/noid")).send().await.unwrap().status(), 404);
+    for t in ["transaction", "batch"] {
+        let bundle = json!({"resourceType": "Bundle", "type": t, "entry": [
+            {"request": {"method": "PUT", "url": "Patient/noid"}, "resource": {"resourceType": "Patient"}}]});
+        let r = c.post(&base).header("Content-Type", "application/fhir+json").body(bundle.to_string()).send().await.unwrap();
+        let code = r.status().as_u16();
+        let b: Value = r.json().await.unwrap();
+        // A transaction is refused whole; a batch answers 200 with the entry's 400.
+        let (want, status, why) = if t == "batch" {
+            (200, b["entry"][0]["response"]["status"].as_str().unwrap_or(""), b["entry"][0]["response"]["outcome"].to_string())
+        } else {
+            (400, "400", b["issue"].to_string())
+        };
+        assert_eq!(code, want, "{t}: {b}");
+        assert!(status.starts_with("400") && why.contains("has no id"), "{t}: {b}");
+    }
+    assert_eq!(c.get(format!("{base}/Patient/noid")).send().await.unwrap().status(), 404);
+    // A conditional update's body may leave the id out (http.html: "The resource MAY contain an id element").
+    let r = c.put(format!("{base}/Patient?_id=noid")).header("Content-Type", "application/fhir+json")
+        .body(json!({"resourceType": "Patient"}).to_string()).send().await.unwrap();
+    assert_eq!(r.status(), 201);
 }
 
 /// Up to 1000 comma-separated values in one parameter search correctly

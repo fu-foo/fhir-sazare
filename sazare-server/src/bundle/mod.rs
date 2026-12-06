@@ -193,7 +193,7 @@ fn parse_entries(bundle: &Value) -> Result<Vec<BundleEntry>, OperationOutcome> {
 }
 
 /// The checks a REST create/update applies to its body, for a Bundle entry:
-/// the body is of the URL's type, a PUT's body id (if any) is the URL's id,
+/// the body is of the URL's type, a PUT's body id is the URL's id,
 /// and a Subscription passes the Subscription rules.
 pub(crate) fn check_entry_body(
     state: &AppState,
@@ -210,10 +210,9 @@ pub(crate) fn check_entry_body(
         ));
     }
     if method == "PUT"
-        && let (Some(url_id), Some(body_id)) = (url_id, resource.get("id").and_then(|v| v.as_str()))
-        && url_id != body_id
+        && let Some(url_id) = url_id
     {
-        return Err(format!("body id '{body_id}' differs from the request URL id '{url_id}'"));
+        crate::handlers::check_put_body_id(url_id, resource.get("id").and_then(|v| v.as_str()))?;
     }
     if url_type == "Subscription" {
         crate::subscription::validate_subscription(resource, &state.search_param_registry)?;

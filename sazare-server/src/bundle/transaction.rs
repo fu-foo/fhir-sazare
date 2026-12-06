@@ -161,6 +161,22 @@ pub(super) async fn process_transaction(
         assigned.push((entry.resource_type.clone(), id));
     }
 
+    // A resource appears in a transaction once (http.html: "If any resource
+    // identities … overlap in steps 1-3, then the transaction SHALL fail"):
+    // two PUTs of one id were stored as two versions, the last one winning.
+    // A conditional create that matched names the resource it found.
+    let mut seen: HashMap<(&str, &str), usize> = HashMap::new();
+    for (i, (rt, id)) in assigned.iter().enumerate() {
+        if let Some(first) = seen.insert((rt.as_str(), id.as_str()), i) {
+            let outcome = OperationOutcome::error(
+                IssueType::Invalid,
+                format!("entry[{first}] and entry[{i}] are both {rt}/{id}: a resource may appear in a transaction once"),
+            );
+            audit::log_operation_error(audit_ctx, "TRANSACTION", "Bundle", None, "A resource twice in a transaction", &state.audit);
+            return (StatusCode::BAD_REQUEST, Json(json!(outcome))).into_response();
+        }
+    }
+
     // Phase 3: Resolve urn:uuid references in all resources (conditional
     // ones were resolved with the rest of `write::prepare`, before the
     // entries were authorized).
@@ -319,8 +335,8 @@ pub(super) async fn process_transaction(
 
     // Phase 5: Update indices (outside SQLite transaction — separate DB)
     // Each resource the transaction touched gets the index of what is now
-    // stored: entries may touch one resource twice (PUT, then DELETE), and
-    // deletes first then writes would leave a deleted one in the index.
+    // stored (a resource appears once, checked above; read from the store
+    // all the same, so the index can only follow what was written).
     {
         let mut touched: Vec<(&String, &String)> = Vec::new();
         for (rt, id) in deleted_for_index.iter().map(|(r, i)| (r, i)).chain(resources_for_index.iter().map(|(r, i, _)| (r, i))) {
