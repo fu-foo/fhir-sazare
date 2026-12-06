@@ -92,8 +92,10 @@ the sentences and the reason (`READINGS`, as in `ci/search_reference.py`). So fa
   (its identity rule names conditional update and delete). sazare refuses (400), found or
   not, so a duplicate isn't made where the condition was there to prevent one (decided by
   the maintainer, 2026-12-06). HAPI refuses two such entries sent without a `fullUrl`
-  (#163, cases `transaction-two-cond-creates-*`); with a `fullUrl` each, not yet sent: a
-  case of milestone 1, so the sentence stands on CI, not on one run.
+  (#163, cases `transaction-two-cond-creates-*`). With a `fullUrl` each (sent by
+  milestone 1's first CI run, #169), HAPI merges them: one resource created, 200, and one
+  response entry for the two, where bundle's response has "one entry for each entry in
+  the request". Both are CI's cases now.
 - **Validation failure: 400, not 422.** http.html: 400 for "basic FHIR validation rules",
   422 for "applicable FHIR profiles or server business rules", then: "there's no
   expectation that servers will tightly adhere to this differentiation (nor is it clear
