@@ -35,6 +35,8 @@ A change to any of the following requires a **major** version.
     differentiation");
   - a delete answers 204, the resource there or not;
   - a conditional reference that matches nothing is a 412, in a transaction or not.
+  - a conditional update, patch or delete with one match is made against the version its
+    criteria found: a write to it in between is a 412.
 - Search semantics: how each parameter type, modifier and prefix matches (comma-separated
   alternatives each with their own prefix; quantities compared in the units as written);
   `+` decoding; chaining, `_has`, `_include` / `_revinclude`; sort order by the requested
@@ -112,6 +114,10 @@ These may change in any release:
   may be added, so a client that sends them must take a 304.
 - **A body without `Content-Type`** is read as JSON today. Send `application/fhir+json`
   (or a JSON Patch's, or NDJSON's); a type sazare doesn't take is a 415.
+- **A conditional create, or a second match, made between a conditional interaction's
+  search and its write.** A conditional update, patch or delete with one match is made
+  against the version its criteria found (a write in between is a 412); one with no match
+  (a create) isn't, and two conditional creates sent at once may both create.
 - **While the search index is rebuilt** after an upgrade, searches use the previous index:
   they don't know parameters added by the new release yet, and a search only the new
   index can answer (e.g. quantities, coming from 0.16) answers 503 until the switch.

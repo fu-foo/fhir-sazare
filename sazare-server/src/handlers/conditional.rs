@@ -71,7 +71,8 @@ pub async fn conditional_update(
 
         match ids.len() {
             0 => (None, true),
-            1 => (Some(ids.into_iter().next().unwrap()), false),
+            // The version the criteria found: the write is made against it.
+            1 => (Some(found_version(&state, &resource_type, ids.into_iter().next().unwrap())?), false),
             _ => {
                 return Err((
                     StatusCode::PRECONDITION_FAILED,
@@ -90,7 +91,7 @@ pub async fn conditional_update(
     // Compartment check, with the id it is stored under: the match's (the body
     // may have none), or for a create the body's (none: a new one).
     let mut as_stored = body_value.clone();
-    if let (Some(id), Some(obj)) = (&match_id, as_stored.as_object_mut()) {
+    if let (Some((id, _)), Some(obj)) = (&match_id, as_stored.as_object_mut()) {
         obj.insert("id".into(), Value::String(id.clone()));
     }
     check_compartment_write(auth_user.as_ref(), &state.compartment_def, &resource_type, &as_stored, 'u')?;
@@ -191,7 +192,7 @@ pub async fn conditional_update(
     } else {
         // 1 match → update. A body id naming another resource: R4 says 400
         // (http.html#cond-update), rather than replacing the match silently.
-        let id = match_id.unwrap();
+        let (id, found) = match_id.unwrap();
         if let Some(body_id) = resource.id.as_deref()
             && body_id != id
         {
@@ -204,21 +205,17 @@ pub async fn conditional_update(
             ));
         }
 
-        let new_version = match state.store.get(&resource_type, &id) {
-            Ok(Some(data)) => {
-                let existing: Value = serde_json::from_slice(&data).unwrap_or_default();
-                // The matched resource must be the caller's to replace.
-                check_compartment_write(auth_user.as_ref(), &state.compartment_def, &resource_type, &existing, 'u')?;
-                let current_ver: i32 = existing
-                    .get("meta")
-                    .and_then(|m| m.get("versionId"))
-                    .and_then(|v| v.as_str())
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or(0);
-                (current_ver + 1).to_string()
-            }
-            _ => state.store.next_version(&resource_type, &id).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!(OperationOutcome::storage_error(e.to_string())))))?,
+        // The matched resource as found: the caller's to replace, and still the
+        // version the criteria found (else a write came in between: 412).
+        let existing: Value = match state.store.get(&resource_type, &id) {
+            Ok(Some(data)) => serde_json::from_slice(&data).unwrap_or_default(),
+            _ => return Err(changed_since_matched(&resource_type, &id)),
         };
+        if super::extract_version(&existing).as_deref() != Some(found.as_str()) {
+            return Err(changed_since_matched(&resource_type, &id));
+        }
+        check_compartment_write(auth_user.as_ref(), &state.compartment_def, &resource_type, &existing, 'u')?;
+        let new_version = (found.parse::<i64>().unwrap_or(0) + 1).to_string();
 
         resource.id = Some(id.clone());
         let mut meta = resource.meta.take().unwrap_or_default();
@@ -233,15 +230,18 @@ pub async fn conditional_update(
             )
         })?;
 
-        state
+        let written = state
             .store
-            .put_with_version(&resource_type, &id, &new_version, &json_bytes, "PUT")
+            .put_with_version_cas(&resource_type, &id, Some(&found), &new_version, &json_bytes, "PUT")
             .map_err(|e| {
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(json!(OperationOutcome::storage_error(e.to_string()))),
                 )
             })?;
+        if !written {
+            return Err(changed_since_matched(&resource_type, &id));
+        }
 
         let resource_value = serde_json::to_value(&resource).unwrap_or_default();
         {
@@ -303,12 +303,20 @@ pub async fn conditional_delete(
                 check_compartment_write(auth_user.as_ref(), &state.compartment_def, &resource_type, resource, 'd')?;
             }
 
-            state.store.delete(&resource_type, id).map_err(|e| {
+            // Against the version the criteria found: a write in between is a 412.
+            let found = resource_to_check
+                .as_ref()
+                .and_then(super::extract_version)
+                .ok_or_else(|| changed_since_matched(&resource_type, id))?;
+            let deleted = state.store.delete_if_version(&resource_type, id, &found).map_err(|e| {
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(json!(OperationOutcome::storage_error(e.to_string()))),
                 )
             })?;
+            if !deleted {
+                return Err(changed_since_matched(&resource_type, id));
+            }
 
             // Remove from index
             let index = state.index.lock().await;
@@ -353,7 +361,7 @@ pub async fn conditional_patch(
         crate::visible_upto(&state, &executor, &index, auth_user.as_ref(), &resource_type, &query, 2)
             .map_err(crate::MatchError::into_error)?
     };
-    let id = match ids.as_slice() {
+    let (id, found) = match ids.as_slice() {
         [] => {
             return Err((
                 StatusCode::NOT_FOUND,
@@ -363,7 +371,7 @@ pub async fn conditional_patch(
                 ))),
             ));
         }
-        [id] => id.clone(),
+        [id] => found_version(&state, &resource_type, id.clone())?,
         _ => {
             return Err((
                 StatusCode::PRECONDITION_FAILED,
@@ -371,5 +379,33 @@ pub async fn conditional_patch(
             ));
         }
     };
-    super::crud::patch_by_id(state, resource_type, id, headers, patch_body, audit_ctx, auth_user).await
+    // Against the version the criteria found, as an If-Match would make it (a
+    // client's own If-Match is checked as well).
+    let target = super::crud::PatchTarget { resource_type, id, found: Some(found) };
+    super::crud::patch_by_id(state, target, headers, patch_body, audit_ctx, auth_user).await
+}
+
+/// The version of the one resource a conditional interaction's criteria found,
+/// read as it was matched: the write is made against it.
+fn found_version(state: &AppState, resource_type: &str, id: String) -> Result<(String, String), (StatusCode, Json<Value>)> {
+    let data = state
+        .store
+        .get(resource_type, &id)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!(OperationOutcome::storage_error(e.to_string())))))?
+        .ok_or_else(|| changed_since_matched(resource_type, &id))?;
+    let resource: Value = serde_json::from_slice(&data).unwrap_or_default();
+    let version = super::extract_version(&resource).ok_or_else(|| changed_since_matched(resource_type, &id))?;
+    Ok((id, version))
+}
+
+/// A write to the match came between the criteria finding it and this write:
+/// 412, as for an If-Match no longer current (the criteria may not match it now).
+fn changed_since_matched(resource_type: &str, id: &str) -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::PRECONDITION_FAILED,
+        Json(json!(OperationOutcome::error(
+            IssueType::Conflict,
+            format!("{resource_type}/{id} changed after the criteria matched it; send the request again")
+        ))),
+    )
 }
