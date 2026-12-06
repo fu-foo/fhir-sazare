@@ -414,6 +414,22 @@ impl SearchQuery {
 
         check_chains(&chain_parameters, &has_parameters, resource_type, registry)?;
 
+        // A parameter the type doesn't have is refused, wherever a query is read:
+        // checked only for a search, a conditional create, update or delete took
+        // it as matching nothing (and created a duplicate). Underscore
+        // parameters were checked above; a type without a parameter list stays
+        // lenient.
+        if let Some(rt) = resource_type
+            && registry.has_resource_type(rt)
+            && let Some(p) = parameters.iter().find(|p| !p.name.starts_with('_') && registry.lookup_param_type(rt, &p.name).is_none())
+        {
+            return Err(format!(
+                "'{}' is not a search parameter this server understands for {rt}. Check the spelling, \
+                 or open GET /metadata to see the search parameters {rt} supports.",
+                p.name
+            ));
+        }
+
         Ok(Self {
             parameters,
             chain_parameters,
@@ -1266,9 +1282,10 @@ mod tests {
         ).unwrap();
         assert_eq!(q.chain_parameters[0].target_param_type, SearchParamType::Token);
 
-        // Without the runtime registry the name heuristic falls back to string.
-        let q = SearchQuery::parse_for_resource("jp-medication-start=ge2020-01-01", Some("MedicationRequest")).unwrap();
-        assert_eq!(q.parameters[0].param_type, SearchParamType::String);
+        // Without the runtime registry the parameter is unknown, so refused (it
+        // was read by the name heuristic as a string, and matched nothing).
+        let e = SearchQuery::parse_for_resource("jp-medication-start=ge2020-01-01", Some("MedicationRequest")).unwrap_err();
+        assert!(e.contains("not a search parameter"), "{e}");
     }
 
     #[test]

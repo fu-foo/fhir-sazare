@@ -6,7 +6,22 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Added
+- **Conditional patch**: `PATCH /{type}?params` patches the one resource the search
+  finds, as `PATCH /{type}/{id}` does (If-Match, validation, 422 for a patch that can't
+  apply); none is a 404, several a 412. It was a 405 with no body. http.html (patch):
+  servers with PATCH and conditional update SHOULD support it. The match is a search as
+  the caller, so it needs `s` and sees only what the token may see, as a conditional
+  update's does. The CapabilityStatement now says `updateCreate: true` (a PUT to an id
+  with nothing stored creates it), which it left out.
+
 ### Behavior changes
+- **An unknown search parameter is a 400 in a conditional create, update or delete and
+  in a conditional reference, as in a search.** Only a search and a Subscription's
+  criteria checked it: a conditional create or update took `bogus=1` as matching nothing
+  and made a new resource (201), the duplicate it was there to prevent; a conditional
+  delete deleted nothing (204); a conditional reference matched nothing. The check is now
+  where every query is read.
 - **A search parameter with no value is a 400, and a POST `_search` whose body isn't a
   form is a 415.** A name with no `=` (`GET /Patient?bogus`) was dropped and the search
   answered without it; a POST `_search` with a JSON body (a `Parameters` resource) was

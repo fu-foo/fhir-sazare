@@ -54,19 +54,10 @@ pub fn validate_subscription(
         ));
     }
 
-    // Validate search parameters in criteria
+    // The criteria are a query, read as any other (an unknown parameter refused).
     if !criteria_query.is_empty() {
-        let query = SearchQuery::parse_with_registry(criteria_query, Some(criteria_type), registry)
+        SearchQuery::parse_with_registry(criteria_query, Some(criteria_type), registry)
             .map_err(|e| format!("Invalid criteria query: {}", e))?;
-
-        for param in &query.parameters {
-            if registry.lookup_param_type(criteria_type, &param.name).is_none() {
-                return Err(format!(
-                    "Unknown search parameter '{}' for resource type '{}' in criteria",
-                    param.name, criteria_type
-                ));
-            }
-        }
     }
 
     // Validate channel
@@ -559,7 +550,7 @@ mod tests {
         sub["criteria"] = json!("Observation?nonexistent=xyz");
         let result = validate_subscription(&sub, &registry());
         assert!(result.is_err());
-        assert!(result.unwrap_err().contains("Unknown search parameter"));
+        assert!(result.unwrap_err().contains("'nonexistent' is not a search parameter"));
     }
 
     #[test]

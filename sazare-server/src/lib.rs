@@ -478,6 +478,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(handlers::search::search)
                 .post(handlers::crud::create)
                 .put(handlers::conditional::conditional_update)
+                .patch(handlers::conditional::conditional_patch)
                 .delete(handlers::conditional::conditional_delete),
         )
         .route(

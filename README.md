@@ -20,7 +20,7 @@
 - **Version history** — `vread` and `_history` support
 - **Bundle** — Transaction (all-or-nothing) and Batch processing with `urn:uuid:` reference resolution
 - **Search** — Parameter-based search, chain search (`subject:Patient.name=...`), reverse chain (`_has:Observation:subject:code=...`), `_include`, `_revinclude`, `_sort`, full text (`_content`, `_text` — Japanese included)
-- **Conditional operations** — Conditional create (`If-None-Exist`), update, and delete
+- **Conditional operations** — Conditional create (`If-None-Exist`), update, patch, and delete
 - **Resource filtering** — `_summary` (5 modes) and `_elements` support
 - **Validation** — Every write against the R4 definitions (elements, JSON types, required elements, primitive formats, one type per choice, no empty values) and declared profiles (US Core built in). CI compares it with the HL7 FHIR validator on the R4 examples, on copies broken on purpose (each way counted on [the conformance page](https://sazare.dev/conformance/)) and on every pair of narrative elements, through all ten write paths: on that corpus it refuses nothing the validator accepts, and every broken copy the validator refuses ([`ci/validator_compare.py`](ci/validator_compare.py); with the pinned validator release, and monthly with the newest). Declared profiles likewise, on the US Core 8.0.0 examples and copies broken where US Core is stricter than R4 — an element it requires left out, one it limits to one given twice, a code outside its value sets, a required slice left empty, a narrowed choice given another type, a pattern unmet, a forbidden element given, a reference pointed at a type it doesn't allow (accepted by both) ([`ci/profile_compare.py`](ci/profile_compare.py))
 - **Any implementation guide** — Load an IG's package (profiles, search parameters, code systems) at startup with one script; tested in CI with JP Core (all 76 package examples validate, all 8 search parameters work) — see [`examples/ig/`](examples/ig/README.md)
@@ -487,7 +487,7 @@ Scopes are SMART v1 (`read`, `write`, `*`) or v2 (`c`, `r`, `u`, `d`, `s` in tha
 `rs`, `cruds`…), on a type or `*`. A PUT that creates (nothing stored under the id, or a
 conditional update matching nothing) is a create: it needs `c` as well as `u`, both from
 `user/` or `system/` scopes. A
-conditional interaction (create with `If-None-Exist` or `ifNoneExist`, update, delete, a
+conditional interaction (create with `If-None-Exist` or `ifNoneExist`, update, patch, delete, a
 conditional reference) matches by searching, so it needs `s` too: without it, nothing
 would be found and a duplicate made. A scope with a query (`patient/Observation.rs?category=…`,
 SMART v2 granular) is not evaluated and grants nothing. Some operations need more than a
@@ -536,6 +536,7 @@ operations, the dashboard, paths written otherwise and the audit entries
 | `GET` | `/{type}/{id}/_history` | Version history |
 | `GET` | `/{type}/{id}/_history/{vid}` | Read specific version |
 | `PATCH` | `/{type}/{id}` | Patch resource (JSON Patch) |
+| `PATCH` | `/{type}?params` | Conditional patch: the one match (none 404, several 412) |
 | `GET` | `/{type}?params` | Search |
 | `POST` | `/{type}/$validate` | Validate resource |
 | `GET` | `/Patient/{id}/$everything` | Patient compartment |

@@ -879,3 +879,26 @@ async fn a_path_ending_in_export_is_not_exempt_from_scopes() {
     assert_eq!(c.get("/Observation/$export", ADMIN_KEY).await.0, 200);
     assert_ne!(c.get("/Patient/$export", &jwt("system/*.read", None)).await.0, 403);
 }
+
+/// A conditional PATCH matches as the token searches: `status=final` meets one
+/// Observation of each patient, and a p1 token's patches its own (a match
+/// made as the server sees would be 412, telling it another one exists). Its
+/// search needs the type's `s` permission, as a conditional update's does.
+#[tokio::test]
+async fn a_conditional_patch_matches_what_the_token_sees() {
+    let (c, t, _d) = two_patients().await;
+    let patch = |token: &str| {
+        c.http.patch(format!("{}/Observation?status=final", c.base)).bearer_auth(token.to_string())
+            .header("Content-Type", "application/json-patch+json")
+            .body(json!([{"op": "replace", "path": "/code/text", "value": "patched"}]).to_string()).send()
+    };
+    let r = patch(&t).await.unwrap();
+    assert_eq!(r.status(), 200);
+    let b: Value = r.json().await.unwrap();
+    assert_eq!(b["id"], "o-p1");
+    let (_, p2) = c.get("/Observation/o-p2", ADMIN_KEY).await;
+    assert_eq!(p2["meta"]["versionId"], "1", "another patient's untouched");
+    // Without `s` on Observation: no search, so no match made (403).
+    let no_search = jwt("patient/Observation.u", Some("p1"));
+    assert_eq!(patch(&no_search).await.unwrap().status(), 403);
+}
