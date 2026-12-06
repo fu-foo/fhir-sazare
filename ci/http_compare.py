@@ -58,6 +58,15 @@ KNOWN_HAPI_DIFFS = {
                                             "response entry for the two; http.html: the response 'contains one entry "
                                             "for each entry in the request, in the same order' (READINGS: "
                                             "cond-create-twice; without a fullUrl HAPI refuses the pair)",
+    "head-search": "400 for HEAD on a search; http.html: 'Servers that do not support HEAD MUST respond in accordance "
+                   "with the HTTP specification, for example using a 405 (\"method not allowed\") or a 501'",
+    "capability:updateCreate": "HAPI creates on a PUT to an id with nothing stored (update-as-create, 201) but its "
+                               "CapabilityStatement doesn't say updateCreate",
+    "capability:conditionalDelete": "HAPI says conditionalDelete: multiple, but with allow_multiple_delete: false "
+                                    "(ci/hapi, pinned) answers several matches with 412: the statement doesn't follow "
+                                    "the setting",
+    "capability:conditionalRead": "HAPI answers If-None-Match with 304 (read-if-none-match) but its CapabilityStatement "
+                                  "says no conditionalRead",
     "transaction-cond-create-match-and-put": "both done (READINGS: cond-create-match-overlap)",
     "transaction-put-then-delete": "a PUT and a DELETE of one resource both done; http.html: 'If any resource "
                                    "identities … overlap in steps 1-3, then the transaction SHALL fail' (HAPI "
@@ -112,7 +121,9 @@ def capability_problems(results):
          "interaction history-type vs /Patient/_history"),
         ("transaction", ("transaction" in cap.get("system", [])) == ok(results, "transaction", 200),
          "system interaction transaction"),
-        ("batch", ("batch" in cap.get("system", [])) == ok(results, "batch-one-fails", 200, 400),
+        # Only a 200 shows a batch processed (a 400 may be a refusal of batch, or of
+        # the Bundle as read).
+        ("batch", ("batch" in cap.get("system", [])) == ok(results, "batch-one-fails", 200),
          "system interaction batch"),
     ]
     return [f"capability:{name}: {what} disagree ({cap.get(name, cap.get('interaction'))})"
@@ -175,8 +186,10 @@ def judge(sazare_path, hapi_path, baseline_path=None):
           f"{len(http_reference.READINGS)} readings")
     print(f"- sazare: every answer as the reference allows and as recorded, or below: "
           f"{sum(1 for w in wrong if ': sazare ' in w or w.startswith('sazare capability'))} not")
-    print(f"- HAPI FHIR: {len(rows) - len(KNOWN_HAPI_DIFFS)} as the reference allows, {len(KNOWN_HAPI_DIFFS)} listed "
-          f"differences (KNOWN_HAPI_DIFFS)")
+    listed_cases = [k for k in KNOWN_HAPI_DIFFS if not k.startswith("capability:")]
+    listed_cap = len(KNOWN_HAPI_DIFFS) - len(listed_cases)
+    print(f"- HAPI FHIR: {len(rows) - len(listed_cases)} as the reference allows, {len(listed_cases)} listed "
+          f"differences, and {listed_cap} where its CapabilityStatement and its answers disagree (KNOWN_HAPI_DIFFS)")
     print(f"- the same status on both: {agree}; different, both allowed: {allowed_differs}\n")
     print("| case | sazare | HAPI | |\n|---|---|---|---|")
     for case, a, b, note in rows:

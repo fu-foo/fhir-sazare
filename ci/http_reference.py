@@ -150,7 +150,9 @@ RULES = {
                                       "records will treat deleted records as an unknown resource'"),
     "read-unknown-type": Rule({404}, "'404 Not Found - resource type not supported'"),
     "read-if-none-match": Rule({200, 304}, "conditional read: 'they SHALL accept either a 304 Not Modified … or full content'"),
-    "head-read": Rule({200}, "HEAD: 'same response as a GET, but with no body'"),
+    "head-read": Rule({200, 405, 501}, "HEAD: 'same response as a GET, but with no body'; 'Servers that do not support "
+                                       "HEAD MUST respond in accordance with the HTTP specification, for example using a 405 … "
+                                       "or a 501'"),
     "vread": Rule({200}, "vread"),
     "vread-unknown-version": Rule({404}, "vread: an unknown version is not found"),
     "vread-deleted-version": Rule({410, 404}, "vread: 'If the version referred to is actually one where the resource was "
@@ -255,8 +257,8 @@ RULES = {
     "prefer-representation": Rule({201}, "'Prefer: return=representation … asks to return the full resource'"),
     "prefer-operationoutcome": Rule({201}, "'Prefer: return=OperationOutcome … asks the server to return an "
                                            "OperationOutcome resource'"),
-    "head-search": Rule({200}, "HEAD: 'Anywhere that a GET request can be used, a HEAD request is also allowed … same "
-                               "response as a GET, but with no body'",
+    "head-search": Rule({200, 405, 501}, "HEAD: 'Anywhere that a GET request can be used, a HEAD request is also allowed … "
+                                         "same response as a GET, but with no body'; not supported: 405 or 501",
                         after=lambda s, a: None if a in ("", None) else f"a body: {a!r}"),
     "vread-if-none-match": Rule({200, 304}, "conditional read: 'they SHALL accept either a 304 Not Modified … or full content'"),
     "capability": Rule({200}, "capabilities: 'GET [base]/metadata' returns the CapabilityStatement"),
