@@ -95,6 +95,10 @@ pub async fn capability_statement(
                 // A PUT to an id with nothing stored creates it (http.html,
                 // Update as Create); a patient-scoped token's doesn't (404).
                 "updateCreate": true,
+                // If-None-Match / If-Modified-Since are answered with the
+                // resource (no 304): not promised (STABILITY.md), so a 304 may
+                // come later.
+                "conditionalRead": "not-supported",
                 "conditionalCreate": true,
                 "conditionalUpdate": true,
                 "conditionalDelete": "single",
