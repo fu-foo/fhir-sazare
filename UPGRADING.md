@@ -48,6 +48,29 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.28.0
+
+- **Nothing on disk changes from 0.27.11.** What is stored is served as it was.
+- **Requests are refused that were answered before**, each with a 4xx that says why:
+  - a search parameter with no `=value` (`?bogus`): 400; a POST `_search` whose body
+    isn't a form (`application/x-www-form-urlencoded`), JSON included: 415. They were
+    answered as if the parameter, or the body's criteria, weren't there.
+  - an unknown search parameter in a conditional create (`If-None-Exist`, `ifNoneExist`),
+    update, delete or patch, or in a conditional reference: 400, as in a search. A
+    conditional create or update took it as matching nothing and created a resource.
+  - a conditional interaction with no criterion, only `_count`, `_sort`, `_format`,
+    `_summary`, `_elements` or `_total`: 400. It matched every resource of the type.
+  - a PUT to `Type/id` whose body has no `id`: 400 (the body must carry the URL's id), as
+    a REST update and as a Bundle entry. A conditional update's body may still leave it
+    out.
+  - a transaction naming one `Type/id` in two entries (PUT, DELETE, or the resource a
+    conditional create found), or two conditional creates with one condition: 400.
+- **Answered now that was a 405**: a conditional PATCH (`PATCH /{type}?params`).
+- **Allowed now that was refused**: `_text` and `_content` in a Subscription's criteria.
+- A client that relied on one of the old answers sends what it means instead: the
+  parameters as a form or in the URL, a criterion, the id in a PUT's body, one entry per
+  resource in a transaction.
+
 ### To 0.27.11
 
 - **Nothing changes from 0.27.10**, on disk, in what a write is answered or in the
