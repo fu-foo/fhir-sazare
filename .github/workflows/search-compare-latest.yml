@@ -17,8 +17,10 @@ jobs:
     steps:
       - id: t
         run: |
-          tag=$(curl -sf "https://hub.docker.com/v2/repositories/hapiproject/hapi/tags?page_size=100&ordering=last_updated" \
-            | python3 -c 'import json,re,sys; print(next(t["name"] for t in json.load(sys.stdin)["results"] if re.fullmatch(r"v\d+\.\d+\.\d+-\d+", t["name"])))')
+          # To a file, not a pipe: a retry starts the file again, but not what a pipe has read.
+          curl -sfL --retry 5 --retry-delay 15 -o "$RUNNER_TEMP/hapi-tags.json" \
+            "https://hub.docker.com/v2/repositories/hapiproject/hapi/tags?page_size=100&ordering=last_updated"
+          tag=$(python3 -c 'import json,re,sys; print(next(t["name"] for t in json.load(open(sys.argv[1]))["results"] if re.fullmatch(r"v\d+\.\d+\.\d+-\d+", t["name"])))' "$RUNNER_TEMP/hapi-tags.json")
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Newest HAPI image: $tag (CI pins the one in ci.yml)" >> "$GITHUB_STEP_SUMMARY"
   compare:

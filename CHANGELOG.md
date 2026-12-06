@@ -4,6 +4,15 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- The two downloads 0.27.11 left out try again as the others do (`--retry 5
+  --retry-delay 15`): the IG packages in `examples/ig/setup.sh` (CI's JP Core job takes
+  JP Core from jpfhir.jp through it; it had no `--retry` at all), and the list of HAPI's
+  tags in the monthly `search-compare-latest.yml`, now written to a file rather than a
+  pipe, so that a retry starts it again.
+
 ## 0.27.11 — 2026-12-06
 
 ### Checks
