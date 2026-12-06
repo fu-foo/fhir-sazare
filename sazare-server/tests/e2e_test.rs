@@ -3397,4 +3397,82 @@ async fn test_history_parameters() {
     // An empty value is no parameter; _format is the server's.
     let (s, b) = hist("?_count=&_format=json".into()).await;
     assert_eq!((s, versions(&b).len()), (200, 4));
+/// Conditional update and delete with one match, at the same time as other
+/// writes to the match: each is made against the version its criteria found,
+/// so a write in between is a 412, never a write over what no longer matched or
+/// a version lost. Every success is a version of the history.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_concurrent_conditional_writes_to_one_match() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    create(&c, &base, "Patient", &json!({"resourceType": "Patient", "id": "m",
+        "identifier": [{"system": "urn:x", "value": "1"}]})).await;
+    let cond_put = |n: usize| {
+        let c = c.clone();
+        let url = format!("{base}/Patient?identifier=urn:x|1");
+        async move {
+            c.put(url).header("Content-Type", "application/fhir+json")
+                .body(json!({"resourceType": "Patient", "identifier": [{"system": "urn:x", "value": "1"}],
+                             "name": [{"text": n.to_string()}]}).to_string())
+                .send().await.unwrap().status().as_u16()
+        }
+    };
+    let statuses = futures_util::future::join_all((0..30).map(cond_put)).await;
+    assert!(statuses.iter().all(|s| *s == 200 || *s == 412), "{statuses:?}");
+    let ok = statuses.iter().filter(|s| **s == 200).count();
+    assert!(ok >= 1, "{statuses:?}");
+    let h: Value = c.get(format!("{base}/Patient/m/_history")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(h["total"], 1 + ok as u64, "every success a version, no other: {statuses:?}");
+    let versions: Vec<&str> = h["entry"].as_array().unwrap().iter().map(|e| e["resource"]["meta"]["versionId"].as_str().unwrap()).collect();
+    let mut sorted = versions.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), versions.len(), "no version written twice: {versions:?}");
+
+    // Conditional patches, the same.
+    let cond_patch = |n: usize| {
+        let c = c.clone();
+        let url = format!("{base}/Patient?identifier=urn:x|1");
+        async move {
+            c.patch(url).header("Content-Type", "application/json-patch+json")
+                .body(json!([{"op": "add", "path": "/name/-", "value": {"text": format!("p{n}")}}]).to_string())
+                .send().await.unwrap().status().as_u16()
+        }
+    };
+    let before: Value = c.get(format!("{base}/Patient/m")).send().await.unwrap().json().await.unwrap();
+    let names_before = before["name"].as_array().map_or(0, |a| a.len());
+    let statuses = futures_util::future::join_all((0..20).map(cond_patch)).await;
+    assert!(statuses.iter().all(|s| *s == 200 || *s == 412), "{statuses:?}");
+    let ok = statuses.iter().filter(|s| **s == 200).count();
+    let after: Value = c.get(format!("{base}/Patient/m")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(after["name"].as_array().unwrap().len(), names_before + ok, "each 200 applied once, no other: {statuses:?}");
+
+    // A conditional delete racing conditional updates, many times over (the
+    // race is rare in one try): each answer is one the race allows, and the
+    // history is a sequence of versions, none written twice.
+    for round in 0..40 {
+        let v = format!("r{round}");
+        create(&c, &base, "Patient", &json!({"resourceType": "Patient", "id": v,
+            "identifier": [{"system": "urn:race", "value": v}]})).await;
+        let url = format!("{base}/Patient?identifier=urn:race|{v}");
+        let del = { let c = c.clone(); let url = url.clone();
+            async move { c.delete(url).send().await.unwrap().status().as_u16() } };
+        let puts = (0..8).map(|n| { let c = c.clone(); let url = url.clone(); let v = v.clone();
+            async move {
+                c.put(url).header("Content-Type", "application/fhir+json")
+                    .body(json!({"resourceType": "Patient", "identifier": [{"system": "urn:race", "value": v}],
+                                 "name": [{"text": n.to_string()}]}).to_string())
+                    .send().await.unwrap().status().as_u16()
+            } });
+        let (d, puts) = tokio::join!(del, futures_util::future::join_all(puts));
+        assert!(d == 204 || d == 412, "round {round}: delete {d}");
+        assert!(puts.iter().all(|s| [200, 201, 412].contains(s)), "round {round}: {puts:?}");
+        let h: Value = c.get(format!("{base}/Patient/{v}/_history")).send().await.unwrap().json().await.unwrap();
+        let versions: Vec<String> = h["entry"].as_array().unwrap().iter()
+            .filter_map(|e| e["response"]["etag"].as_str().or(e["resource"]["meta"]["versionId"].as_str()).map(str::to_string)).collect();
+        let mut sorted = versions.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), versions.len(), "round {round}: no version written twice: {versions:?}");
+    }
 }

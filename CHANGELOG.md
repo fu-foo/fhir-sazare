@@ -15,6 +15,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   (`next` and `previous` links, `_offset`, `total` the whole count). Each may appear once
   ("SHALL NOT appear more than once"); another parameter, `_list` included, is a 400. An
   empty value is no parameter, as in a search.
+- **A conditional update, patch or delete with one match is made against the version its
+  criteria found**; a write to it in between is a 412 ("changed after the criteria matched
+  it"). The update read the version again after the search and wrote it without a
+  compare-and-swap: one racing another write to the match could answer a 500 (two writes
+  of one version; 2 of 3 runs of the new test, before), or replace what its criteria no
+  longer matched. The delete deleted whatever was there. A conditional create (no match)
+  is not made atomic: STABILITY.md says so.
 - **A search parameter with an empty value is ignored.** search.html: "Empty parameters are
   not an error - they are just ignored by the server". `family=` matched only a family
   equal to nothing, so none; `value-quantity=` and `_count=` were a 400. Now each is as
