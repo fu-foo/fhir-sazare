@@ -161,7 +161,16 @@ impl SearchQuery {
         for pair in query_string.split('&') {
             let parts: Vec<&str> = pair.splitn(2, '=').collect();
             if parts.len() != 2 {
-                continue;
+                // `a=1&&b=2` or a trailing `&` leaves an empty pair: nothing was asked.
+                if pair.is_empty() {
+                    continue;
+                }
+                // A name with no `=` was dropped, and the search answered as if
+                // it weren't there: `?noSuchParam` matched everything, and so did
+                // a POST _search whose body wasn't a form (a JSON body is one
+                // such "name").
+                let name = decode_query_value(pair, false).unwrap_or_else(|_| pair.to_string());
+                return Err(format!("'{name}' has no value: a search parameter is name=value"));
             }
 
             let key = decode_query_value(parts[0], false)?;
@@ -887,6 +896,16 @@ mod tests {
     fn test_parse_empty_query() {
         let query = SearchQuery::parse("").unwrap();
         assert_eq!(query.parameters.len(), 0);
+    }
+
+    #[test]
+    fn a_name_without_a_value_is_refused_not_dropped() {
+        for q in ["noSuchParam", "family=Smith&given", "{\"resourceType\":\"Parameters\"}", "%7B%7D"] {
+            let e = SearchQuery::parse(q).unwrap_err();
+            assert!(e.contains("has no value"), "{q}: {e}");
+        }
+        // Empty pairs ask nothing.
+        assert_eq!(SearchQuery::parse("family=Smith&&given=John&").unwrap().parameters.len(), 2);
     }
 
     #[test]

@@ -2398,6 +2398,23 @@ async fn test_json_only_and_invalid_dates() {
     // Parameters in the URL count too (here: an unknown one, so a 400).
     let form = c.post(format!("{base}/Patient/_search?bogus=1")).header("Content-Type", "application/x-www-form-urlencoded").body("gender=female").send().await.unwrap();
     assert_eq!(status(form), 400);
+    // A search's body that isn't a form is refused, not read as no criteria
+    // (it matched every Patient): JSON with its type, and with none (read as
+    // a form, whose one "name" has no value).
+    let json_body = r#"{"resourceType":"Parameters","parameter":[{"name":"gender","valueString":"female"}]}"#;
+    for ct in ["application/fhir+json", "application/json", "text/plain"] {
+        let r = c.post(format!("{base}/Patient/_search")).header("Content-Type", ct).body(json_body).send().await.unwrap();
+        assert_eq!(status(r), 415, "{ct}");
+    }
+    let r = c.post(format!("{base}/Patient/_search")).body(json_body).send().await.unwrap();
+    assert_eq!(status(r), 400);
+    // A name with no value, in the URL or a form, is refused too.
+    assert_eq!(status(c.get(format!("{base}/Patient?bogus")).send().await.unwrap()), 400);
+    let r = c.post(format!("{base}/Patient/_search")).header("Content-Type", "application/x-www-form-urlencoded").body("gender").send().await.unwrap();
+    assert_eq!(status(r), 400);
+    // An empty form is a search with no criteria.
+    let r = c.post(format!("{base}/Patient/_search")).header("Content-Type", "application/x-www-form-urlencoded").body("").send().await.unwrap();
+    assert_eq!(status(r), 200);
     // Not a FHIR endpoint: form-encoded OAuth (here refused for its own reasons, not 415).
     let token = c.post(format!("{base}/token")).header("Content-Type", "application/x-www-form-urlencoded").body("grant_type=x").send().await.unwrap();
     assert_ne!(status(token), 415);

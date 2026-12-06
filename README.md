@@ -75,8 +75,10 @@ Know these before you rely on sazare:
   `:above`/`:below`/`:in`/`:text`/`:identifier`/`:of-type` modifiers, `:not` on other types
   than token, a modifier on the last parameter of `_has` (`_has:Observation:patient:code:not`), conditional reads (`If-Modified-Since`, `If-None-Match` answer the resource,
   not 304). What isn't supported
-  is a 400 — an unknown parameter, modifier or `_` parameter is never silently ignored
-  (that would answer a broader search than the one asked).
+  is a 400 — an unknown parameter, modifier or `_` parameter, or a name with no `=value`,
+  is never silently ignored (that would answer a broader search than the one asked). A
+  POST `_search` takes its parameters as a form (`application/x-www-form-urlencoded`) or
+  in the URL; another body is a 415.
 - **Custom SearchParameters** use a FHIRPath subset (paths, `|`, `ofType`/`as`,
   `extension()`, `where(a = 'x' and ...)`, `resolve() is`, `[n]`); others are rejected at load.
 - **Validation** checks every write against the R4 definitions — known elements, JSON

@@ -6,6 +6,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Behavior changes
+- **A search parameter with no value is a 400, and a POST `_search` whose body isn't a
+  form is a 415.** A name with no `=` (`GET /Patient?bogus`) was dropped and the search
+  answered without it; a POST `_search` with a JSON body (a `Parameters` resource) was
+  read as a form whose one name had no value, so its criteria were lost and every
+  resource of the type was returned. Now each is refused and says why. http.html's POST
+  search takes a form; HAPI FHIR (8.12) answers a JSON body the same broad way, found by
+  sending both servers the same requests. Empty pairs (`a=1&&b=2`, a trailing `&`) still
+  ask nothing, and an empty form is a search with no criteria.
+
 ### Checks
 - The two downloads 0.27.11 left out try again as the others do (`--retry 5
   --retry-delay 15`): the IG packages in `examples/ig/setup.sh` (CI's JP Core job takes
