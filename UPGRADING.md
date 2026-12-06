@@ -48,6 +48,28 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.29.0
+
+- **Nothing on disk changes from 0.28.0.** What is stored is served as it was.
+- **Answers that change:**
+  - a search parameter with an empty value (`family=`, `value-quantity=`, `_count=`) is
+    ignored, as search.html says; it matched nothing, or was a 400. A conditional
+    interaction whose parameters are all empty is refused (400), not matched against
+    everything. A name with no `=` (`?family`) is still a 400.
+  - a conditional update, patch or delete with one match is made against the version its
+    criteria found: a write to that resource in between is a 412 ("changed after the
+    criteria matched it"; send the request again). Racing another write, a conditional
+    update could answer a 500 before.
+  - a resource's history (`/{type}/{id}/_history`) applies `_since`, `_at` and `_count`
+    (with `next` and `previous` pages); each may appear once, and any other parameter is
+    a 400. They were ignored: a client that sent one of them got every version.
+  - the CapabilityStatement says `conditionalRead: not-supported` for every type.
+- STABILITY.md now writes down sazare's answers where the specification leaves a choice
+  (a refused body is a 400, a delete a 204, a conditional reference matching nothing a
+  412, a one-match conditional interaction against the version it found), and what is
+  not promised (no 304 for a conditional read; a body without Content-Type read as JSON;
+  a conditional create made at the same time as another).
+
 ### To 0.28.0
 
 - **Nothing on disk changes from 0.27.11.** What is stored is served as it was.
