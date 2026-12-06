@@ -509,6 +509,9 @@ async fn static_apps_are_served_under_apps_only() {
     // App files are public (no credentials), under /apps/ only.
     let r = get("/apps/demo-app/").await.unwrap();
     assert_eq!(r.status(), 200);
+    // The operator's page: not framed by another site, its scripts its own.
+    assert_eq!(r.headers()["content-security-policy"], "frame-ancestors 'self'");
+    assert_eq!(r.headers()["x-content-type-options"], "nosniff");
     assert_eq!(r.text().await.unwrap(), "<h1>app</h1>");
     let r = get("/apps/demo-app/app.js").await.unwrap();
     assert_eq!(r.headers()["content-type"], "application/javascript; charset=utf-8");

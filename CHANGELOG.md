@@ -6,6 +6,14 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Security
+- Every answer says `X-Content-Type-Options: nosniff`; the dashboard (`GET /`) has a
+  Content-Security-Policy that loads nothing from another origin (scripts, styles,
+  images, connections, plugins, form targets) and can't be framed (`frame-ancestors
+  'none'`); a static app (`/apps/`, `/ui/`) can't be framed by another site
+  (`frame-ancestors 'self'`). There were none. The dashboard's own inline script and
+  styles stay allowed: the page is written that way.
+
 ### Checks
 - STABILITY.md names, for each REST promise, what checks it in CI (the REST comparison's
   case groups, the search comparison, the tests by name); a promise with nothing named is

@@ -3566,3 +3566,24 @@ async fn test_count_is_capped_at_1000() {
     assert_eq!(b["entry"].as_array().unwrap().len(), 1000);
     assert!(b["link"].as_array().unwrap().iter().any(|l| l["relation"] == "next"), "{}", b["link"]);
 }
+
+/// Security headers: every answer says `nosniff`; the dashboard has a CSP
+/// that loads nothing from elsewhere and can't be framed; an API answer has
+/// no CSP of the dashboard's (it is data, not a page).
+#[tokio::test]
+async fn test_security_headers() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    let r = c.get(format!("{base}/")).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["x-content-type-options"], "nosniff");
+    let csp = r.headers()["content-security-policy"].to_str().unwrap().to_string();
+    for part in ["default-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "connect-src 'self'"] {
+        assert!(csp.contains(part), "{part}: {csp}");
+    }
+    for path in ["/metadata", "/Patient", "/Patient/none", "/health"] {
+        let r = c.get(format!("{base}{path}")).send().await.unwrap();
+        assert_eq!(r.headers()["x-content-type-options"], "nosniff", "{path}");
+        assert!(r.headers().get("content-security-policy").is_none(), "{path}");
+    }
+}
