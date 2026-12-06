@@ -77,6 +77,9 @@ Know these before you rely on sazare:
   not 304). What isn't supported
   is a 400 — an unknown parameter, modifier or `_` parameter, or a name with no `=value`,
   is never silently ignored (that would answer a broader search than the one asked). A
+  parameter with an empty value (`family=`) is no parameter, as search.html says ("Empty
+  parameters are not an error - they are just ignored"); a conditional interaction left
+  with none is refused. A
   POST `_search` takes its parameters as a form (`application/x-www-form-urlencoded`) or
   in the URL; another body is a 415.
 - **Custom SearchParameters** use a FHIRPath subset (paths, `|`, `ofType`/`as`,
