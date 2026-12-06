@@ -27,7 +27,16 @@ A change to any of the following requires a **major** version.
   is supported later, it is told apart by its body; the NDJSON form stays.
 - Subscriptions: rest-hook delivery and the `/ws` WebSocket channel.
 - Status codes for a given request — what succeeds stays a success, what is a 4xx stays a
-  4xx of the same meaning.
+  4xx of the same meaning. Where the specification leaves a choice, sazare's is part of
+  this (checked case by case against http.html and HAPI FHIR: `ci/http_compare.py`):
+  - a body refused for what it holds (validation, declared profiles) is a 400; 422 is
+    only a JSON Patch that can't be applied or that changes the resource's id (http.html
+    allows either and "there's no expectation that servers will tightly adhere to this
+    differentiation");
+  - a delete answers 204, the resource there or not;
+  - a conditional reference that matches nothing is a 412, in a transaction or not.
+  - a conditional update, patch or delete with one match is made against the version its
+    criteria found: a write to it in between is a 412.
 - Search semantics: how each parameter type, modifier and prefix matches (comma-separated
   alternatives each with their own prefix; quantities compared in the units as written);
   `+` decoding; chaining, `_has`, `_include` / `_revinclude`; sort order by the requested
@@ -100,6 +109,11 @@ These may change in any release:
   order of an unsorted search). Ask for the order you need with `_sort`; in practice it is
   insertion order.
 - **Unit conversion for quantities** may be added, as an option that is off by default.
+- **Conditional reads.** `If-None-Match` and `If-Modified-Since` are answered with the
+  resource today (the CapabilityStatement says `conditionalRead: not-supported`); a 304
+  may be added, so a client that sends them must take a 304.
+- **A body without `Content-Type`** is read as JSON today. Send `application/fhir+json`
+  (or a JSON Patch's, or NDJSON's); a type sazare doesn't take is a 415.
 - **A conditional create, or a second match, made between a conditional interaction's
   search and its write.** A conditional update, patch or delete with one match is made
   against the version its criteria found (a write in between is a 412); one with no match

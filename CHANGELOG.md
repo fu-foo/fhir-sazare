@@ -22,6 +22,15 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   no `=` at all (`?family`) is still a 400 (0.28.0): a body sent without Content-Type that
   isn't a form reads as such a name, and must not become a search for everything.
 
+### Changed
+- The CapabilityStatement says `conditionalRead: not-supported` for every type (it said
+  nothing): If-None-Match and If-Modified-Since are answered with the resource, no 304.
+- STABILITY.md writes down sazare's answers where the specification leaves a choice: a
+  body refused for what it holds is a 400 (422 only for a JSON Patch that can't apply or
+  changes the id); a delete is a 204; a conditional reference matching nothing is a 412.
+  Not promised (What is not covered): no 304 for a conditional read (one may be added),
+  and a body without Content-Type read as JSON.
+
 ### Checks
 - REST answers are compared with the specification and HAPI FHIR (CI's `http` job,
   `ci/http_compare.py`, design/http-compare.md): 87 cases (create, read, vread, HEAD,
