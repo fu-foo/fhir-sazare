@@ -3397,6 +3397,8 @@ async fn test_history_parameters() {
     // An empty value is no parameter; _format is the server's.
     let (s, b) = hist("?_count=&_format=json".into()).await;
     assert_eq!((s, versions(&b).len()), (200, 4));
+}
+
 /// Conditional update and delete with one match, at the same time as other
 /// writes to the match: each is made against the version its criteria found,
 /// so a write in between is a 412, never a write over what no longer matched or
