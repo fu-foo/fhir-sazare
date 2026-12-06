@@ -493,20 +493,29 @@ pub async fn patch_resource(
     let audit_ctx = AuditContext::from_request(&request);
     let auth_user = request.extensions().get::<AuthUser>().cloned();
     let (headers, patch_body) = extract_body(request).await?;
-    patch_by_id(state, resource_type, id, headers, patch_body, audit_ctx, auth_user).await
+    patch_by_id(state, PatchTarget { resource_type, id, found: None }, headers, patch_body, audit_ctx, auth_user).await
+}
+
+/// What a JSON Patch applies to: `Type/id`, and for a conditional patch the
+/// version its criteria found (applied to that one or refused, 412, as an
+/// If-Match would make it).
+pub(crate) struct PatchTarget {
+    pub resource_type: String,
+    pub id: String,
+    pub found: Option<String>,
 }
 
 /// A JSON Patch applied to `Type/id`: by its id, or by the one a conditional
 /// PATCH's search found (`conditional::conditional_patch`).
 pub(crate) async fn patch_by_id(
     state: Arc<AppState>,
-    resource_type: String,
-    id: String,
+    target: PatchTarget,
     headers: axum::http::HeaderMap,
     patch_body: Value,
     audit_ctx: AuditContext,
     auth_user: Option<AuthUser>,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
+    let PatchTarget { resource_type, id, found } = target;
     // JSON Patch only: a FHIRPath Patch (a Parameters resource,
     // application/fhir+json) would fail as "invalid JSON Patch".
     let media = headers
@@ -573,6 +582,17 @@ pub(crate) async fn patch_by_id(
 
         let current_ver_str = extract_version(&resource).unwrap_or_else(|| "0".to_string());
 
+        if let Some(ref expected) = found
+            && expected != &current_ver_str
+        {
+            return Err((
+                StatusCode::PRECONDITION_FAILED,
+                Json(json!(OperationOutcome::error(
+                    IssueType::Conflict,
+                    format!("{resource_type}/{id} changed after the criteria matched it; send the request again")
+                ))),
+            ));
+        }
         if let Some(ref expected) = if_match
             && expected != &current_ver_str
         {
@@ -670,7 +690,7 @@ pub(crate) async fn patch_by_id(
         // stored, then apply the patch to the new current version (an If-Match
         // named one no longer current: 412).
         restore_index(&state, &resource_type, &id).await;
-        if if_match.is_some() {
+        if if_match.is_some() || found.is_some() {
             return Err((
                 StatusCode::PRECONDITION_FAILED,
                 Json(json!(OperationOutcome::error(IssueType::Conflict, "Version conflict: the resource changed meanwhile"))),

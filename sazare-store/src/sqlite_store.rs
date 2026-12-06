@@ -426,6 +426,28 @@ impl SqliteStore {
         Ok(deleted)
     }
 
+    /// Delete a resource only if its current version is still `expected`
+    /// (compare-and-delete, under the writer lock as `put_with_version_cas`):
+    /// `false` without deleting when it changed, vanished or isn't there.
+    pub fn delete_if_version(&self, resource_type: &str, id: &str, expected: &str) -> Result<bool> {
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        let current: Option<String> = tx
+            .query_row(
+                "SELECT json_extract(value, '$.meta.versionId') FROM resources WHERE resource_type = ? AND id = ?",
+                params![resource_type, id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten();
+        if current.as_deref() != Some(expected) {
+            return Ok(false);
+        }
+        let deleted = delete_in(&tx, resource_type, id)?;
+        tx.commit()?;
+        Ok(deleted)
+    }
+
     /// The newest version in the history (for a deleted resource: the record
     /// of its delete, which holds what it was).
     pub fn latest_version(&self, resource_type: &str, id: &str) -> Result<Option<Vec<u8>>> {
