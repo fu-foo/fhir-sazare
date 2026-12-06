@@ -25,16 +25,24 @@ pub async fn validate(
 ) -> Result<Response, (StatusCode, Json<Value>)> {
     // The `profile` to validate against may arrive as a query parameter
     // (`?profile=URL`) — capture it before the body is consumed.
-    let query_profile = request
-        .uri()
-        .query()
-        .and_then(|q| {
-            q.split('&')
-                .filter_map(|p| p.split_once('='))
-                .find(|(k, _)| *k == "profile")
-                .map(|(_, v)| v.to_string())
-        })
-        .and_then(|v| urldecode(&v));
+    // `profile` is the one parameter taken (in the URL or the Parameters body);
+    // anything else is refused, never ignored: `mode` (create, update, delete)
+    // and unknown names were dropped, and the resource validated as if they
+    // weren't there.
+    let refused = |msg: String| (StatusCode::BAD_REQUEST, Json(json!(OperationOutcome::error(IssueType::NotSupported, msg))));
+    let mut query_profile = None;
+    let pairs: Vec<(String, String)> = serde_urlencoded::from_str(request.uri().query().unwrap_or(""))
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(json!(OperationOutcome::error(IssueType::Invalid, format!("The query: {e}"))))))?;
+    for (name, value) in pairs {
+        match name.as_str() {
+            _ if value.is_empty() => {}
+            "_format" | "_pretty" => {}
+            "profile" if query_profile.is_none() => query_profile = Some(value),
+            "profile" => return Err(refused("profile is given twice: $validate checks against one profile".into())),
+            "mode" => return Err(refused(format!("mode={value} is not supported: $validate checks the resource as a write would"))),
+            _ => return Err(refused(format!("'{name}' is not a parameter of $validate (profile)"))),
+        }
+    }
 
     let body = request
         .into_body();
@@ -57,11 +65,17 @@ pub async fn validate(
     })?;
 
     // The profile may also be supplied as a Parameters `profile` parameter.
-    let param_profile = if value.get("resourceType").and_then(|v| v.as_str()) == Some("Parameters") {
-        extract_profile_from_parameters(&value)
-    } else {
-        None
-    };
+    let wrapped = value.get("resourceType").and_then(|v| v.as_str()) == Some("Parameters");
+    if wrapped {
+        for p in value.get("parameter").and_then(|p| p.as_array()).into_iter().flatten() {
+            match p.get("name").and_then(|n| n.as_str()).unwrap_or("") {
+                "resource" | "profile" => {}
+                "mode" => return Err(refused("The parameter mode is not supported: $validate checks the resource as a write would".into())),
+                other => return Err(refused(format!("The parameter '{other}' is not one of $validate's (resource, profile)"))),
+            }
+        }
+    }
+    let param_profile = if wrapped { extract_profile_from_parameters(&value) } else { None };
 
     // If wrapped in Parameters, extract the resource parameter
     let mut resource = if value.get("resourceType").and_then(|v| v.as_str()) == Some("Parameters") {
@@ -141,32 +155,6 @@ pub async fn validate(
             Ok((StatusCode::OK, Json(json!(outcome))).into_response())
         }
     }
-}
-
-/// Minimal percent-decoding for the `profile` query value (covers `%XX` escapes).
-fn urldecode(s: &str) -> Option<String> {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'%' if i + 2 < bytes.len() => {
-                let hi = (bytes[i + 1] as char).to_digit(16)?;
-                let lo = (bytes[i + 2] as char).to_digit(16)?;
-                out.push((hi * 16 + lo) as u8);
-                i += 3;
-            }
-            b'+' => {
-                out.push(b' ');
-                i += 1;
-            }
-            c => {
-                out.push(c);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8(out).ok()
 }
 
 /// Extract a `profile` (valueUri/valueCanonical) from a Parameters wrapper.
