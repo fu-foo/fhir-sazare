@@ -66,6 +66,28 @@ pub(super) async fn process_transaction(
         }
     }
 
+    // Two conditional creates with one condition: finding nothing, both were
+    // created, a duplicate where the condition was there to prevent one. http.html
+    // says nothing of it; refused whether or not they find something, as HAPI
+    // FHIR (8.12) does, so the answer doesn't depend on what is stored.
+    let mut conditions: HashMap<(&str, &str), usize> = HashMap::new();
+    for (i, entry) in entries.iter().enumerate() {
+        if entry.method == "POST"
+            && let Some(query) = &entry.if_none_exist
+            && let Some(first) = conditions.insert((entry.resource_type.as_str(), query.as_str()), i)
+        {
+            let outcome = OperationOutcome::error(
+                IssueType::Invalid,
+                format!(
+                    "entry[{first}] and entry[{i}] are conditional creates of {}?{query}: one condition in a transaction once (else the resource is created twice)",
+                    entry.resource_type
+                ),
+            );
+            audit::log_operation_error(audit_ctx, "TRANSACTION", "Bundle", None, "One conditional create twice in a transaction", &state.audit);
+            return (StatusCode::BAD_REQUEST, Json(json!(outcome))).into_response();
+        }
+    }
+
     // Phase 2: Assign IDs for POST entries and build reference map
     let mut ref_map: HashMap<String, String> = HashMap::new();
     let mut assigned: Vec<(String, String)> = Vec::with_capacity(entries.len());
@@ -159,6 +181,36 @@ pub(super) async fn process_transaction(
             _ => unreachable!(),
         };
         assigned.push((entry.resource_type.clone(), id));
+    }
+
+    // A resource appears in a transaction once (http.html: "If any resource
+    // identities (including resolved identities from conditional update/delete)
+    // overlap in steps 1-3, then the transaction SHALL fail"): two PUTs of one
+    // id were stored as two versions, the last one winning. Each entry that
+    // writes (PUT, DELETE) is counted, a DELETE of what the caller can't see
+    // too: counted only when visible, two DELETEs of one id would answer 400 or
+    // 200 by whether another patient's resource is there. A conditional create
+    // that matched writes nothing: what it found is counted against the PUTs and
+    // DELETEs (one of them would change it), not against another create that
+    // found the same (that names it twice, and writes it no times).
+    let mut written: HashMap<(&str, &str), usize> = HashMap::new();
+    let mut found: Vec<(usize, (&str, &str))> = Vec::new();
+    for (i, (rt, id)) in assigned.iter().enumerate() {
+        let key = (rt.as_str(), id.as_str());
+        let clash = if conditional_existing[i].is_some() {
+            found.push((i, key));
+            written.get(&key).copied()
+        } else {
+            written.insert(key, i).or_else(|| found.iter().find(|(_, k)| *k == key).map(|(f, _)| *f))
+        };
+        if let Some(first) = clash {
+            let outcome = OperationOutcome::error(
+                IssueType::Invalid,
+                format!("entry[{first}] and entry[{i}] are both {rt}/{id}: a resource may appear in a transaction once"),
+            );
+            audit::log_operation_error(audit_ctx, "TRANSACTION", "Bundle", None, "A resource twice in a transaction", &state.audit);
+            return (StatusCode::BAD_REQUEST, Json(json!(outcome))).into_response();
+        }
     }
 
     // Phase 3: Resolve urn:uuid references in all resources (conditional
@@ -319,8 +371,8 @@ pub(super) async fn process_transaction(
 
     // Phase 5: Update indices (outside SQLite transaction — separate DB)
     // Each resource the transaction touched gets the index of what is now
-    // stored: entries may touch one resource twice (PUT, then DELETE), and
-    // deletes first then writes would leave a deleted one in the index.
+    // stored (a resource appears once, checked above; read from the store
+    // all the same, so the index can only follow what was written).
     {
         let mut touched: Vec<(&String, &String)> = Vec::new();
         for (rt, id) in deleted_for_index.iter().map(|(r, i)| (r, i)).chain(resources_for_index.iter().map(|(r, i, _)| (r, i))) {

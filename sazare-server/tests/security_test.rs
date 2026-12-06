@@ -732,16 +732,17 @@ async fn a_patient_token_reaches_no_other_patient_through_the_newer_paths() {
 
 /// The compartment check sees the id the server stores: a POST's body id is
 /// ignored (a new id is assigned), so a patient token can't create a Patient
-/// by naming its own id in the body; a PUT without a body id is checked by
-/// the URL's id. A transaction's urn:uuid references to oneself are resolved
-/// before the check.
+/// by naming its own id in the body; a PUT's body carries the URL's id (one
+/// without is a 400, whoever sends it). A transaction's urn:uuid references to
+/// oneself are resolved before the check.
 #[tokio::test]
 async fn compartment_checks_see_the_stored_id() {
     let (c, t, _dir) = two_patients().await;
     let (s, b) = c.send(reqwest::Method::POST, "/Patient", &t, Some(json!({"resourceType": "Patient", "id": "p1"}))).await;
     assert_eq!(s, 403, "a new Patient is outside the token's compartment: {b}");
-    // PUT of one's own Patient with no id in the body.
-    assert_eq!(c.put("/Patient/p1", &t, json!({"resourceType": "Patient", "gender": "female"})).await, 200);
+    // PUT of one's own Patient; with no id in the body, a 400 (http.html, update).
+    assert_eq!(c.put("/Patient/p1", &t, json!({"resourceType": "Patient", "id": "p1", "gender": "female"})).await, 200);
+    assert_eq!(c.put("/Patient/p1", &t, json!({"resourceType": "Patient", "gender": "female"})).await, 400);
     // A transaction creating an Observation for oneself through a urn:uuid
     // reference is allowed (it's resolved before the check)... here the
     // reference is to Patient/p1 directly, and via urn to a PUT of p1.

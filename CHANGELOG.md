@@ -17,6 +17,21 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   stored creates it (a patient-scoped token's doesn't), which the statement left out.
 
 ### Behavior changes
+- **A PUT's body carries the URL's id; with none, a 400.** `PUT /Patient/x` with a body
+  that had no `id` was stored as `Patient/x` (201 or 200). http.html (update): "If no id
+  element is provided, or the id disagrees with the id in the URL, the server SHALL
+  respond with an HTTP 400". The same for a PUT entry in a transaction or batch. A
+  conditional update's body may still leave the id out, as http.html allows.
+- **A transaction that names one resource twice is a 400.** Two PUTs of one id stored two
+  versions, the last one winning; a PUT and a DELETE of one id did both. http.html: "If
+  any resource identities … overlap in steps 1-3, then the transaction SHALL fail". This
+  counts PUTs and DELETEs, and the resource a conditional create found against them. Two
+  conditional creates with one condition are refused too, whether they find something or
+  not: finding nothing, both were created, the duplicate the condition was there to
+  prevent (http.html says nothing of it; HAPI FHIR refuses two such entries sent without a
+  `fullUrl`). Two conditions that find one resource still answer 200 each. HAPI FHIR
+  (8.12), sent the same requests, answers 400 to a PUT with no id and to two PUTs of one
+  id, and lets a PUT and a DELETE of one id both run.
 - **An unknown search parameter is a 400 in a conditional create, update or delete and
   in a conditional reference, as in a search.** Only a search and a Subscription's
   criteria checked it: a conditional create or update took `bogus=1` as matching nothing
@@ -46,6 +61,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   ask nothing, and an empty form is a search with no criteria.
 
 ### Checks
+- Inferno's US Core runs list a second outside cause: since 2026-12-06 (between 01:19Z and
+  07:47Z), tx.fhir.org refuses a request that sends the CDC Race & Ethnicity code system
+  as a tx-resource, as the kit's validator does when it checks the seed Patient's race and
+  ethnicity, so the Patient profile test fails and each type's "MustSupport references …
+  are valid" test that reaches the Patient skips (44 in each suite). Listed in
+  `ci/inferno_summary.py` KNOWN with the server's words; a title may now name several
+  tests (`many`), each passing or ending as listed, and the entry goes stale when none
+  does. Asked directly, tx.fhir.org finds the codes in their value sets, and the offline
+  check in the same job (the pinned validator, no terminology server) still validates
+  every resource.
 - The two downloads 0.27.11 left out try again as the others do (`--retry 5
   --retry-delay 15`): the IG packages in `examples/ig/setup.sh` (CI's JP Core job takes
   JP Core from jpfhir.jp through it; it had no `--retry` at all), and the list of HAPI's
