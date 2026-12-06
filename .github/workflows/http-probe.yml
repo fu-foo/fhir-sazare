@@ -1,0 +1,41 @@
+# Draft (8合目): the same REST requests (ci/http_probe.py) to sazare and to the
+# pinned HAPI, their answers side by side. Not a check yet: nothing is judged,
+# the answers are in the step summary and the artifact.
+name: HTTP probe
+
+on:
+  pull_request:
+    paths:
+      - ci/http_probe.py
+      - .github/workflows/http-probe.yml
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: HAPI
+        # The image and configuration the search comparison pins (ci.yml, ci/hapi/).
+        run: |
+          docker run -d --name hapi -p 18090:8080 -e TZ=UTC -e JAVA_TOOL_OPTIONS=-Duser.timezone=UTC \
+            -v "$PWD/ci/hapi:/config:ro" "hapiproject/hapi:v8.12.0-2" \
+            --spring.config.additional-location=file:/config/application.yaml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - name: Probe
+        run: |
+          printf 'server:\n  port: 18080\nauth:\n  enabled: false\nstorage:\n  data_dir: "%s/data"\nlog:\n  level: "warn"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/config.yaml"
+          target/release/sazare-server start --config "$RUNNER_TEMP/config.yaml"
+          for i in $(seq 120); do curl -sf -o /dev/null http://127.0.0.1:18090/fhir/metadata && break; sleep 3; done
+          curl -sf -o /dev/null http://127.0.0.1:18090/fhir/metadata || (docker logs --tail 80 hapi; exit 1)
+          mkdir -p "$RUNNER_TEMP/probe"
+          python3 ci/http_probe.py http://127.0.0.1:18080 "$RUNNER_TEMP/probe/sazare.json"
+          python3 ci/http_probe.py http://127.0.0.1:18090/fhir "$RUNNER_TEMP/probe/hapi.json"
+          python3 ci/http_probe.py table "$RUNNER_TEMP/probe/sazare.json" "$RUNNER_TEMP/probe/hapi.json" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: http-probe
+          path: ${{ runner.temp }}/probe
