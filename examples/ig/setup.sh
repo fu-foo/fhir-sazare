@@ -51,7 +51,7 @@ fetch() {
   echo "=== $url"
   rm -rf "$DIR/.ig/$n"
   mkdir -p "$DIR/.ig/$n"
-  curl -fsSL -o "$DIR/.ig/$n/package.tgz" "$url"
+  curl -fsSL --retry 5 --retry-delay 15 -o "$DIR/.ig/$n/package.tgz" "$url"
   tar xzf "$DIR/.ig/$n/package.tgz" -C "$DIR/.ig/$n"
 }
 # copy <glob-prefix> <n> <dest>
