@@ -391,6 +391,24 @@ def _():
     put(nid("cp2a"), ident=nid("cp2")); put(nid("cp2b"), ident=nid("cp2"))
     return cp(nid("cp2"))
 
+# ---- conditional, with result parameters only (no criterion) ----
+@case("cond-delete-count-only", "conditional delete")
+def _():
+    put(nid("cdc"))
+    return send("DELETE", "/Patient?_count=1")
+
+@case("cond-patch-format-only", "conditional patch")
+def _():
+    return send("PATCH", "/Patient?_format=json", PATCH, ctype="application/json-patch+json")
+
+@case("cond-update-sort-only", "conditional update")
+def _():
+    return send("PUT", "/Patient?_sort=family", pat())
+
+@case("cond-create-count-only", "conditional create")
+def _():
+    return send("POST", "/Patient", pat(), headers={"If-None-Exist": "_count=1"})
+
 # ---- search ----
 @case("search-get", "search")
 def _():
