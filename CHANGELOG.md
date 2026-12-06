@@ -4,6 +4,17 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Behavior changes
+- **A search parameter with an empty value is ignored.** search.html: "Empty parameters are
+  not an error - they are just ignored by the server". `family=` matched only a family
+  equal to nothing, so none; `value-quantity=` and `_count=` were a 400. Now each is as
+  if absent. A conditional create, update, delete or patch whose parameters are all empty
+  holds no criterion, so it is refused (400), not matched against everything. A name with
+  no `=` at all (`?family`) is still a 400 (0.28.0): a body sent without Content-Type that
+  isn't a form reads as such a name, and must not become a search for everything.
+
 ## 0.28.0 — 2026-12-06
 
 ### Added
