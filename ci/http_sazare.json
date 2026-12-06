@@ -121,7 +121,11 @@
  },
  "patch-changes-id": {
   "status": 422,
-  "issue": "processing"
+  "issue": "processing",
+  "after": [
+   "1",
+   404
+  ]
  },
  "delete": {
   "status": 204,
@@ -173,7 +177,11 @@
  },
  "cond-update-one-id-differs": {
   "status": 400,
-  "issue": "invalid"
+  "issue": "invalid",
+  "after": [
+   "1",
+   404
+  ]
  },
  "cond-update-many": {
   "status": 412,
@@ -193,7 +201,11 @@
  },
  "cond-delete-many": {
   "status": 412,
-  "issue": "multiple-matches"
+  "issue": "multiple-matches",
+  "after": [
+   200,
+   200
+  ]
  },
  "cond-delete-count-only": {
   "status": 400,
@@ -229,7 +241,8 @@
  },
  "search-empty-value": {
   "status": 200,
-  "issue": null
+  "issue": null,
+  "after": 1
  },
  "search-name-no-value": {
   "status": 400,
@@ -283,13 +296,126 @@
   "status": 201,
   "issue": null
  },
+ "history-instance": {
+  "status": 200,
+  "issue": null,
+  "after": [
+   [
+    "PUT",
+    true,
+    "4"
+   ],
+   [
+    "DELETE",
+    false,
+    "3"
+   ],
+   [
+    "PUT",
+    true,
+    "2"
+   ],
+   [
+    "PUT",
+    true,
+    "1"
+   ]
+  ]
+ },
+ "history-unknown": {
+  "status": 404,
+  "issue": "not-found"
+ },
+ "history-count": {
+  "status": 200,
+  "issue": null,
+  "after": [
+   1,
+   true
+  ]
+ },
+ "history-since": {
+  "status": 200,
+  "issue": null,
+  "after": [
+   "2"
+  ]
+ },
+ "history-param-twice": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "history-unknown-param": {
+  "status": 400,
+  "issue": "not-supported"
+ },
+ "history-type": {
+  "status": 404,
+  "issue": "not-supported"
+ },
+ "history-bundle-to-base": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "prefer-minimal": {
+  "status": 201,
+  "issue": null,
+  "after": "no body"
+ },
+ "prefer-representation": {
+  "status": 201,
+  "issue": null,
+  "after": "Patient"
+ },
+ "prefer-operationoutcome": {
+  "status": 201,
+  "issue": "informational",
+  "after": "OperationOutcome"
+ },
+ "head-search": {
+  "status": 200,
+  "issue": null,
+  "after": ""
+ },
+ "vread-if-none-match": {
+  "status": 200,
+  "issue": null
+ },
+ "capability": {
+  "status": 200,
+  "issue": null,
+  "after": {
+   "versioning": "versioned",
+   "readHistory": true,
+   "updateCreate": true,
+   "conditionalCreate": true,
+   "conditionalRead": "not-supported",
+   "conditionalUpdate": true,
+   "conditionalDelete": "single",
+   "interaction": [
+    "create",
+    "delete",
+    "history-instance",
+    "patch",
+    "read",
+    "search-type",
+    "update",
+    "vread"
+   ],
+   "system": [
+    "batch",
+    "transaction"
+   ]
+  }
+ },
  "transaction": {
   "status": 200,
   "issue": null
  },
  "transaction-one-fails": {
   "status": 400,
-  "issue": "structure"
+  "issue": "structure",
+  "after": 404
  },
  "transaction-same-identity-twice": {
   "status": 400,
@@ -309,15 +435,18 @@
  },
  "transaction-two-cond-creates-no-match": {
   "status": 400,
-  "issue": "invalid"
+  "issue": "invalid",
+  "after": 0
  },
  "transaction-two-cond-creates-one-match": {
   "status": 400,
-  "issue": "invalid"
+  "issue": "invalid",
+  "after": 1
  },
  "transaction-two-cond-creates-fullurl": {
   "status": 400,
-  "issue": "invalid"
+  "issue": "invalid",
+  "after": 0
  },
  "transaction-cond-create-match-and-put": {
   "status": 400,
@@ -337,7 +466,8 @@
  },
  "batch-one-fails": {
   "status": 200,
-  "issue": null
+  "issue": null,
+  "after": 200
  },
  "bundle-collection-to-base": {
   "status": 400,
