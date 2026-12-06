@@ -553,6 +553,17 @@ mod tests {
         assert!(result.unwrap_err().contains("'nonexistent' is not a search parameter"));
     }
 
+    /// The criteria are read as any query: `_text` / `_content` are search
+    /// parameters (they were refused, looked up in the type's own list).
+    #[test]
+    fn test_full_text_in_criteria() {
+        for criteria in ["Observation?_content=apple", "Observation?_text=apple"] {
+            let mut sub = valid_subscription();
+            sub["criteria"] = json!(criteria);
+            assert_eq!(validate_subscription(&sub, &registry()), Ok(()), "{criteria}");
+        }
+    }
+
     #[test]
     fn test_unsupported_channel_type() {
         let mut sub = valid_subscription();

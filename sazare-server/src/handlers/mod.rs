@@ -15,6 +15,17 @@ use serde_json::Value;
 use sazare_core::SearchParamRegistry;
 use sazare_store::{IndexBuilder, SearchIndex};
 
+/// The 400 for a query the parser refused, the same from every path that reads
+/// one (a search, a conditional create, update, delete, patch): something this
+/// server doesn't do (`_filter`, `:text`, an unknown parameter) is
+/// `not-supported`, a malformed value `invalid`. (Classified by the parser's
+/// words: its errors are strings.)
+pub fn query_refused(e: String) -> (StatusCode, Json<Value>) {
+    use sazare_core::operation_outcome::IssueType;
+    let code = if e.contains("not supported") || e.contains("not a search parameter") { IssueType::NotSupported } else { IssueType::Invalid };
+    (StatusCode::BAD_REQUEST, Json(serde_json::json!(sazare_core::OperationOutcome::error(code, e))))
+}
+
 /// Extract version from meta for ETag
 pub fn extract_version(resource: &Value) -> Option<String> {
     resource
