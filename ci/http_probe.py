@@ -231,7 +231,8 @@ def _():
 
 @case("update-if-match-stale", "update")
 def _():
-    put(nid("ims")); put(nid("ims"))
+    # The second PUT changes the content: a server may keep the version for an identical one.
+    put(nid("ims")); put(nid("ims"), family="Two")
     return send("PUT", f"/Patient/{nid('ims')}", pat(nid("ims")), headers={"If-Match": 'W/"1"'})
 
 @case("update-invalid", "update")
@@ -253,7 +254,7 @@ def _():
 
 @case("patch-if-match-stale", "patch")
 def _():
-    put(nid("pas")); put(nid("pas"))
+    put(nid("pas")); put(nid("pas"), family="Two")
     return send("PATCH", f"/Patient/{nid('pas')}", PATCH, ctype="application/json-patch+json",
                 headers={"If-Match": 'W/"1"'})
 
@@ -272,8 +273,10 @@ def _():
 @case("patch-changes-id", "patch")
 def _():
     put(nid("pid"))
-    return send("PATCH", f"/Patient/{nid('pid')}", [{"op": "replace", "path": "/id", "value": "other"}],
-                ctype="application/json-patch+json")
+    r = send("PATCH", f"/Patient/{nid('pid')}", [{"op": "replace", "path": "/id", "value": "other"}],
+             ctype="application/json-patch+json")
+    r["after"] = [send("GET", f"/Patient/{nid('pid')}").get("versionId"), send("GET", "/Patient/other")["status"]]
+    return r
 
 # ---- delete ----
 @case("delete", "delete")
@@ -340,7 +343,9 @@ def _():
 @case("cond-update-one-id-differs", "conditional update")
 def _():
     put(nid("cu1d"), ident=nid("cu1d"))
-    return cu(nid("cu1d"), pat(nid("other-cu1d"), ident=nid("cu1d")))
+    r = cu(nid("cu1d"), pat(nid("other-cu1d"), ident=nid("cu1d")))
+    r["after"] = [send("GET", f"/Patient/{nid('cu1d')}").get("versionId"), send("GET", f"/Patient/{nid('other-cu1d')}")["status"]]
+    return r
 
 @case("cond-update-many", "conditional update")
 def _():
