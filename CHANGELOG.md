@@ -6,6 +6,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Behavior changes
+- **`$validate` takes `profile` and refuses anything else.** It read only `profile` from
+  the URL and the Parameters body, and dropped the rest: `mode=delete` (or create,
+  update), a second `profile` or an unknown name were answered as if they weren't there.
+  Now each is a 400 that says so (`mode` is not supported: `$validate` checks the
+  resource as a write would). An empty value, `_format` and `_pretty` are as before.
+
 ### Checks
 - STABILITY.md names, for each REST promise, what checks it in CI (the REST comparison's
   case groups, the search comparison, the tests by name); a promise with nothing named is
