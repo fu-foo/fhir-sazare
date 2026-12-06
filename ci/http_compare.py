@@ -75,7 +75,48 @@ def issue(answer):
 
 
 def recorded_of(answer):
-    return {"status": answer.get("status"), "issue": issue(answer)}
+    out = {"status": answer.get("status"), "issue": issue(answer)}
+    if "after" in answer:
+        out["after"] = answer["after"]
+    return out
+
+
+def ok(results, case, *statuses):
+    return results.get(case, {}).get("status") in statuses
+
+
+# What the CapabilityStatement says, against what the cases answered (design §8):
+# a claim the behaviour doesn't keep, or a behaviour it doesn't claim.
+def capability_problems(results):
+    cap = (results.get("capability") or {}).get("after") or {}
+    if not cap:
+        return ["capability: no CapabilityStatement read"]
+    checks = [
+        ("updateCreate", (cap.get("updateCreate") is True) == ok(results, "update-as-create", 201),
+         "updateCreate vs a PUT to a new id"),
+        ("conditionalCreate", (cap.get("conditionalCreate") is True) == (ok(results, "cond-create-none", 201)
+                                                                       and ok(results, "cond-create-one", 200)),
+         "conditionalCreate vs If-None-Exist"),
+        ("conditionalUpdate", (cap.get("conditionalUpdate") is True) == ok(results, "cond-update-one", 200),
+         "conditionalUpdate vs PUT ?criteria"),
+        ("conditionalDelete", {"single": ok(results, "cond-delete-many", 412) and ok(results, "cond-delete-one", 200, 204),
+                               "multiple": ok(results, "cond-delete-many", 200, 204),
+                               "not-supported": not ok(results, "cond-delete-one", 200, 204, 202)}
+         .get(cap.get("conditionalDelete"), False), "conditionalDelete vs DELETE ?criteria"),
+        ("conditionalRead", (cap.get("conditionalRead") in (None, "not-supported")) == ok(results, "read-if-none-match", 200),
+         "conditionalRead vs If-None-Match"),
+        ("patch", ("patch" in cap.get("interaction", [])) == ok(results, "patch", 200), "interaction patch vs PATCH"),
+        ("history-instance", ("history-instance" in cap.get("interaction", [])) == ok(results, "history-instance", 200),
+         "interaction history-instance vs _history"),
+        ("history-type", ("history-type" in cap.get("interaction", [])) == ok(results, "history-type", 200),
+         "interaction history-type vs /Patient/_history"),
+        ("transaction", ("transaction" in cap.get("system", [])) == ok(results, "transaction", 200),
+         "system interaction transaction"),
+        ("batch", ("batch" in cap.get("system", [])) == ok(results, "batch-one-fails", 200, 400),
+         "system interaction batch"),
+    ]
+    return [f"capability:{name}: {what} disagree ({cap.get(name, cap.get('interaction'))})"
+            for name, agrees, what in checks if not agrees]
 
 
 def judge(sazare_path, hapi_path, baseline_path=None):
@@ -108,7 +149,16 @@ def judge(sazare_path, hapi_path, baseline_path=None):
         agree += same
         allowed_differs += (not same and not hw)
         rows.append((case, a, b, "" if same else ("HAPI listed" if hw else "both allowed")))
-    stale = sorted(set(KNOWN_HAPI_DIFFS) - set(http_reference.RULES))
+    # The CapabilityStatement against the answers: sazare's must agree; HAPI's
+    # disagreements are listed (KNOWN_HAPI_DIFFS, "capability:<element>").
+    for w in capability_problems(s):
+        wrong.append(f"sazare {w}")
+    hapi_cap = {w.split(":")[0] + ":" + w.split(":")[1] for w in capability_problems(h)}
+    for key in sorted(hapi_cap - set(KNOWN_HAPI_DIFFS)):
+        wrong.append(f"HAPI {key}: the CapabilityStatement and the answers disagree (not in KNOWN_HAPI_DIFFS)")
+    for key in sorted(k for k in KNOWN_HAPI_DIFFS if k.startswith("capability:") and k not in hapi_cap):
+        wrong.append(f"{key}: listed in KNOWN_HAPI_DIFFS, but HAPI's CapabilityStatement agrees now")
+    stale = sorted(k for k in set(KNOWN_HAPI_DIFFS) - set(http_reference.RULES) if not k.startswith("capability:"))
     wrong += [f"{c}: in KNOWN_HAPI_DIFFS, no such case" for c in stale]
     stale = sorted(set(recorded) - set(http_reference.RULES))
     wrong += [f"{c}: in ci/http_sazare.json, no such case" for c in stale]
@@ -124,7 +174,7 @@ def judge(sazare_path, hapi_path, baseline_path=None):
     print(f"REST answers: {len(rows)} cases judged against the reference (ci/http_reference.py), "
           f"{len(http_reference.READINGS)} readings")
     print(f"- sazare: every answer as the reference allows and as recorded, or below: "
-          f"{sum(1 for w in wrong if ': sazare ' in w)} not")
+          f"{sum(1 for w in wrong if ': sazare ' in w or w.startswith('sazare capability'))} not")
     print(f"- HAPI FHIR: {len(rows) - len(KNOWN_HAPI_DIFFS)} as the reference allows, {len(KNOWN_HAPI_DIFFS)} listed "
           f"differences (KNOWN_HAPI_DIFFS)")
     print(f"- the same status on both: {agree}; different, both allowed: {allowed_differs}\n")
@@ -211,6 +261,25 @@ def send(method, path, body=None, headers=None, ctype=FHIR, raw=None):
                 locs = [(e.get("response") or {}).get("location") for e in j.get("entry", [])]
                 if any(locs):
                     out["locations"] = locs
+                if j.get("type") == "history":
+                    # Each entry: its request's method, whether it holds a
+                    # resource, and its version (from the ETag).
+                    out["history"] = [
+                        [(e.get("request") or {}).get("method"), "resource" in e,
+                         ((e.get("response") or {}).get("etag") or "").strip('W/"')]
+                        for e in j.get("entry", [])
+                    ]
+                    out["links"] = sorted(l.get("relation") for l in j.get("link", []))
+            elif rt == "CapabilityStatement":
+                # What it says of Patient (every type is declared alike).
+                rest = (j.get("rest") or [{}])[0]
+                pt = next((r for r in rest.get("resource", []) if r.get("type") == "Patient"), {})
+                out["capability"] = {
+                    k: pt.get(k) for k in ("versioning", "readHistory", "updateCreate", "conditionalCreate",
+                                           "conditionalRead", "conditionalUpdate", "conditionalDelete")
+                }
+                out["capability"]["interaction"] = sorted(i.get("code") for i in pt.get("interaction", []))
+                out["capability"]["system"] = sorted(i.get("code") for i in rest.get("interaction", []))
             else:
                 out["id"] = j.get("id")
                 out["versionId"] = (j.get("meta") or {}).get("versionId")
@@ -533,6 +602,99 @@ def _():
 @case("cond-create-count-only", "conditional create")
 def _():
     return send("POST", "/Patient", pat(), headers={"If-None-Exist": "_count=1"})
+
+# ---- history (milestone 2) ----
+def made_four(pid):
+    """Create, update, delete and create again: four versions, one a delete."""
+    put(pid)
+    put(pid, family="Two")
+    send("DELETE", f"/Patient/{pid}")
+    put(pid, family="Three")
+
+@case("history-instance", "history")
+def _():
+    made_four(nid("hi"))
+    r = send("GET", f"/Patient/{nid('hi')}/_history")
+    r["after"] = r.get("history")
+    return r
+
+@case("history-unknown", "history")
+def _():
+    return send("GET", f"/Patient/{nid('hnone')}/_history")
+
+@case("history-count", "history")
+def _():
+    made_four(nid("hc"))
+    r = send("GET", f"/Patient/{nid('hc')}/_history?_count=1")
+    r["after"] = [len(r.get("history") or []), "next" in (r.get("links") or [])]
+    return r
+
+@case("history-since", "history")
+def _():
+    put(nid("hs"))
+    time.sleep(1.1)
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    time.sleep(1.1)
+    put(nid("hs"), family="Later")
+    r = send("GET", f"/Patient/{nid('hs')}/_history?_since={since}")
+    r["after"] = [v for _, _, v in (r.get("history") or [])]
+    return r
+
+@case("history-param-twice", "history")
+def _():
+    put(nid("h2"))
+    return send("GET", f"/Patient/{nid('h2')}/_history?_count=1&_count=2")
+
+@case("history-unknown-param", "history")
+def _():
+    put(nid("hu"))
+    return send("GET", f"/Patient/{nid('hu')}/_history?_bogus=1")
+
+@case("history-type", "history")
+def _():
+    return send("GET", "/Patient/_history")
+
+@case("history-bundle-to-base", "bundle")
+def _():
+    hb = nid("hb")
+    return tx([{"fullUrl": f"{BASE}/Patient/{hb}", "resource": pat(hb),
+                "request": {"method": "PUT", "url": f"Patient/{hb}"}, "response": {"status": "201"}}], "history")
+
+# ---- Prefer, HEAD, conditional read of a version, the CapabilityStatement ----
+def prefer(value):
+    r = send("POST", "/Patient", pat(), headers={"Prefer": f"return={value}"})
+    r["after"] = r.get("resourceType") or "no body"
+    return r
+
+@case("prefer-minimal", "create")
+def _():
+    return prefer("minimal")
+
+@case("prefer-representation", "create")
+def _():
+    return prefer("representation")
+
+@case("prefer-operationoutcome", "create")
+def _():
+    return prefer("OperationOutcome")
+
+@case("head-search", "search")
+def _():
+    put(nid("hd"), ident=nid("hd"))
+    r = send("HEAD", f"/Patient?identifier={urllib.parse.quote(SYS + '|' + nid('hd'))}")
+    r["after"] = r.get("body")
+    return r
+
+@case("vread-if-none-match", "vread")
+def _():
+    put(nid("vinm"))
+    return send("GET", f"/Patient/{nid('vinm')}/_history/1", headers={"If-None-Match": 'W/"1"'})
+
+@case("capability", "capability")
+def _():
+    r = send("GET", "/metadata")
+    r["after"] = r.get("capability")
+    return r
 
 # ---- search ----
 @case("search-get", "search")

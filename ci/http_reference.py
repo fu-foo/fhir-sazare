@@ -104,12 +104,32 @@ READINGS = {
         "refused (400), while family= is ignored. A body sent to POST _search without a "
         "Content-Type is read as a form, and one that isn't a form (JSON) reads as such a name: "
         "ignoring it would make that body a search for everything (the maintainer, 2026-12-06)."),
+    "history-param-once": (
+        "A history parameter given twice. http.html: 'Each of these parameters SHALL NOT appear "
+        "more than once' (of the client); what the server answers is unsaid. Taken: 400, the "
+        "request is not what http.html allows (rule 5: not answered as if one were there)."),
     "patch-identity": (
         "A JSON Patch that changes the resource's id. http.html: the patched result is "
         "'processed as an Update … all the version and error handling etc. apply', and an "
         "update whose id disagrees with the URL's is a 400. Taken: refused (400 or 422), "
         "nothing written."),
 }
+
+def history_shape(status, after):
+    """http.html, history: 'sorted with oldest versions last, and including deleted
+    resources'; 'If the entry.request.method is a PUT or a POST, the entry SHALL
+    contain a resource'. The case made four versions, the third a delete."""
+    if not after or len(after) != 4:
+        return f"{after!r}: want four entries"
+    versions = [int(v) for _, _, v in after if v.isdigit()]
+    if versions != sorted(versions, reverse=True) or len(versions) != 4:
+        return f"versions {[v for _, _, v in after]}: want newest first"
+    if not any(m == "DELETE" for m, _, _ in after):
+        return "no DELETE entry: deleted resources are included"
+    if any(m in ("PUT", "POST") and not has for m, has, _ in after):
+        return "a PUT or POST entry without its resource"
+    return None
+
 
 # The cases of ci/http_compare.py, by name.
 RULES = {
@@ -215,6 +235,31 @@ RULES = {
     "post-json-generic": Rule({201, 415}, "a create sent as application/json"),
     "post-no-content-type": Rule({201, 400, 415}, "a create without Content-Type: the specification says nothing "
                                                   "(sazare's answer is not promised: STABILITY.md)"),
+    # history
+    "history-instance": Rule({200}, "history: 'a Bundle with type set to history … sorted with oldest versions last, and "
+                                    "including deleted resources'", after=history_shape),
+    "history-unknown": Rule({404}, "history: 'If a request is made for a history that is not available … the server "
+                                   "should return a 404 Not Found'"),
+    "history-count": Rule({200}, "_count: 'The server is not bound to return the number requested, but cannot return more'; "
+                                 "paging 'SHALL use the method described below'",
+                          after=lambda s, a: None if a and a[0] <= 1 and a[1] else f"{a!r}: want at most 1 entry and a next link"),
+    "history-since": Rule({200}, "_since: 'Only include resource versions that were created at or after the given instant'",
+                          after=lambda s, a: None if a == ["2"] else f"versions {a!r}, want ['2']"),
+    "history-param-twice": Rule({200, 400}, "a history parameter twice", reading="history-param-once"),
+    "history-unknown-param": Rule({200, 400}, "an unknown history parameter", reading="unknown-parameter"),
+    "history-type": Rule(FOUR | {200, 501}, "type-level history: an interaction a server may support "
+                                            "(CapabilityStatement: history-type)"),
+    "history-bundle-to-base": Rule({200, 400, 422}, "'servers SHOULD accept a history Bundle'"),
+    # Prefer, HEAD, a version's conditional read, the CapabilityStatement
+    "prefer-minimal": Rule({201}, "'Prefer: return=minimal … asks to return no body … Servers SHOULD honor this header'"),
+    "prefer-representation": Rule({201}, "'Prefer: return=representation … asks to return the full resource'"),
+    "prefer-operationoutcome": Rule({201}, "'Prefer: return=OperationOutcome … asks the server to return an "
+                                           "OperationOutcome resource'"),
+    "head-search": Rule({200}, "HEAD: 'Anywhere that a GET request can be used, a HEAD request is also allowed … same "
+                               "response as a GET, but with no body'",
+                        after=lambda s, a: None if a in ("", None) else f"a body: {a!r}"),
+    "vread-if-none-match": Rule({200, 304}, "conditional read: 'they SHALL accept either a 304 Not Modified … or full content'"),
+    "capability": Rule({200}, "capabilities: 'GET [base]/metadata' returns the CapabilityStatement"),
     # Bundle
     "transaction": Rule({200}, "transaction: 'servers SHALL either accept all actions and return a 200 OK'"),
     "transaction-one-fails": Rule(FAIL, "transaction: 'or reject all resources and return an HTTP 400 or 500 type response'",
