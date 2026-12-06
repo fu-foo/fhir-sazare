@@ -18,14 +18,29 @@ A change to any of the following requires a **major** version.
 
 ### REST API
 
+Each promise names what checks it in CI: the REST comparison (`ci/http_compare.py`,
+the answers http.html, search.html and bundle.html allow, set beside HAPI FHIR's, by
+case group), the search comparison (`ci/search_compare.py`), and the tests under
+`sazare-server/tests/`. A promise with nothing named is a defect of this page.
+
 - Endpoints, HTTP methods and the operations they perform (`/{type}`, `/{type}/{id}`,
   `_search`, `_history`, `$validate`, `$everything`, `$export` / `$status`, `$import`,
   `$reindex` (202: rebuilds in the background), Bundle transaction/batch, `/metadata`,
   `/health`, `/metrics`, `$apps`, SMART `/.well-known/smart-configuration` and `/token`).
+  *Checked by* the REST comparison's groups create, read, vread, HEAD, update, patch,
+  delete, history, search, content negotiation and Bundle, and its `capability` case (the
+  CapabilityStatement against the answers); `test_validate_operation`,
+  `test_patient_everything`, `test_everything_pages`, `test_bulk_data_async_export`,
+  `test_bulk_export_import_roundtrip`, `test_reindex_builds_a_new_generation_in_the_background`,
+  `test_health_check`, `test_metrics_prometheus_text`, `static_apps_are_served_under_apps_only`,
+  `test_smart_backend_services_token_flow`.
 - `$import` with an NDJSON body is sazare's own operation (not the draft Bulk Data
   Import IG, whose `$import` takes a `Parameters` body naming files to fetch). If that IG
-  is supported later, it is told apart by its body; the NDJSON form stays.
-- Subscriptions: rest-hook delivery and the `/ws` WebSocket channel.
+  is supported later, it is told apart by its body; the NDJSON form stays. *Checked by*
+  `test_import_batches_keep_versions`, `test_import_refusals_match_a_post`, CI's
+  `backup-restore` job.
+- Subscriptions: rest-hook delivery and the `/ws` WebSocket channel. *Checked by*
+  `test_rest_hook_subscription_delivers`, `test_websocket_subscription_ping`.
 - Status codes for a given request — what succeeds stays a success, what is a 4xx stays a
   4xx of the same meaning. Where the specification leaves a choice, sazare's is part of
   this (checked case by case against http.html and HAPI FHIR: `ci/http_compare.py`):
@@ -37,17 +52,29 @@ A change to any of the following requires a **major** version.
   - a conditional reference that matches nothing is a 412, in a transaction or not.
   - a conditional update, patch or delete with one match is made against the version its
     criteria found: a write to it in between is a 412.
+
+  *Checked by* the REST comparison, every case: its status and issue code against
+  `ci/http_sazare.json`, within what `ci/http_reference.py` allows; the choices above by
+  the cases `create-bad-code`, `patch-fails-to-apply`, `delete`, `delete-unknown`,
+  `transaction-cond-ref-none`; the last by `test_concurrent_conditional_writes_to_one_match`.
 - Search semantics: how each parameter type, modifier and prefix matches (comma-separated
   alternatives each with their own prefix; quantities compared in the units as written);
   `+` decoding; chaining, `_has`, `_include` / `_revinclude`; sort order by the requested
   keys (`_sort`, missing values last); `total` is exact, and left out — not counted —
-  with `_total=none`.
+  with `_total=none`. *Checked by* the search comparison (every parameter both servers list,
+  on the R4 examples and Synthea's patients, against HAPI FHIR and against
+  `ci/search_reference.py` for the range rules), `test_full_text_search_and_total_none`.
 - Defaults and limits that clients see: page size 100 when `_count` is absent, `_count`
   up to 1000, chain depth 4, the request size default. A minor release may raise a limit
   (a larger `_count`, a deeper chain), never lower one; the default page size stays.
+  *Checked by* `test_sort_and_default_page_size` (100 without `_count`),
+  `test_count_is_capped_at_1000` (1005 stored, `_count=5000` answers 1000 and a next link),
+  `test_chain_depth_limit_is_a_400`, `test_large_request_bodies`.
 - Authorization: which credentials and scopes may do what, and what a patient-scoped
   token can see (README, [Authorization](README.md#authorization)). Tightening this for
-  a security fix is the one exception (see below).
+  a security fix is the one exception (see below). *Checked by* `authz_matrix_test.rs`
+  (every token kind, interaction and target against a policy written from SMART's rules),
+  `security_test.rs`, `jwks_test.rs`.
 
 ### Configuration
 

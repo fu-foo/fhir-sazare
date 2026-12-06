@@ -71,6 +71,13 @@ rule is in the change that taught it (CHANGELOG, the PR named).
   HAPI FHIR (pinned, configured in `ci/hapi/`), a search for every parameter both list,
   ids compared over all pages. A difference is listed with why: HAPI's, a reading of
   search.html where it says two things, or a sazare defect to fix; a stale entry fails.
+- REST answers (`ci/http_compare.py`, the CI `http` job; design/http-compare.md): each
+  case's status, issue code and what it left behind, against `ci/http_reference.py` (the
+  answers http.html, search.html and bundle.html allow, written from them, with READINGS
+  where they say two things or nothing) and sazare's record (`ci/http_sazare.json`); the
+  same requests to HAPI FHIR, its differences listed with why; the CapabilityStatement
+  against the answers. A change to an answer is a change to the record, reviewed as such.
+  STABILITY.md names, for each REST promise, what checks it.
 - A count of zero states what it covered, and a test is shown to fail on the defect it
   guards (break the code, watch it fail): "nothing refused by sazare alone" was once said
   of ground never tried, and a test that compared only statuses passed on a bug.
