@@ -16,7 +16,8 @@ Tests (the ids nothing is listed under) are counted by result.
 result listed, and with nothing in it the listed cause doesn't explain: each of
 its error messages (a fail) or its summary (a skip) must match the patterns
 listed, so a new failure inside a listed test fails too. A listed title must
-name exactly one test of the run. And every test listed must be in the run, so
+name exactly one test of the run, unless listed as `many` (one per profile of a
+type): then each test of it passes or ends as listed, and at least one ends so. And every test listed must be in the run, so
 ending: one that passes now, or is gone, is a stale entry and fails, so an entry
 leaves the list when its cause does. Exit 0 when all is as listed; 2 when the
 only tests not as listed are errors (the HL7 validator sometimes errs while it
@@ -46,6 +47,34 @@ TX_MESSAGES = [
 ]
 
 
+RACE = ("tx.fhir.org refuses a request that sends the CDC Race & Ethnicity code system "
+        "(urn:oid:2.16.840.1.113883.6.238) as a tx-resource, a code system it holds itself, and the kit's "
+        "validator sends it when it checks the seed Patient's race and ethnicity codes, so the check fails "
+        "(the same answers passed at 2026-12-06T01:19Z and failed from 07:47Z; asked directly, tx.fhir.org "
+        "finds the codes in their value sets)")
+RACE_MESSAGES = [
+    r"Patient/patient-example: Patient\.extension\[\d+\]\.extension\[0\]\.value\.ofType\(Coding\): "
+    r"The Coding provided \(urn:oid:2\.16\.840\.1\.113883\.6\.238#[\w-]+\) was not found in the value set "
+    r"'[^']+' \([^)]+\), and a code is required from this value set\.  \(error message = Error from "
+    r"https://tx\.fhir\.org/r4: Error: This server supports the code system urn:oid:2\.16\.840\.1\.113883\.6\.238"
+    r"\|[\d.]+ itself, so it is not to be sent \(as a tx-resource\): leave it out, and the server uses its own\. "
+    r"Only a user who is logged in, with the role 'upload-special-code-systems', may send it\. If you believe "
+    r"you really need to, consult the server's administrator \([^)]*\)\)",
+]
+# The kit counts a reference as resolved only when what it points to is valid
+# against the target profile: with the Patient invalid for RACE, no reference to
+# it resolves, and each type's "MustSupport references … are valid" test skips
+# (Observation's, one per Observation profile, many times).
+PATIENT_REFERENCE = (r"Could not resolve and validate any Must Support references for "
+                     r"(subject|patient|beneficiary) element: "
+                     r"Reference\(http://hl7\.org/fhir/us/core/StructureDefinition/us-core-patient\)")
+REFERRING_TO_THE_PATIENT = [
+    "AllergyIntolerance", "CarePlan", "CareTeam", "Condition", "Coverage", "Device", "DiagnosticReport",
+    "DocumentReference", "Encounter", "Goal", "Immunization", "MedicationRequest", "Observation",
+    "Procedure", "QuestionnaireResponse", "RelatedPerson", "ServiceRequest", "Specimen",
+]
+
+
 class Known:
     """A test a run doesn't pass, for an outside cause, named, that goes when the
     cause does. Not a place to hide a sazare defect: `messages` (each error
@@ -54,8 +83,11 @@ class Known:
     error the cause stands in for (what the validator would say of an element
     whose check erred, were the server to answer); that goes with the cause."""
 
-    def __init__(self, result, suites, why, messages=None, summary=None):
-        self.result, self.suites, self.why = result, suites, why
+    # `many`: the title names several tests of the run (one per profile of a
+    # type); each either passes, untouched by the cause, or ends as listed and
+    # as it says, and at least one must end so (else the entry is stale).
+    def __init__(self, result, suites, why, messages=None, summary=None, many=False):
+        self.result, self.suites, self.why, self.many = result, suites, why, many
         self.messages = [re.compile(m) for m in messages or []]
         self.summary = re.compile(summary) if summary else None
 
@@ -95,14 +127,25 @@ KNOWN = {
     # against the target profile. Its summary names the reference, not why: that
     # the MedicationRequest is invalid for TX alone is the MedicationRequest
     # test's check, above, in the same run.
+    # Its subject, the Patient, for RACE too.
     "MustSupport references within MedicationDispense resources are valid":
         Known("skip", {V7, V8}, "the kit counts a reference as resolved only when what it points to is valid "
                                 "against the target profile, and the MedicationRequest the dispense's "
-                                "authorizingPrescription points to isn't, for the reason above (#136)",
-              summary=r"Could not resolve and validate any Must Support references for authorizingPrescription "
+                                "authorizingPrescription points to isn't, for the reason above (#136); "
+                                "nor is its subject, the Patient (" + RACE + ")",
+              summary=r"Could not resolve and validate any Must Support references for "
+                      r"(subject element: Reference\(http://hl7\.org/fhir/us/core/StructureDefinition/"
+                      r"us-core-patient\), )?authorizingPrescription "
                       r"element: Reference\(http://hl7\.org/fhir/us/core/StructureDefinition/"
                       r"us-core-medicationrequest\)"),
+    "Patient resources returned during previous tests conform to the US Core Patient Profile":
+        Known("fail", {V7, V8}, RACE, messages=RACE_MESSAGES),
 }
+for _type in REFERRING_TO_THE_PATIENT:
+    KNOWN[f"MustSupport references within {_type} resources are valid"] = Known(
+        "skip", {V7, V8}, "the kit counts a reference as resolved only when what it points to is valid against "
+                          "the target profile, and the Patient isn't (" + RACE + ")",
+        summary=PATIENT_REFERENCE, many=True)
 
 
 def results_of(path):
@@ -140,9 +183,14 @@ def check(path, suite):
     listed = {t: k for t, k in KNOWN.items() if suite in k.suites}
     count = collections.Counter(t for _, t, _, _ in tests)
     wrong, errors_only = [], True
+    as_listed = collections.Counter()
     for i, title, result, test in tests:
         k = listed.get(title)
         want = k.result if k else "pass"
+        if k and k.many and result == "pass":
+            continue  # a title of many tests: those the cause doesn't reach pass
+        if k and result == want:
+            as_listed[title] += 1
         if result != want:
             wrong.append(f"{i} {title}: {result}" + (f" (listed: {want})" if k else " (not listed)"))
             errors_only &= result == "error"
@@ -151,7 +199,11 @@ def check(path, suite):
                 wrong.append(f"{i} {title}: {u[:400]} (not what the listed cause says)")
                 errors_only = False
     for title, k in sorted(listed.items()):
-        if count[title] != 1:
+        if k.many and not as_listed[title]:
+            # Stale: none of them ends as the cause says any more.
+            wrong.append(f"{title}: none of its {count[title]} tests in the run is {k.result} (listed: some)")
+            errors_only = False
+        elif not k.many and count[title] != 1:
             wrong.append(f"{title}: {count[title]} tests of this title in the run (listed: one, {k.result})")
             errors_only = False
     if not wrong:

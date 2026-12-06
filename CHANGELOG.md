@@ -17,6 +17,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   ask nothing, and an empty form is a search with no criteria.
 
 ### Checks
+- Inferno's US Core runs list a second outside cause: since 2026-12-06 (between 01:19Z and
+  07:47Z), tx.fhir.org refuses a request that sends the CDC Race & Ethnicity code system
+  as a tx-resource, as the kit's validator does when it checks the seed Patient's race and
+  ethnicity, so the Patient profile test fails and each type's "MustSupport references …
+  are valid" test that reaches the Patient skips (44 in each suite). Listed in
+  `ci/inferno_summary.py` KNOWN with the server's words; a title may now name several
+  tests (`many`), each passing or ending as listed, and the entry goes stale when none
+  does. Asked directly, tx.fhir.org finds the codes in their value sets, and the offline
+  check in the same job (the pinned validator, no terminology server) still validates
+  every resource.
 - The two downloads 0.27.11 left out try again as the others do (`--retry 5
   --retry-delay 15`): the IG packages in `examples/ig/setup.sh` (CI's JP Core job takes
   JP Core from jpfhir.jp through it; it had no `--retry` at all), and the list of HAPI's
