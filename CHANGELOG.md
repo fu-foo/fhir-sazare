@@ -6,6 +6,11 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Docs
+- README says why CORS allows any origin (Authorization, "Cross-origin requests"): no
+  cookies, no credentialed CORS, the token in the `Authorization` header; narrow it with a
+  reverse proxy.
+
 ### Checks
 - STABILITY.md names, for each REST promise, what checks it in CI (the REST comparison's
   case groups, the search comparison, the tests by name); a promise with nothing named is

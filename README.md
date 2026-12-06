@@ -525,6 +525,13 @@ every token kind × interaction × target, searches, Bundles, conditional intera
 operations, the dashboard, paths written otherwise and the audit entries
 ([`authz_matrix_test.rs`](sazare-server/tests/authz_matrix_test.rs)).
 
+**Cross-origin requests (CORS)** are allowed from any origin, as FHIR clients in a
+browser (SMART apps) are served from elsewhere. That is safe here because nothing is
+sent without being asked: sazare sets no cookies and doesn't allow credentialed CORS
+requests, so a page from another origin can't make a user's browser send its
+credentials; a client sends its token itself, in the `Authorization` header. To narrow
+who may call the API from a browser, put a reverse proxy in front.
+
 ## API Endpoints
 
 ### Resource Operations
