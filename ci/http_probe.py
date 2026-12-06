@@ -509,6 +509,37 @@ def _():
                              "subject": {"reference": f"Patient?identifier={SYS}|{nid('txr')}"}},
                 "request": {"method": "POST", "url": "Observation"}}])
 
+def ccx(ident):
+    return {"resource": pat(ident=ident), "request": {"method": "POST", "url": "Patient",
+            "ifNoneExist": f"identifier={SYS}|{ident}"}}
+
+def count_ident(ident):
+    return send("GET", f"/Patient?identifier={urllib.parse.quote(SYS + '|' + ident)}").get("total")
+
+@case("transaction-two-cond-creates-no-match", "bundle")
+def _():
+    r = tx([ccx(nid("tcc0")), ccx(nid("tcc0"))])
+    r["after"] = count_ident(nid("tcc0"))
+    return r
+
+@case("transaction-two-cond-creates-one-match", "bundle")
+def _():
+    put(nid("tcc1"), ident=nid("tcc1"))
+    r = tx([ccx(nid("tcc1")), ccx(nid("tcc1"))])
+    r["after"] = count_ident(nid("tcc1"))
+    return r
+
+@case("transaction-cond-create-match-and-put", "bundle")
+def _():
+    put(nid("tcc2"), ident=nid("tcc2"))
+    return tx([ccx(nid("tcc2")), {"resource": pat(nid("tcc2"), ident=nid("tcc2"), family="X"),
+                                   "request": {"method": "PUT", "url": f"Patient/{nid('tcc2')}"}}])
+
+@case("transaction-put-then-delete", "bundle")
+def _():
+    return tx([{"resource": pat(nid("tpd")), "request": {"method": "PUT", "url": f"Patient/{nid('tpd')}"}},
+               {"request": {"method": "DELETE", "url": f"Patient/{nid('tpd')}"}}])
+
 @case("transaction-empty", "bundle")
 def _():
     return tx([])
