@@ -3211,6 +3211,8 @@ async fn test_conditional_patch() {
     let meta: Value = c.get(format!("{base}/metadata")).send().await.unwrap().json().await.unwrap();
     let patient = meta["rest"][0]["resource"].as_array().unwrap().iter().find(|r| r["type"] == "Patient").unwrap();
     assert_eq!(patient["updateCreate"], true);
+    // No 304 (If-None-Match is answered with the resource), and said so.
+    assert_eq!(patient["conditionalRead"], "not-supported");
 }
 
 /// An unknown parameter is a 400 in a conditional create, update, delete and
