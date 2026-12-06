@@ -40,8 +40,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   and a body without Content-Type read as JSON.
 
 ### Checks
+- The REST comparison, milestone 2 (design/http-compare.md, §7–8): 101 cases. Added: a
+  resource's history (order, deletes, `_count`, `_since`, a parameter twice, an unknown
+  one), type-level history, a history Bundle POSTed to [base], `Prefer: return=minimal |
+  representation | OperationOutcome`, HEAD on a search, If-None-Match on a version, and
+  the CapabilityStatement checked against the answers (`updateCreate`, the conditional
+  interactions, `patch`, `history-instance`, `history-type`, transaction, batch): what it
+  says sazare does, the cases show it does, and the reverse. sazare's record now holds what
+  each case left behind as well as its status and issue code.
 - REST answers are compared with the specification and HAPI FHIR (CI's `http` job,
-  `ci/http_compare.py`, design/http-compare.md): 87 cases (create, read, vread, HEAD,
+  `ci/http_compare.py`, design/http-compare.md): 87 cases at first (create, read, vread, HEAD,
   update, patch, delete, each conditional interaction, search by GET and POST, content
   negotiation, transaction and batch), each with its status, issue code and what it
   left behind. `ci/http_reference.py`, written from http.html, search.html and
