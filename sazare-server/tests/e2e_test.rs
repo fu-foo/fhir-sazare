@@ -2198,8 +2198,9 @@ async fn test_quantity_search() {
     assert_eq!(both, want);
     assert_eq!(ids("value-quantity=gt80||kg,70.2||kg").await.len(), 2, "the second is eq, not gt");
     assert_eq!(ids("value-quantity=,lt71||kg").await, [w70.as_str()], "a leading comma: lt90 is still lt");
+    // Empty, it is ignored (search.html: "Empty parameters are not an error").
     let r = c.get(format!("{base}/Observation?value-quantity=")).send().await.unwrap();
-    assert_eq!(r.status(), 400, "an empty quantity");
+    assert_eq!(r.status(), 200, "an empty quantity is no parameter");
     let meta: Value = c.get(format!("{base}/metadata")).send().await.unwrap().json().await.unwrap();
     let obs = meta["rest"][0]["resource"].as_array().unwrap().iter().find(|r| r["type"] == "Observation").unwrap().clone();
     let vq = obs["searchParam"].as_array().unwrap().iter().find(|p| p["name"] == "value-quantity").cloned();
@@ -3292,4 +3293,39 @@ async fn test_conditional_interactions_need_a_criterion() {
     let r = c.patch(format!("{base}/Patient?_id=only")).header("Content-Type", "application/json-patch+json")
         .body(json!([{"op": "add", "path": "/active", "value": true}]).to_string()).send().await.unwrap();
     assert_eq!(r.status(), 200);
+}
+
+/// search.html: "Empty parameters are not an error - they are just ignored by
+/// the server." `family=` matched none (a family equal to nothing); now the
+/// search is answered as without it. A conditional interaction whose
+/// parameters are all empty holds no criterion, so it is refused, not matched
+/// against everything. A name with no `=` stays a 400.
+#[tokio::test]
+async fn test_empty_search_parameters_are_ignored() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    for id in ["a", "b"] {
+        create(&c, &base, "Patient", &json!({"resourceType": "Patient", "id": id, "name": [{"family": "Fam"}]})).await;
+    }
+    let total = |q: &'static str| {
+        let c = c.clone();
+        let base = base.clone();
+        async move {
+            let r = c.get(format!("{base}/Patient?{q}")).send().await.unwrap();
+            assert_eq!(r.status(), 200, "{q}");
+            r.json::<Value>().await.unwrap()["total"].clone()
+        }
+    };
+    assert_eq!(total("family=").await, 2);
+    assert_eq!(total("family=&given=").await, 2);
+    assert_eq!(total("family=Fam&given=").await, 2);
+    assert_eq!(total("_count=&family=Fam").await, 2);
+    assert_eq!(c.get(format!("{base}/Patient?family")).send().await.unwrap().status(), 400);
+    // Nothing but empty parameters: no criterion for a conditional interaction.
+    let r = c.delete(format!("{base}/Patient?family=")).send().await.unwrap();
+    assert_eq!(r.status(), 400);
+    let r = c.put(format!("{base}/Patient?identifier=")).header("Content-Type", "application/fhir+json")
+        .body(json!({"resourceType": "Patient"}).to_string()).send().await.unwrap();
+    assert_eq!(r.status(), 400);
+    assert_eq!(total("_summary=count").await, 2, "nothing deleted or created");
 }
