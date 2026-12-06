@@ -478,7 +478,9 @@ profile is validated against that one only.
 
 With `auth.enabled`, every request needs credentials (401 without), except `/health`,
 `/metadata`, `/.well-known/smart-configuration`, `/token`, `/$apps`, the favicon and
-static apps.
+static apps. A JWT is verified against `auth.jwt` (its signature, `exp` and `nbf`, `iss` when
+`issuer` is set, and `aud`, which must be `auth.jwt.audience`: set it, or sazare doesn't
+start).
 
 | Credentials | May |
 |---|---|

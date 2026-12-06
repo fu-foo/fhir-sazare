@@ -6,6 +6,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Behavior changes
+- **`auth.jwt.audience` is required when JWTs are verified** (`secret`,
+  `public_key_file` or `jwk_url` set): sazare doesn't start without it. Without one, a
+  token's `aud` wasn't checked, so a token the same identity provider issued for another
+  service was accepted here. Set it to what your identity provider puts in `aud` for this
+  server (sazare's own `/token` puts it there already).
+
 ### Checks
 - STABILITY.md names, for each REST promise, what checks it in CI (the REST comparison's
   case groups, the search comparison, the tests by name); a promise with nothing named is
