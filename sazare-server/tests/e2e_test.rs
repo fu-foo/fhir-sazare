@@ -3478,3 +3478,30 @@ async fn test_concurrent_conditional_writes_to_one_match() {
         assert_eq!(sorted.len(), versions.len(), "round {round}: no version written twice: {versions:?}");
     }
 }
+
+/// `$validate` takes `profile`; anything else is refused, never dropped:
+/// `mode` and unknown names were ignored, the resource validated as if they
+/// weren't there.
+#[tokio::test]
+async fn test_validate_refuses_what_it_does_not_take() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    let post = |q: &str, body: Value| {
+        let c = c.clone();
+        let url = format!("{base}/Patient/$validate{q}");
+        async move { c.post(url).header("Content-Type", "application/fhir+json").body(body.to_string()).send().await.unwrap().status().as_u16() }
+    };
+    let patient = json!({"resourceType": "Patient"});
+    for q in ["?mode=create", "?mode=delete", "?bogus=1", "?profile=http://a&profile=http://b"] {
+        assert_eq!(post(q, patient.clone()).await, 400, "{q}");
+    }
+    for p in ["mode", "bogus"] {
+        let body = json!({"resourceType": "Parameters", "parameter": [
+            {"name": "resource", "resource": patient}, {"name": p, "valueCode": "create"}]});
+        assert_eq!(post("", body).await, 400, "{p}");
+    }
+    // What it takes still answers.
+    assert_eq!(post("", patient.clone()).await, 200);
+    assert_eq!(post("?_format=json&mode=", patient.clone()).await, 200);
+    assert_eq!(post("?profile=http://hl7.org/fhir/StructureDefinition/Patient", patient).await, 200);
+}

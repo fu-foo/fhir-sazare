@@ -4,6 +4,15 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Behavior changes
+- **`$validate` takes `profile` and refuses anything else.** It read only `profile` from
+  the URL and the Parameters body, and dropped the rest: `mode=delete` (or create,
+  update), a second `profile` or an unknown name were answered as if they weren't there.
+  Now each is a 400 that says so (`mode` is not supported: `$validate` checks the
+  resource as a write would). An empty value, `_format` and `_pretty` are as before.
+
 ## 0.29.0 — 2026-12-07
 
 ### Behavior changes
