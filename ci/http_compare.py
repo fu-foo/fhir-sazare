@@ -54,6 +54,10 @@ KNOWN_HAPI_DIFFS = {
                           "response when the Accept header requests a format that the server does not support'",
     "post-text-plain": "400 for Content-Type: text/plain; http.html: '415 Unsupported Media Type when the client "
                        "posts a format that is not supported'",
+    "transaction-two-cond-creates-fullurl": "with a fullUrl each, the two merged: one Patient created, 200, and one "
+                                            "response entry for the two; http.html: the response 'contains one entry "
+                                            "for each entry in the request, in the same order' (READINGS: "
+                                            "cond-create-twice; without a fullUrl HAPI refuses the pair)",
     "transaction-cond-create-match-and-put": "both done (READINGS: cond-create-match-overlap)",
     "transaction-put-then-delete": "a PUT and a DELETE of one resource both done; http.html: 'If any resource "
                                    "identities … overlap in steps 1-3, then the transaction SHALL fail' (HAPI "
