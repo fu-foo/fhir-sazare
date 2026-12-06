@@ -15,7 +15,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 - **A transaction that names one resource twice is a 400.** Two PUTs of one id stored two
   versions, the last one winning; a PUT and a DELETE of one id did both. http.html: "If
   any resource identities … overlap in steps 1-3, then the transaction SHALL fail". This
-  counts PUT, DELETE, and the resource a conditional create found. HAPI FHIR (8.12),
+  counts PUTs and DELETEs, and the resource a conditional create found against them (two
+  conditional creates that find one resource still answer 200 each). HAPI FHIR (8.12),
   sent the same requests, answers 400 to a PUT with no id and to two PUTs of one id.
 - **A search parameter with no value is a 400, and a POST `_search` whose body isn't a
   form is a 415.** A name with no `=` (`GET /Patient?bogus`) was dropped and the search

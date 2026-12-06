@@ -2631,7 +2631,8 @@ async fn test_transaction_names_a_resource_once() {
         ("PUT, DELETE", vec![put("gone", "other"), del("gone")]),
         ("PUT twice", vec![put("gone", "other"), put("gone", "unknown")]),
         ("DELETE twice", vec![del("there"), del("there")]),
-        ("a conditional create's match, then DELETE", vec![found, del("there")]),
+        ("a conditional create's match, then DELETE", vec![found.clone(), del("there")]),
+        ("PUT, then a conditional create that matches it", vec![put("there", "male"), found.clone()]),
     ] {
         let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": entries});
         let r = c.post(&base).header("Content-Type", "application/fhir+json").body(bundle.to_string()).send().await.unwrap();
@@ -2643,6 +2644,17 @@ async fn test_transaction_names_a_resource_once() {
     assert_eq!(c.get(format!("{base}/Patient/there")).send().await.unwrap().status(), 200);
     let b: Value = c.get(format!("{base}/Patient?gender=other,unknown")).send().await.unwrap().json().await.unwrap();
     assert_eq!(b["total"], 0, "{b}");
+    // Two conditional creates that find one resource write it no times: both
+    // answer 200 with what they found (http.html names conditional update and
+    // delete as identities, not create).
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [found.clone(), found]});
+    let r = c.post(&base).header("Content-Type", "application/fhir+json").body(bundle.to_string()).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    let b: Value = r.json().await.unwrap();
+    for e in 0..2 {
+        assert_eq!(b["entry"][e]["response"]["status"], "200 OK", "{b}");
+        assert_eq!(b["entry"][e]["response"]["location"], "Patient/there", "{b}");
+    }
     // Different resources, and one id under two types, are fine.
     let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
         put("a", "other"), put("b", "other"),

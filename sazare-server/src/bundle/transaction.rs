@@ -162,12 +162,26 @@ pub(super) async fn process_transaction(
     }
 
     // A resource appears in a transaction once (http.html: "If any resource
-    // identities … overlap in steps 1-3, then the transaction SHALL fail"):
-    // two PUTs of one id were stored as two versions, the last one winning.
-    // A conditional create that matched names the resource it found.
-    let mut seen: HashMap<(&str, &str), usize> = HashMap::new();
+    // identities (including resolved identities from conditional update/delete)
+    // overlap in steps 1-3, then the transaction SHALL fail"): two PUTs of one
+    // id were stored as two versions, the last one winning. Each entry that
+    // writes (PUT, DELETE) is counted, a DELETE of what the caller can't see
+    // too: counted only when visible, two DELETEs of one id would answer 400 or
+    // 200 by whether another patient's resource is there. A conditional create
+    // that matched writes nothing: what it found is counted against the PUTs and
+    // DELETEs (one of them would change it), not against another create that
+    // found the same (that names it twice, and writes it no times).
+    let mut written: HashMap<(&str, &str), usize> = HashMap::new();
+    let mut found: Vec<(usize, (&str, &str))> = Vec::new();
     for (i, (rt, id)) in assigned.iter().enumerate() {
-        if let Some(first) = seen.insert((rt.as_str(), id.as_str()), i) {
+        let key = (rt.as_str(), id.as_str());
+        let clash = if conditional_existing[i].is_some() {
+            found.push((i, key));
+            written.get(&key).copied()
+        } else {
+            written.insert(key, i).or_else(|| found.iter().find(|(_, k)| *k == key).map(|(f, _)| *f))
+        };
+        if let Some(first) = clash {
             let outcome = OperationOutcome::error(
                 IssueType::Invalid,
                 format!("entry[{first}] and entry[{i}] are both {rt}/{id}: a resource may appear in a transaction once"),
