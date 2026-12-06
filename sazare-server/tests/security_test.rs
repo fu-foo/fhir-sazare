@@ -404,7 +404,10 @@ async fn scopes_are_read_with_context_and_v2_permissions() {
     let (c, _t, _d) = two_patients().await;
     // v2 read+search: may search with POST, may not create.
     let t = jwt("patient/Observation.rs", Some("p1"));
-    let (status, b) = c.post("/Observation/_search", &t, json!({}), &[]).await;
+    let resp = c.http.post(format!("{}/Observation/_search", c.base)).bearer_auth(&t)
+        .header("Content-Type", "application/x-www-form-urlencoded").body("").send().await.unwrap();
+    let status = resp.status().as_u16();
+    let b: Value = resp.json().await.unwrap();
     assert_eq!(status, 200, "{b}");
     assert_eq!(b["total"], 1);
     let obs = json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"},

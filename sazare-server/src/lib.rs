@@ -770,8 +770,16 @@ async fn json_only(req: axum::extract::Request, next: axum::middleware::Next) ->
         && let Some(ct) = req.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok())
     {
         let media = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
-        let form_search = media == "application/x-www-form-urlencoded" && path.ends_with("/_search");
-        if !media.contains("json") && !form_search {
+        let form = media == "application/x-www-form-urlencoded";
+        // A search's POST body is a form (http.html, search): a JSON one was read
+        // as a query string and its criteria lost.
+        if path.ends_with("/_search") && !form {
+            return refuse(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                format!("Content-Type: {ct}: a POST _search takes its parameters as a form (application/x-www-form-urlencoded) or in the URL"),
+            );
+        }
+        if !media.contains("json") && !form {
             return refuse(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 format!("Content-Type: {ct}: send JSON (application/fhir+json; JSON Patch for PATCH; NDJSON for $import)"),
