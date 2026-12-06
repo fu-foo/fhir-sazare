@@ -6,6 +6,15 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Behavior changes
+- **A search parameter with an empty value is ignored.** search.html: "Empty parameters are
+  not an error - they are just ignored by the server". `family=` matched only a family
+  equal to nothing, so none; `value-quantity=` and `_count=` were a 400. Now each is as
+  if absent. A conditional create, update, delete or patch whose parameters are all empty
+  holds no criterion, so it is refused (400), not matched against everything. A name with
+  no `=` at all (`?family`) is still a 400 (0.28.0): a body sent without Content-Type that
+  isn't a form reads as such a name, and must not become a search for everything.
+
 ### Changed
 - The CapabilityStatement says `conditionalRead: not-supported` for every type (it said
   nothing): If-None-Match and If-Modified-Since are answered with the resource, no 304.
@@ -17,12 +26,12 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ### Checks
 - REST answers are compared with the specification and HAPI FHIR (CI's `http` job,
-  `ci/http_compare.py`, design/http-compare.md): 85 cases (create, read, vread, HEAD,
+  `ci/http_compare.py`, design/http-compare.md): 87 cases (create, read, vread, HEAD,
   update, patch, delete, each conditional interaction, search by GET and POST, content
   negotiation, transaction and batch), each with its status, issue code and what it
   left behind. `ci/http_reference.py`, written from http.html, search.html and
   bundle.html, holds the answers the specification allows and the sentence that allows
-  them, and 8 readings where it says two things or nothing. sazare's answers must be
+  them, and 9 readings where it says two things or nothing. sazare's answers must be
   among them and as recorded (`ci/http_sazare.json`: a change of status or issue code is
   a reviewed diff); HAPI's differences are listed with why, and one that no longer
   occurs fails. A ratchet (`ci/http_baseline.json`) keeps the count. HAPI's settings that

@@ -98,6 +98,12 @@ READINGS = {
         "'Content-Type: application/x-www-form-urlencoded'; '415 Unsupported Media Type when the "
         "client posts a format that is not supported'. Taken: 415 (or 400); a 200 that drops the "
         "body's criteria answers a broader search than the one asked."),
+    "name-without-value": (
+        "A search parameter name with no '=' (?family). search.html: 'Empty parameters are not "
+        "an error - they are just ignored by the server' may be read of it, as of family=. Taken: "
+        "refused (400), while family= is ignored. A body sent to POST _search without a "
+        "Content-Type is read as a form, and one that isn't a form (JSON) reads as such a name: "
+        "ignoring it would make that body a search for everything (the maintainer, 2026-12-06)."),
     "patch-identity": (
         "A JSON Patch that changes the resource's id. http.html: the patched result is "
         "'processed as an Update … all the version and error handling etc. apply', and an "
@@ -189,6 +195,9 @@ RULES = {
     "search-get": Rule({200}, "search: 'If the search succeeds, the server SHALL return a 200 OK'"),
     "search-post-form": Rule({200}, "search: 'servers that support search SHALL also support a POST based search'"),
     "search-post-form-and-url": Rule({200}, "search: 'parameters may appear in both the URL and the body'"),
+    "search-empty-value": Rule({200}, "search.html: 'Empty parameters are not an error - they are just ignored by the server'",
+                               after=lambda s, a: None if a == 1 else f"found {a}, want 1 (family= ignored)"),
+    "search-name-no-value": Rule({200, 400}, "a parameter name with no '='", reading="name-without-value"),
     "search-post-json-body": Rule({415, 400}, "POST _search with a JSON body", reading="json-search-body"),
     "search-unknown-param": Rule({200, 400}, "an unknown search parameter", reading="unknown-parameter"),
     "search-unknown-type": Rule({404}, "'404 Not Found - resource type not supported'"),

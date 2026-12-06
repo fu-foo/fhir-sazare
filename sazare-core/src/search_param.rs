@@ -177,6 +177,13 @@ impl SearchQuery {
             // Kept raw so date values can be decoded with a literal `+`
             // once the parameter type is known (see `decode_query_value`).
             let raw_value = parts[1];
+            // search.html: "Empty parameters are not an error - they are just
+            // ignored by the server." `family=` asked for nothing (it matched
+            // only resources with an empty family, so none). A name with no `=`
+            // at all is refused above: a body that wasn't a form reads as one.
+            if raw_value.is_empty() {
+                continue;
+            }
             let value = decode_query_value(raw_value, false)?;
             // No FHIR value has a NUL (full-text search would fail on one).
             if value.contains('\0') || key.contains('\0') {
@@ -924,6 +931,16 @@ mod tests {
         assert_eq!(SearchQuery::parse("family=Smith&&given=John&").unwrap().parameters.len(), 2);
     }
 
+    /// search.html: "Empty parameters are not an error - they are just ignored
+    /// by the server." Any parameter, a result one too.
+    #[test]
+    fn an_empty_parameter_is_ignored() {
+        let q = SearchQuery::parse("family=&given=John&_count=&_sort=").unwrap();
+        assert_eq!(q.parameters.len(), 1);
+        assert_eq!(q.parameters[0].name, "given");
+        assert_eq!((q.count, q.sort.len()), (None, 0));
+    }
+
     #[test]
     fn test_parse_simple_param() {
         let query = SearchQuery::parse("family=Smith").unwrap();
@@ -1305,7 +1322,9 @@ mod tests {
             prefixed_alternatives(&q.parameters[0]),
             [(Some("gt".to_string()), "140".to_string()), (Some("eq".to_string()), "90".to_string())]
         );
-        for bad in ["value-quantity=", "value-quantity=,,", "value-quantity=5.4|mg", "value-quantity=gt5,lt"] {
+        // Empty, it is ignored (search.html: "Empty parameters are not an error").
+        assert!(SearchQuery::parse_with_registry("value-quantity=", Some("Observation"), &crate::SearchParamRegistry::new()).unwrap().parameters.is_empty());
+        for bad in ["value-quantity=,,", "value-quantity=5.4|mg", "value-quantity=gt5,lt"] {
             assert!(SearchQuery::parse_with_registry(bad, Some("Observation"), &crate::SearchParamRegistry::new()).is_err(), "{bad}");
         }
         assert!(SearchQuery::parse_with_registry("value-quantity:missing=true", Some("Observation"), &crate::SearchParamRegistry::new()).is_ok());

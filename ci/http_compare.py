@@ -553,6 +553,19 @@ def _():
                 raw=urllib.parse.urlencode({"identifier": f"{SYS}|{nid('spu')}"}),
                 ctype="application/x-www-form-urlencoded")
 
+@case("search-empty-value", "search")
+def _():
+    # search.html: "Empty parameters are not an error - they are just ignored".
+    put(nid("sev"), ident=nid("sev"))
+    r = send("GET", f"/Patient?identifier={urllib.parse.quote(SYS + '|' + nid('sev'))}&family=")
+    r["after"] = r.get("total")
+    return r
+
+@case("search-name-no-value", "search")
+def _():
+    put(nid("snv"), ident=nid("snv"))
+    return send("GET", f"/Patient?identifier={urllib.parse.quote(SYS + '|' + nid('snv'))}&family")
+
 @case("search-post-json-body", "search")
 def _():
     return send("POST", "/Patient/_search", {"resourceType": "Parameters"})
