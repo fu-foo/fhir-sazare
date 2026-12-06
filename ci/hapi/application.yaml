@@ -25,6 +25,16 @@ hapi:
     # sazare's page sizes (README, Search): default 100, at most 1000.
     default_page_size: 100
     max_page_size: 1000
+    # REST answers (ci/http_compare.py) set here, not left to defaults a new
+    # version may change; each has a case it decides: a conditional delete with
+    # several matches is a 412 (cond-delete-many), not a delete of them all; a
+    # delete removes one resource, nothing it references (delete-referenced);
+    # ETags are sent (read, update); a delete keeps the history (vread of a
+    # deleted version: 410).
+    allow_multiple_delete: false
+    allow_cascading_deletes: false
+    etag_support_enabled: true
+    expunge_enabled: false
     # Nothing but the server: no validation of what's loaded (the write comparison
     # is the validator's), no subscriptions, no package installs.
     ig_runtime_upload_enabled: false
