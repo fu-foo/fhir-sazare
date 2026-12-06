@@ -3332,6 +3332,73 @@ async fn test_empty_search_parameters_are_ignored() {
     assert_eq!(total("_summary=count").await, 2, "nothing deleted or created");
 }
 
+/// A history's parameters (http.html, history): `_since` ("versions created at
+/// or after"), `_at` ("current at some point during"), `_count` ("cannot return
+/// more", with pages), each at most once; anything else a 400. They were all
+/// ignored: `_count=1` answered every version, `_bogus=1` a 200.
+#[tokio::test]
+async fn test_history_parameters() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    let put = |g: &'static str| {
+        let c = c.clone();
+        let url = format!("{base}/Patient/h");
+        async move {
+            let r = c.put(url).header("Content-Type", "application/fhir+json")
+                .body(json!({"resourceType": "Patient", "id": "h", "gender": g}).to_string()).send().await.unwrap();
+            assert!(r.status().is_success());
+        }
+    };
+    put("male").await;
+    put("female").await;
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let between = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    put("other").await;
+    c.delete(format!("{base}/Patient/h")).send().await.unwrap();
+    let hist = |q: String| {
+        let c = c.clone();
+        let url = format!("{base}/Patient/h/_history{q}");
+        async move {
+            let r = c.get(url).send().await.unwrap();
+            let status = r.status().as_u16();
+            (status, r.json::<Value>().await.unwrap())
+        }
+    };
+    let versions = |b: &Value| -> Vec<String> {
+        b["entry"].as_array().map_or(vec![], |e| e.iter().map(|e| e["response"]["etag"].as_str().unwrap().to_string()).collect())
+    };
+    let (s, all) = hist(String::new()).await;
+    assert_eq!((s, versions(&all)), (200, vec!["W/\"4\"".into(), "W/\"3\"".into(), "W/\"2\"".into(), "W/\"1\"".into()]));
+
+    // _since: the versions made after it (the third and the delete).
+    let (s, b) = hist(format!("?_since={between}")).await;
+    assert_eq!((s, versions(&b)), (200, vec!["W/\"4\"".to_string(), "W/\"3\"".into()]), "{b}");
+    assert_eq!(b["total"], 2);
+    // _at: the versions current at that instant: the second (made before it,
+    // replaced after).
+    let (s, b) = hist(format!("?_at={between}")).await;
+    assert_eq!((s, versions(&b)), (200, vec!["W/\"2\"".to_string()]), "{b}");
+    // _count: no more than asked, a next page, the total of all.
+    let (s, b) = hist("?_count=1".into()).await;
+    assert_eq!((s, versions(&b)), (200, vec!["W/\"4\"".to_string()]));
+    assert_eq!(b["total"], 4);
+    let next = b["link"].as_array().unwrap().iter().find(|l| l["relation"] == "next").unwrap()["url"].as_str().unwrap().to_string();
+    let b: Value = c.get(next).send().await.unwrap().json().await.unwrap();
+    assert_eq!(versions(&b), vec!["W/\"3\"".to_string()]);
+    // Combined: _since with _count.
+    let (_, b) = hist(format!("?_since={between}&_count=1&_offset=1")).await;
+    assert_eq!(versions(&b), vec!["W/\"3\"".to_string()]);
+    // Refused, not ignored.
+    for q in ["?_bogus=1", "?_list=List/1", "?_count=1&_count=2", "?_since=2026-01-01", "?_count=0", "?_offset=1", "?_at=notadate"] {
+        let (s, _) = hist(q.into()).await;
+        assert_eq!(s, 400, "{q}");
+    }
+    // An empty value is no parameter; _format is the server's.
+    let (s, b) = hist("?_count=&_format=json".into()).await;
+    assert_eq!((s, versions(&b).len()), (200, 4));
+}
+
 /// Conditional update and delete with one match, at the same time as other
 /// writes to the match: each is made against the version its criteria found,
 /// so a write in between is a 412, never a write over what no longer matched or
