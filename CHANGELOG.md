@@ -6,6 +6,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Added
+- **Conditional patch**: `PATCH /{type}?params` patches the one resource the search
+  finds, as `PATCH /{type}/{id}` does (If-Match, validation, 422 for a patch that can't
+  apply); none is a 404, several a 412. It was a 405 with no body. http.html (patch):
+  servers with PATCH and conditional update SHOULD support it. The match is a search as
+  the caller, so it needs `s` and sees only what the token may see, as a conditional
+  update's does.
+- **The CapabilityStatement says `updateCreate: true`**: a PUT to an id with nothing
+  stored creates it (a patient-scoped token's doesn't), which the statement left out.
+
 ### Behavior changes
 - **A PUT's body carries the URL's id; with none, a 400.** `PUT /Patient/x` with a body
   that had no `id` was stored as `Patient/x` (201 or 200). http.html (update): "If no id
@@ -22,6 +32,25 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `fullUrl`). Two conditions that find one resource still answer 200 each. HAPI FHIR
   (8.12), sent the same requests, answers 400 to a PUT with no id and to two PUTs of one
   id, and lets a PUT and a DELETE of one id both run.
+- **An unknown search parameter is a 400 in a conditional create, update or delete and
+  in a conditional reference, as in a search.** Only a search and a Subscription's
+  criteria checked it: a conditional create or update took `bogus=1` as matching nothing
+  and made a new resource (201), the duplicate it was there to prevent; a conditional
+  delete deleted nothing (204); a conditional reference matched nothing. The check is now
+  where every query is read, and the 400 says `not-supported` from each (a conditional
+  interaction said `invalid`).
+- **A conditional interaction needs a criterion.** A query of result parameters only
+  (`_count`, `_sort`, `_format`, `_summary`, `_elements`, `_total`) holds no criterion
+  and matched every resource of the type: with one Organization stored,
+  `DELETE /Organization?_summary=count` deleted it, a conditional patch patched it, an
+  `If-None-Exist: _count=1` returned it and a reference `Organization?_format=json`
+  pointed at it; with several, a 412. Now a 400, for a conditional create, update,
+  delete, patch and reference alike (only a query string with nothing in it was refused
+  before, by each handler).
+- **A Subscription's criteria may use `_text` and `_content`.** They were refused as
+  unknown (the criteria's own check looked every parameter up in the type's list, where
+  `_` parameters other than `_id`, `_lastUpdated`, `_profile`, `_tag` and `_security`
+  aren't); the criteria are now read as any query is.
 - **A search parameter with no value is a 400, and a POST `_search` whose body isn't a
   form is a 415.** A name with no `=` (`GET /Patient?bogus`) was dropped and the search
   answered without it; a POST `_search` with a JSON body (a `Parameters` resource) was

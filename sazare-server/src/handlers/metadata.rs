@@ -92,6 +92,9 @@ pub async fn capability_statement(
                 "type": rt,
                 "versioning": "versioned",
                 "readHistory": true,
+                // A PUT to an id with nothing stored creates it (http.html,
+                // Update as Create); a patient-scoped token's doesn't (404).
+                "updateCreate": true,
                 "conditionalCreate": true,
                 "conditionalUpdate": true,
                 "conditionalDelete": "single",

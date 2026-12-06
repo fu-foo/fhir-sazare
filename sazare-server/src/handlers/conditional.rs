@@ -58,22 +58,8 @@ pub async fn conditional_update(
         )
     })?;
 
-    if query_string.is_empty() {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(json!(OperationOutcome::error(
-                IssueType::Invalid,
-                "Conditional update requires search parameters"
-            ))),
-        ));
-    }
 
-    let query = SearchQuery::parse_with_registry(&query_string, Some(&resource_type), &state.search_param_registry).map_err(|e| {
-        (
-            StatusCode::BAD_REQUEST,
-            Json(json!(OperationOutcome::error(IssueType::Invalid, e))),
-        )
-    })?;
+    let query = SearchQuery::parse_with_registry(&query_string, Some(&resource_type), &state.search_param_registry).map_err(super::query_refused)?;
 
     // Search for matching resources
     let (match_id, is_create) = {
@@ -287,22 +273,8 @@ pub async fn conditional_delete(
 
     let query_string = request.uri().query().unwrap_or("").to_string();
 
-    if query_string.is_empty() {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(json!(OperationOutcome::error(
-                IssueType::Invalid,
-                "Conditional delete requires search parameters"
-            ))),
-        ));
-    }
 
-    let query = SearchQuery::parse_with_registry(&query_string, Some(&resource_type), &state.search_param_registry).map_err(|e| {
-        (
-            StatusCode::BAD_REQUEST,
-            Json(json!(OperationOutcome::error(IssueType::Invalid, e))),
-        )
-    })?;
+    let query = SearchQuery::parse_with_registry(&query_string, Some(&resource_type), &state.search_param_registry).map_err(super::query_refused)?;
 
     let (ids, resource_to_check) = {
         let index = state.index.lock().await;
@@ -353,4 +325,51 @@ pub async fn conditional_delete(
             ))),
         )),
     }
+}
+
+/// Conditional PATCH (PATCH /{resource_type}?params), as http.html (patch) has it:
+///
+/// - 0 matches → 404
+/// - 1 match → that resource patched, as `PATCH /{resource_type}/{id}`
+/// - multiple matches → 412 Precondition Failed
+///
+/// The match is a search as the caller (`visible_upto`: the type's `s`, and a
+/// patient-scoped token's compartment), as for a conditional update or delete.
+pub async fn conditional_patch(
+    State(state): State<Arc<AppState>>,
+    Path(resource_type): Path<String>,
+    request: Request,
+) -> Result<Response, (StatusCode, Json<Value>)> {
+    let audit_ctx = AuditContext::from_request(&request);
+    let auth_user = request.extensions().get::<AuthUser>().cloned();
+    let query_string = request.uri().query().unwrap_or("").to_string();
+    let (headers, patch_body) = super::crud::extract_body(request).await?;
+    let query = SearchQuery::parse_with_registry(&query_string, Some(&resource_type), &state.search_param_registry)
+        .map_err(super::query_refused)?;
+    let ids = {
+        let index = state.index.lock().await;
+        let executor = SearchExecutor::new(&state.store, &index);
+        // 0 / 1 / many: two matches decide.
+        crate::visible_upto(&state, &executor, &index, auth_user.as_ref(), &resource_type, &query, 2)
+            .map_err(crate::MatchError::into_error)?
+    };
+    let id = match ids.as_slice() {
+        [] => {
+            return Err((
+                StatusCode::NOT_FOUND,
+                Json(json!(OperationOutcome::error(
+                    IssueType::NotFound,
+                    format!("Conditional patch: no {resource_type} matches {query_string}")
+                ))),
+            ));
+        }
+        [id] => id.clone(),
+        _ => {
+            return Err((
+                StatusCode::PRECONDITION_FAILED,
+                Json(json!(OperationOutcome::error(IssueType::MultipleMatches, "Multiple matches found for conditional patch"))),
+            ));
+        }
+    };
+    super::crud::patch_by_id(state, resource_type, id, headers, patch_body, audit_ctx, auth_user).await
 }

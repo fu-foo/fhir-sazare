@@ -3159,3 +3159,137 @@ async fn test_profile_not_loaded_is_said() {
     let o: Value = r.json().await.unwrap();
     assert_eq!(o["issue"].as_array().unwrap().len(), 1, "{o}");
 }
+
+/// A conditional PATCH (http.html, patch: servers with PATCH and conditional
+/// update SHOULD have it): 0 matches 404, 1 the match patched as by its id
+/// (If-Match, a patch that can't apply, the result validated), several 412.
+/// It was a 405 with no body. The CapabilityStatement says a PUT may create.
+#[tokio::test]
+async fn test_conditional_patch() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    let pat = |id: &str, mrn: &str| json!({"resourceType": "Patient", "id": id,
+        "identifier": [{"system": "urn:mrn", "value": mrn}], "name": [{"family": "Before"}]});
+    create(&c, &base, "Patient", &pat("one", "1")).await;
+    create(&c, &base, "Patient", &pat("two-a", "2")).await;
+    create(&c, &base, "Patient", &pat("two-b", "2")).await;
+    let patch = |q: &str, ops: Value, if_match: Option<&str>| {
+        let mut r = c.patch(format!("{base}/Patient?{q}")).header("Content-Type", "application/json-patch+json").body(ops.to_string());
+        if let Some(m) = if_match {
+            r = r.header("If-Match", m);
+        }
+        r.send()
+    };
+    let family = json!([{"op": "replace", "path": "/name/0/family", "value": "After"}]);
+
+    let r = patch("identifier=urn:mrn|1", family.clone(), None).await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["etag"], "W/\"2\"");
+    let b: Value = c.get(format!("{base}/Patient/one")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(b["name"][0]["family"], "After");
+    assert_eq!(b["meta"]["versionId"], "2");
+
+    let r = patch("identifier=urn:mrn|none", family.clone(), None).await.unwrap();
+    assert_eq!(r.status(), 404);
+    let r = patch("identifier=urn:mrn|2", family.clone(), None).await.unwrap();
+    assert_eq!(r.status(), 412);
+    for id in ["two-a", "two-b"] {
+        let b: Value = c.get(format!("{base}/Patient/{id}")).send().await.unwrap().json().await.unwrap();
+        assert_eq!(b["meta"]["versionId"], "1", "{id} untouched");
+    }
+    // As a PATCH by id: a stale If-Match, a patch that can't apply, a result
+    // that isn't valid, an unknown parameter.
+    assert_eq!(patch("identifier=urn:mrn|1", family.clone(), Some("W/\"1\"")).await.unwrap().status(), 412);
+    assert_eq!(patch("identifier=urn:mrn|1", json!([{"op": "remove", "path": "/nope"}]), None).await.unwrap().status(), 422);
+    assert_eq!(patch("identifier=urn:mrn|1", json!([{"op": "add", "path": "/gender", "value": "x"}]), None).await.unwrap().status(), 400);
+    assert_eq!(patch("bogus=1", family.clone(), None).await.unwrap().status(), 400);
+    let r = c.patch(format!("{base}/Patient")).header("Content-Type", "application/json-patch+json").body(family.to_string()).send().await.unwrap();
+    assert_eq!(r.status(), 400, "no criteria");
+    let b: Value = c.get(format!("{base}/Patient/one")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(b["meta"]["versionId"], "2", "none of those wrote");
+
+    let meta: Value = c.get(format!("{base}/metadata")).send().await.unwrap().json().await.unwrap();
+    let patient = meta["rest"][0]["resource"].as_array().unwrap().iter().find(|r| r["type"] == "Patient").unwrap();
+    assert_eq!(patient["updateCreate"], true);
+}
+
+/// An unknown parameter is a 400 in a conditional create, update, delete and
+/// patch, as in a search: they took it as matching nothing, so a conditional
+/// create or update made a duplicate of what it was there to find.
+#[tokio::test]
+async fn test_conditional_interactions_refuse_unknown_parameters() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    create(&c, &base, "Patient", &json!({"resourceType": "Patient", "id": "only"})).await;
+    let fhir = "application/fhir+json";
+    let body = json!({"resourceType": "Patient"}).to_string();
+    let answers = [
+        ("search", c.get(format!("{base}/Patient?bogus=1")).send().await.unwrap().status()),
+        ("conditional create", c.post(format!("{base}/Patient")).header("Content-Type", fhir).header("If-None-Exist", "bogus=1").body(body.clone()).send().await.unwrap().status()),
+        ("conditional update", c.put(format!("{base}/Patient?bogus=1")).header("Content-Type", fhir).body(body.clone()).send().await.unwrap().status()),
+        ("conditional delete", c.delete(format!("{base}/Patient?bogus=1")).send().await.unwrap().status()),
+        ("conditional patch", c.patch(format!("{base}/Patient?bogus=1")).header("Content-Type", "application/json-patch+json").body("[]").send().await.unwrap().status()),
+    ];
+    for (what, status) in answers {
+        assert_eq!(status, 400, "{what}");
+    }
+    let b: Value = c.get(format!("{base}/Patient?_summary=count")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(b["total"], 1, "nothing created or deleted");
+    // Said the same way from a search and a conditional interaction.
+    for r in [c.get(format!("{base}/Patient?bogus=1")).send().await.unwrap(), c.delete(format!("{base}/Patient?bogus=1")).send().await.unwrap()] {
+        let b: Value = r.json().await.unwrap();
+        assert_eq!(b["issue"][0]["code"], "not-supported", "{b}");
+    }
+    // A transaction's ifNoneExist and conditional reference, the same.
+    let tx = |entry: Value| json!({"resourceType": "Bundle", "type": "transaction", "entry": [entry]}).to_string();
+    let r = c.post(&base).header("Content-Type", fhir).body(tx(json!({"request": {"method": "POST", "url": "Patient", "ifNoneExist": "bogus=1"},
+        "resource": {"resourceType": "Patient"}}))).send().await.unwrap();
+    assert_eq!(r.status(), 400, "ifNoneExist");
+    let r = c.post(&base).header("Content-Type", fhir).body(tx(json!({"request": {"method": "POST", "url": "Observation"},
+        "resource": {"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": {"reference": "Patient?bogus=1"}}}))).send().await.unwrap();
+    assert_eq!(r.status(), 400, "conditional reference");
+}
+
+/// A conditional interaction needs a criterion: a query of result parameters
+/// only (`_count`, `_sort`, `_format`, `_summary`) matched every resource, so
+/// with one stored a conditional delete deleted it, a patch patched it, a
+/// conditional create returned it and a conditional reference pointed at it.
+#[tokio::test]
+async fn test_conditional_interactions_need_a_criterion() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    create(&c, &base, "Patient", &json!({"resourceType": "Patient", "id": "only"})).await;
+    let fhir = "application/fhir+json";
+    let body = json!({"resourceType": "Patient"}).to_string();
+    for q in ["", "_count=1", "_sort=family", "_format=json", "_summary=count", "_elements=id", "_total=none"] {
+        let url = if q.is_empty() { format!("{base}/Patient") } else { format!("{base}/Patient?{q}") };
+        let answers = [
+            ("update", c.put(&url).header("Content-Type", fhir).body(body.clone()).send().await.unwrap().status()),
+            ("patch", c.patch(&url).header("Content-Type", "application/json-patch+json")
+                .body(json!([{"op": "add", "path": "/active", "value": true}]).to_string()).send().await.unwrap().status()),
+            ("delete", c.delete(&url).send().await.unwrap().status()),
+        ];
+        for (what, status) in answers {
+            // An empty query to PUT or DELETE /Patient is the conditional form too.
+            assert_eq!(status, 400, "conditional {what} ?{q}");
+        }
+        if !q.is_empty() {
+            let r = c.post(format!("{base}/Patient")).header("Content-Type", fhir).header("If-None-Exist", q).body(body.clone()).send().await.unwrap();
+            assert_eq!(r.status(), 400, "conditional create {q}");
+            let r = c.post(&base).header("Content-Type", fhir).body(json!({"resourceType": "Bundle", "type": "transaction", "entry": [
+                {"request": {"method": "POST", "url": "Observation"}, "resource": {"resourceType": "Observation", "status": "final",
+                 "code": {"text": "x"}, "subject": {"reference": format!("Patient?{q}")}}}]}).to_string()).send().await.unwrap();
+            assert_eq!(r.status(), 400, "conditional reference {q}");
+        }
+    }
+    let b: Value = c.get(format!("{base}/Patient/only")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(b["meta"]["versionId"], "1", "untouched: {b}");
+    let b: Value = c.get(format!("{base}/Patient?_summary=count")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(b["total"], 1);
+    let b: Value = c.get(format!("{base}/Observation?_summary=count")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(b["total"], 0);
+    // A criterion that is a `_` parameter is one: `_id` matches.
+    let r = c.patch(format!("{base}/Patient?_id=only")).header("Content-Type", "application/json-patch+json")
+        .body(json!([{"op": "add", "path": "/active", "value": true}]).to_string()).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+}

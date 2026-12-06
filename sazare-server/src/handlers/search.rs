@@ -106,13 +106,7 @@ pub(crate) async fn do_search(
     audit_ctx: AuditContext,
     base_url: String,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
-    let mut query = SearchQuery::parse_with_registry(&raw_query, Some(&resource_type), &state.search_param_registry).map_err(|e| {
-        // Something this server doesn't do (`_filter`, `:text`, …) is
-        // `not-supported`, as an unknown parameter is; a malformed value
-        // `invalid`.
-        let code = if e.contains("not supported") { IssueType::NotSupported } else { IssueType::Invalid };
-        (StatusCode::BAD_REQUEST, Json(json!(OperationOutcome::error(code, e))))
-    })?;
+    let mut query = SearchQuery::parse_with_registry(&raw_query, Some(&resource_type), &state.search_param_registry).map_err(super::query_refused)?;
 
     // A reference to this server by its absolute URL is the local reference:
     // `subject=http://host/fhir/Patient/1` is `subject=Patient/1`.
@@ -130,37 +124,6 @@ pub(crate) async fn do_search(
     for h in query.has_parameters.iter_mut().filter(|h| h.target_param_type == sazare_core::SearchParamType::Reference) {
         if h.value.contains(&own) {
             h.value = split_unescaped(&h.value, ',').into_iter().map(|v| v.strip_prefix(&own).unwrap_or(v)).collect::<Vec<_>>().join(",");
-        }
-    }
-
-    // Reject unknown search parameters (FHIR strict handling) rather than
-    // silently returning an empty set — but only for resource types we have an
-    // explicit parameter registry for, so unmodelled types stay lenient.
-    // Underscore result params (`_id`, `_lastUpdated`, …) are already validated
-    // by the parser and pass through here.
-    if state.search_param_registry.has_resource_type(&resource_type) {
-        for p in &query.parameters {
-            if p.name.starts_with('_') {
-                continue;
-            }
-            if state
-                .search_param_registry
-                .lookup_param_type(&resource_type, &p.name)
-                .is_none()
-            {
-                return Err((
-                    StatusCode::BAD_REQUEST,
-                    Json(json!(OperationOutcome::error(
-                        IssueType::NotSupported,
-                        format!(
-                            "'{}' is not a search parameter this server understands for {}. \
-                             Check the spelling, or open GET /metadata to see the search \
-                             parameters {} supports.",
-                            p.name, resource_type, resource_type
-                        )
-                    ))),
-                ));
-            }
         }
     }
 

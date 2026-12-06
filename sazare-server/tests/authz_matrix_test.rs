@@ -875,6 +875,8 @@ async fn a_conditional_interaction_matches_only_what_the_token_sees() {
                 ("conditional delete".into(), reqwest::Method::DELETE, format!("/Observation?{criterion}"), None, None),
                 ("conditional update".into(), reqwest::Method::PUT, format!("/Observation?{criterion}"), None, Some(obs(None, "p1"))),
                 ("conditional create".into(), reqwest::Method::POST, "/Observation".into(), Some(criterion.to_string()), Some(obs(None, "p1"))),
+                ("conditional patch".into(), reqwest::Method::PATCH, format!("/Observation?{criterion}"), None,
+                    Some(json!([{"op": "replace", "path": "/status", "value": "amended"}]))),
             ]
         };
         for (i, (what, method, path, ine, body)) in reqs("_id=o-p2").into_iter().enumerate() {
@@ -884,12 +886,13 @@ async fn a_conditional_interaction_matches_only_what_the_token_sees() {
                 async move {
                     let server = start().await;
                     seed(&server.base).await;
+                    let ct = if m == reqwest::Method::PATCH { "application/json-patch+json" } else { "application/fhir+json" };
                     let mut req = reqwest::Client::new().request(m, format!("{}{p}", server.base)).bearer_auth(bearer);
                     if let Some(c) = ine {
                         req = req.header("If-None-Exist", c);
                     }
                     if let Some(b) = b {
-                        req = req.header("Content-Type", "application/fhir+json").body(b.to_string());
+                        req = req.header("Content-Type", ct).body(b.to_string());
                     }
                     let status = req.send().await.unwrap().status().as_u16();
                     let after: Value = reqwest::Client::new().get(format!("{}/Observation/o-p2", server.base)).bearer_auth(ADMIN_KEY)

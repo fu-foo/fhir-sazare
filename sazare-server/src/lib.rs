@@ -325,6 +325,16 @@ pub fn visible_upto(
             "Insufficient scope: a conditional interaction searches {resource_type}, which needs the 's' permission"
         )));
     }
+    // A match needs a criterion: a query of result parameters only (`_count`,
+    // `_sort`, `_format`, `_summary` …) holds none, and matched everything (a
+    // conditional delete deleted the one resource of a type). The empty query
+    // was refused by each handler as a string; this sees what was parsed.
+    if query.parameters.is_empty() && query.chain_parameters.is_empty() && query.has_parameters.is_empty() {
+        return Err(MatchError::NoCriteria(format!(
+            "A conditional interaction needs search criteria to match {resource_type} by: a parameter of the type, \
+             not only ones that shape a result (_count, _sort, _format, _summary, …)"
+        )));
+    }
     let mut q = query.clone();
     q.count = Some(n);
     q.offset = None;
@@ -341,6 +351,8 @@ pub fn visible_upto(
 /// Why a conditional interaction's match couldn't be made.
 #[derive(Debug)]
 pub enum MatchError {
+    /// The query has no criterion to match by (400).
+    NoCriteria(String),
     /// The caller may not search the type (403).
     NoSearch(String),
     /// The search failed.
@@ -351,6 +363,10 @@ impl MatchError {
     /// The answer to the request whose match it was.
     pub fn into_error(self) -> (axum::http::StatusCode, axum::Json<serde_json::Value>) {
         match self {
+            MatchError::NoCriteria(e) => (
+                axum::http::StatusCode::BAD_REQUEST,
+                axum::Json(serde_json::json!(sazare_core::OperationOutcome::error(sazare_core::operation_outcome::IssueType::Invalid, e))),
+            ),
             MatchError::NoSearch(e) => (axum::http::StatusCode::FORBIDDEN, axum::Json(serde_json::json!(sazare_core::OperationOutcome::forbidden(e)))),
             MatchError::Failed(e) => (
                 axum::http::StatusCode::INTERNAL_SERVER_ERROR,
@@ -378,7 +394,7 @@ pub async fn conditional_create_check(
     let ids = match visible_upto(state, &executor, &index, auth_user, resource_type, &query, 2) {
         Ok(ids) => ids,
         Err(MatchError::NoSearch(e)) => return ConditionalResult::NoSearch(e),
-        Err(MatchError::Failed(e)) => return ConditionalResult::SearchError(e),
+        Err(MatchError::Failed(e) | MatchError::NoCriteria(e)) => return ConditionalResult::SearchError(e),
     };
     match ids.len() {
         0 => ConditionalResult::NoMatch,
@@ -478,6 +494,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(handlers::search::search)
                 .post(handlers::crud::create)
                 .put(handlers::conditional::conditional_update)
+                .patch(handlers::conditional::conditional_patch)
                 .delete(handlers::conditional::conditional_delete),
         )
         .route(

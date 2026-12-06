@@ -22,7 +22,7 @@ use super::{
 };
 
 /// Extract headers and JSON body from a Request
-async fn extract_body(request: Request) -> Result<(axum::http::HeaderMap, Value), (StatusCode, Json<Value>)> {
+pub(crate) async fn extract_body(request: Request) -> Result<(axum::http::HeaderMap, Value), (StatusCode, Json<Value>)> {
     let (parts, body) = request.into_parts();
     let bytes = body
         .collect()
@@ -493,6 +493,20 @@ pub async fn patch_resource(
     let audit_ctx = AuditContext::from_request(&request);
     let auth_user = request.extensions().get::<AuthUser>().cloned();
     let (headers, patch_body) = extract_body(request).await?;
+    patch_by_id(state, resource_type, id, headers, patch_body, audit_ctx, auth_user).await
+}
+
+/// A JSON Patch applied to `Type/id`: by its id, or by the one a conditional
+/// PATCH's search found (`conditional::conditional_patch`).
+pub(crate) async fn patch_by_id(
+    state: Arc<AppState>,
+    resource_type: String,
+    id: String,
+    headers: axum::http::HeaderMap,
+    patch_body: Value,
+    audit_ctx: AuditContext,
+    auth_user: Option<AuthUser>,
+) -> Result<Response, (StatusCode, Json<Value>)> {
     // JSON Patch only: a FHIRPath Patch (a Parameters resource,
     // application/fhir+json) would fail as "invalid JSON Patch".
     let media = headers
