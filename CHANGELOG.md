@@ -7,6 +7,21 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Behavior changes
+- **A PUT's body carries the URL's id; with none, a 400.** `PUT /Patient/x` with a body
+  that had no `id` was stored as `Patient/x` (201 or 200). http.html (update): "If no id
+  element is provided, or the id disagrees with the id in the URL, the server SHALL
+  respond with an HTTP 400". The same for a PUT entry in a transaction or batch. A
+  conditional update's body may still leave the id out, as http.html allows.
+- **A transaction that names one resource twice is a 400.** Two PUTs of one id stored two
+  versions, the last one winning; a PUT and a DELETE of one id did both. http.html: "If
+  any resource identities … overlap in steps 1-3, then the transaction SHALL fail". This
+  counts PUTs and DELETEs, and the resource a conditional create found against them. Two
+  conditional creates with one condition are refused too, whether they find something or
+  not: finding nothing, both were created, the duplicate the condition was there to
+  prevent (http.html says nothing of it; HAPI FHIR refuses two such entries sent without a
+  `fullUrl`). Two conditions that find one resource still answer 200 each. HAPI FHIR
+  (8.12), sent the same requests, answers 400 to a PUT with no id and to two PUTs of one
+  id, and lets a PUT and a DELETE of one id both run.
 - **A search parameter with no value is a 400, and a POST `_search` whose body isn't a
   form is a 415.** A name with no `=` (`GET /Patient?bogus`) was dropped and the search
   answered without it; a POST `_search` with a JSON body (a `Parameters` resource) was

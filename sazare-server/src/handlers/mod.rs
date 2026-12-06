@@ -15,6 +15,17 @@ use serde_json::Value;
 use sazare_core::SearchParamRegistry;
 use sazare_store::{IndexBuilder, SearchIndex};
 
+/// A PUT to `Type/id`: its body's id is the URL's (http.html, update: "If no id
+/// element is provided, or the id disagrees with the id in the URL, the server
+/// SHALL respond with an HTTP 400"). For a REST update and a Bundle entry alike.
+pub fn check_put_body_id(url_id: &str, body_id: Option<&str>) -> Result<(), String> {
+    match body_id {
+        None => Err(format!("The body has no id: a PUT's body carries the id in its URL ({url_id})")),
+        Some(b) if b != url_id => Err(format!("The body's id ({b}) differs from the URL's ({url_id})")),
+        Some(_) => Ok(()),
+    }
+}
+
 /// Extract version from meta for ETag
 pub fn extract_version(resource: &Value) -> Option<String> {
     resource

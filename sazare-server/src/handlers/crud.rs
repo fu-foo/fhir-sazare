@@ -273,7 +273,7 @@ pub async fn update(
 
     // The new content must be in the caller's compartment too (the existing
     // version is checked below) — this also covers update-as-create.
-    // Judged with the id it is stored under (the URL's; the body may have none).
+    // Judged with the id it is stored under (the URL's).
     let mut as_stored = body.clone();
     if let Some(obj) = as_stored.as_object_mut() {
         obj.insert("id".into(), Value::String(id.clone()));
@@ -288,7 +288,7 @@ pub async fn update(
         )
     })?;
 
-    // The URL's id is the one stored (the body may have none): a FHIR id.
+    // The URL's id is the one stored: a FHIR id.
     if !sazare_core::validation::is_fhir_id(&id) {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -312,17 +312,8 @@ pub async fn update(
             ))),
         ));
     }
-    match resource.id.as_deref() {
-        Some(body_id) if body_id != id => {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                Json(json!(OperationOutcome::error(
-                    IssueType::Invalid,
-                    format!("The body's id ({body_id}) differs from the URL's ({id})")
-                ))),
-            ));
-        }
-        _ => {}
+    if let Err(e) = super::check_put_body_id(&id, resource.id.as_deref()) {
+        return Err((StatusCode::BAD_REQUEST, Json(json!(OperationOutcome::error(IssueType::Invalid, e)))));
     }
 
     // If-Match header (optimistic locking)

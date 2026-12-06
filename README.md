@@ -531,7 +531,7 @@ operations, the dashboard, paths written otherwise and the audit entries
 | `GET` | `/metadata` | CapabilityStatement |
 | `POST` | `/{type}` | Create resource |
 | `GET` | `/{type}/{id}` | Read resource |
-| `PUT` | `/{type}/{id}` | Update resource |
+| `PUT` | `/{type}/{id}` | Update resource (the body's `id` is the URL's) |
 | `DELETE` | `/{type}/{id}` | Delete resource |
 | `GET` | `/{type}/{id}/_history` | Version history |
 | `GET` | `/{type}/{id}/_history/{vid}` | Read specific version |
@@ -773,7 +773,7 @@ curl -X POST http://localhost:8080/Patient \
 
 ### Transaction (All-or-Nothing)
 
-All entries succeed or all are rolled back. Supports `urn:uuid:` reference resolution between entries.
+All entries succeed or all are rolled back; a resource appears in a transaction once (two entries for one `Type/id` are a 400). Supports `urn:uuid:` reference resolution between entries.
 
 ```bash
 curl -X POST http://localhost:8080/ \
