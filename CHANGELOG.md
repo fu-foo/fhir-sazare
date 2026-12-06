@@ -7,6 +7,14 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Behavior changes
+- **A resource's history takes `_since`, `_at` and `_count`, and refuses anything else.**
+  They were all ignored: `_count=1` answered every version (http.html: the server "cannot
+  return more"), `_since` and `_at` filtered nothing, `_bogus=1` was a 200. Now `_since`
+  keeps the versions made at or after its instant (an instant with a time zone),
+  `_at` the versions current at some point in its period, and `_count` pages the history
+  (`next` and `previous` links, `_offset`, `total` the whole count). Each may appear once
+  ("SHALL NOT appear more than once"); another parameter, `_list` included, is a 400. An
+  empty value is no parameter, as in a search.
 - **A search parameter with an empty value is ignored.** search.html: "Empty parameters are
   not an error - they are just ignored by the server". `family=` matched only a family
   equal to nothing, so none; `value-quantity=` and `_count=` were a 400. Now each is as
