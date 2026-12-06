@@ -100,6 +100,10 @@ These may change in any release:
   order of an unsorted search). Ask for the order you need with `_sort`; in practice it is
   insertion order.
 - **Unit conversion for quantities** may be added, as an option that is off by default.
+- **A conditional create, or a second match, made between a conditional interaction's
+  search and its write.** A conditional update, patch or delete with one match is made
+  against the version its criteria found (a write in between is a 412); one with no match
+  (a create) isn't, and two conditional creates sent at once may both create.
 - **While the search index is rebuilt** after an upgrade, searches use the previous index:
   they don't know parameters added by the new release yet, and a search only the new
   index can answer (e.g. quantities, coming from 0.16) answers 503 until the switch.
