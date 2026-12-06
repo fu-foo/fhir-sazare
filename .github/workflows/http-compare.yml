@@ -1,0 +1,47 @@
+# sazare's REST answers against the specification and HAPI FHIR
+# (ci/http_compare.py, design/http-compare.md). Called by ci.yml with the
+# pinned HAPI image.
+name: REST comparison
+
+on:
+  workflow_call:
+    inputs:
+      hapi:
+        description: "hapiproject/hapi image tag"
+        type: string
+        required: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The reference (http.html's allowed answers)
+        run: python3 ci/http_reference.py selftest
+      - name: HAPI
+        # Its configuration: ci/hapi/application.yaml (each setting with why).
+        run: |
+          docker run -d --name hapi -p 18090:8080 -e TZ=UTC -e JAVA_TOOL_OPTIONS=-Duser.timezone=UTC \
+            -v "$PWD/ci/hapi:/config:ro" "hapiproject/hapi:${{ inputs.hapi }}" \
+            --spring.config.additional-location=file:/config/application.yaml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - name: Compare
+        run: |
+          printf 'server:\n  port: 18080\nauth:\n  enabled: false\nstorage:\n  data_dir: "%s/data"\nlog:\n  level: "warn"\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/config.yaml"
+          target/release/sazare-server start --config "$RUNNER_TEMP/config.yaml"
+          for i in $(seq 120); do curl -sf -o /dev/null http://127.0.0.1:18090/fhir/metadata && break; sleep 3; done
+          curl -sf -o /dev/null http://127.0.0.1:18090/fhir/metadata || (docker logs --tail 80 hapi; exit 1)
+          mkdir -p "$RUNNER_TEMP/http"
+          python3 ci/http_compare.py run http://127.0.0.1:18080 "$RUNNER_TEMP/http/sazare.json"
+          python3 ci/http_compare.py run http://127.0.0.1:18090/fhir "$RUNNER_TEMP/http/hapi.json"
+          echo "HAPI ${{ inputs.hapi }}" >> "$GITHUB_STEP_SUMMARY"
+          set -o pipefail
+          python3 ci/http_compare.py judge "$RUNNER_TEMP/http/sazare.json" "$RUNNER_TEMP/http/hapi.json" \
+            ci/http_baseline.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: http-compare
+          path: ${{ runner.temp }}/http

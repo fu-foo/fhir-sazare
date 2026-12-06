@@ -1,0 +1,342 @@
+{
+ "create": {
+  "status": 201,
+  "issue": null
+ },
+ "create-with-id": {
+  "status": 201,
+  "issue": null
+ },
+ "create-unknown-type": {
+  "status": 404,
+  "issue": "not-supported"
+ },
+ "create-not-json": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "create-type-mismatch": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "create-unknown-element": {
+  "status": 400,
+  "issue": "structure"
+ },
+ "create-bad-code": {
+  "status": 400,
+  "issue": "structure"
+ },
+ "create-missing-required": {
+  "status": 400,
+  "issue": "structure"
+ },
+ "read": {
+  "status": 200,
+  "issue": null
+ },
+ "read-unknown": {
+  "status": 404,
+  "issue": "not-found"
+ },
+ "read-deleted": {
+  "status": 410,
+  "issue": "deleted"
+ },
+ "read-unknown-type": {
+  "status": 404,
+  "issue": "not-supported"
+ },
+ "read-if-none-match": {
+  "status": 200,
+  "issue": null
+ },
+ "head-read": {
+  "status": 200,
+  "issue": null
+ },
+ "vread": {
+  "status": 200,
+  "issue": null
+ },
+ "vread-unknown-version": {
+  "status": 404,
+  "issue": "not-found"
+ },
+ "vread-deleted-version": {
+  "status": 410,
+  "issue": "deleted"
+ },
+ "update": {
+  "status": 200,
+  "issue": null
+ },
+ "update-as-create": {
+  "status": 201,
+  "issue": null
+ },
+ "update-no-id": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "update-id-mismatch": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "update-deleted": {
+  "status": 201,
+  "issue": null
+ },
+ "update-if-match-ok": {
+  "status": 200,
+  "issue": null
+ },
+ "update-if-match-stale": {
+  "status": 412,
+  "issue": "conflict"
+ },
+ "update-invalid": {
+  "status": 400,
+  "issue": "structure"
+ },
+ "patch": {
+  "status": 200,
+  "issue": null
+ },
+ "patch-unknown": {
+  "status": 404,
+  "issue": "not-found"
+ },
+ "patch-if-match-stale": {
+  "status": 412,
+  "issue": "conflict"
+ },
+ "patch-fails-to-apply": {
+  "status": 422,
+  "issue": "processing"
+ },
+ "patch-makes-invalid": {
+  "status": 400,
+  "issue": "structure"
+ },
+ "patch-changes-id": {
+  "status": 422,
+  "issue": "processing"
+ },
+ "delete": {
+  "status": 204,
+  "issue": null
+ },
+ "delete-again": {
+  "status": 204,
+  "issue": null
+ },
+ "delete-unknown": {
+  "status": 204,
+  "issue": null
+ },
+ "delete-referenced": {
+  "status": 204,
+  "issue": null
+ },
+ "cond-create-none": {
+  "status": 201,
+  "issue": null
+ },
+ "cond-create-one": {
+  "status": 200,
+  "issue": null
+ },
+ "cond-create-many": {
+  "status": 412,
+  "issue": "multiple-matches"
+ },
+ "cond-create-count-only": {
+  "status": 400,
+  "issue": "processing"
+ },
+ "cond-update-none-no-id": {
+  "status": 201,
+  "issue": null
+ },
+ "cond-update-none-with-id": {
+  "status": 201,
+  "issue": null
+ },
+ "cond-update-one": {
+  "status": 200,
+  "issue": null
+ },
+ "cond-update-one-id-matches": {
+  "status": 200,
+  "issue": null
+ },
+ "cond-update-one-id-differs": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "cond-update-many": {
+  "status": 412,
+  "issue": "multiple-matches"
+ },
+ "cond-update-sort-only": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "cond-delete-none": {
+  "status": 204,
+  "issue": null
+ },
+ "cond-delete-one": {
+  "status": 204,
+  "issue": null
+ },
+ "cond-delete-many": {
+  "status": 412,
+  "issue": "multiple-matches"
+ },
+ "cond-delete-count-only": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "cond-patch-none": {
+  "status": 404,
+  "issue": "not-found"
+ },
+ "cond-patch-one": {
+  "status": 200,
+  "issue": null
+ },
+ "cond-patch-many": {
+  "status": 412,
+  "issue": "multiple-matches"
+ },
+ "cond-patch-format-only": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "search-get": {
+  "status": 200,
+  "issue": null
+ },
+ "search-post-form": {
+  "status": 200,
+  "issue": null
+ },
+ "search-post-form-and-url": {
+  "status": 200,
+  "issue": null
+ },
+ "search-post-json-body": {
+  "status": 415,
+  "issue": "not-supported"
+ },
+ "search-unknown-param": {
+  "status": 400,
+  "issue": "not-supported"
+ },
+ "search-unknown-type": {
+  "status": 404,
+  "issue": "not-supported"
+ },
+ "accept-xml": {
+  "status": 406,
+  "issue": "not-supported"
+ },
+ "format-xml": {
+  "status": 406,
+  "issue": "not-supported"
+ },
+ "accept-json-generic": {
+  "status": 200,
+  "issue": null
+ },
+ "accept-any": {
+  "status": 200,
+  "issue": null
+ },
+ "accept-unsupported": {
+  "status": 406,
+  "issue": "not-supported"
+ },
+ "post-xml": {
+  "status": 415,
+  "issue": "not-supported"
+ },
+ "post-text-plain": {
+  "status": 415,
+  "issue": "not-supported"
+ },
+ "post-json-generic": {
+  "status": 201,
+  "issue": null
+ },
+ "post-no-content-type": {
+  "status": 201,
+  "issue": null
+ },
+ "transaction": {
+  "status": 200,
+  "issue": null
+ },
+ "transaction-one-fails": {
+  "status": 400,
+  "issue": "structure"
+ },
+ "transaction-same-identity-twice": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "transaction-put-then-delete": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "transaction-cond-ref-none": {
+  "status": 412,
+  "issue": "not-found"
+ },
+ "transaction-cond-ref-one": {
+  "status": 200,
+  "issue": null
+ },
+ "transaction-two-cond-creates-no-match": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "transaction-two-cond-creates-one-match": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "transaction-two-cond-creates-fullurl": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "transaction-cond-create-match-and-put": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "transaction-empty": {
+  "status": 200,
+  "issue": null
+ },
+ "transaction-get-entry": {
+  "status": 400,
+  "issue": "not-supported"
+ },
+ "transaction-relative-fullurl": {
+  "status": 200,
+  "issue": null
+ },
+ "batch-one-fails": {
+  "status": 200,
+  "issue": null
+ },
+ "bundle-collection-to-base": {
+  "status": 400,
+  "issue": "invalid"
+ },
+ "bundle-entry-no-request": {
+  "status": 400,
+  "issue": "required"
+ }
+}
