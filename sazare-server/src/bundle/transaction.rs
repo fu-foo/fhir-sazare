@@ -66,6 +66,28 @@ pub(super) async fn process_transaction(
         }
     }
 
+    // Two conditional creates with one condition: finding nothing, both were
+    // created, a duplicate where the condition was there to prevent one. http.html
+    // says nothing of it; refused whether or not they find something, as HAPI
+    // FHIR (8.12) does, so the answer doesn't depend on what is stored.
+    let mut conditions: HashMap<(&str, &str), usize> = HashMap::new();
+    for (i, entry) in entries.iter().enumerate() {
+        if entry.method == "POST"
+            && let Some(query) = &entry.if_none_exist
+            && let Some(first) = conditions.insert((entry.resource_type.as_str(), query.as_str()), i)
+        {
+            let outcome = OperationOutcome::error(
+                IssueType::Invalid,
+                format!(
+                    "entry[{first}] and entry[{i}] are conditional creates of {}?{query}: one condition in a transaction once (else the resource is created twice)",
+                    entry.resource_type
+                ),
+            );
+            audit::log_operation_error(audit_ctx, "TRANSACTION", "Bundle", None, "One conditional create twice in a transaction", &state.audit);
+            return (StatusCode::BAD_REQUEST, Json(json!(outcome))).into_response();
+        }
+    }
+
     // Phase 2: Assign IDs for POST entries and build reference map
     let mut ref_map: HashMap<String, String> = HashMap::new();
     let mut assigned: Vec<(String, String)> = Vec::with_capacity(entries.len());

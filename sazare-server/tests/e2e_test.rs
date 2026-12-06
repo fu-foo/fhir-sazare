@@ -2644,10 +2644,21 @@ async fn test_transaction_names_a_resource_once() {
     assert_eq!(c.get(format!("{base}/Patient/there")).send().await.unwrap().status(), 200);
     let b: Value = c.get(format!("{base}/Patient?gender=other,unknown")).send().await.unwrap().json().await.unwrap();
     assert_eq!(b["total"], 0, "{b}");
-    // Two conditional creates that find one resource write it no times: both
-    // answer 200 with what they found (http.html names conditional update and
-    // delete as identities, not create).
-    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [found.clone(), found]});
+    // Two conditional creates with one condition are refused, found or not
+    // (finding nothing, both were created); two conditions that find one
+    // resource write it no times, both 200 with what they found.
+    let cc = |q: &str| json!({"request": {"method": "POST", "url": "Patient", "ifNoneExist": q},
+                              "resource": {"resourceType": "Patient", "gender": "female"}});
+    for q in ["_id=there", "_id=nobody"] {
+        let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [cc(q), cc(q)]});
+        let r = c.post(&base).header("Content-Type", "application/fhir+json").body(bundle.to_string()).send().await.unwrap();
+        assert_eq!(r.status(), 400, "{q}");
+        let b: Value = r.json().await.unwrap();
+        assert!(b["issue"][0]["diagnostics"].as_str().unwrap().contains("one condition in a transaction once"), "{b}");
+    }
+    let b: Value = c.get(format!("{base}/Patient?gender=female")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(b["total"], 0, "nothing created: {b}");
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [cc("_id=there"), cc("_id=there&gender=male")]});
     let r = c.post(&base).header("Content-Type", "application/fhir+json").body(bundle.to_string()).send().await.unwrap();
     assert_eq!(r.status(), 200);
     let b: Value = r.json().await.unwrap();
