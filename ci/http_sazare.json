@@ -227,6 +227,14 @@
   "status": 200,
   "issue": null
  },
+ "search-empty-value": {
+  "status": 200,
+  "issue": null
+ },
+ "search-name-no-value": {
+  "status": 400,
+  "issue": "invalid"
+ },
  "search-post-json-body": {
   "status": 415,
   "issue": "not-supported"
