@@ -533,8 +533,9 @@ the header itself. Basic credentials are the exception (a browser resends them o
 given), so a write with Basic credentials is refused unless the browser marks it as from
 the dashboard's own origin (`Sec-Fetch-Site: same-origin`) or typed by the user (`none`),
 or it comes from no browser at all; another site, another port of the same host or
-another subdomain is refused (403). To narrow who may call the API from a browser, put a
-reverse proxy in front.
+another subdomain is refused (403). A UI served from another origin writes with an API
+key or a bearer token, not Basic credentials. To narrow who may call the API from a
+browser, put a reverse proxy in front.
 
 ## API Endpoints
 
