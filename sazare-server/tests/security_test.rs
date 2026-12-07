@@ -256,11 +256,23 @@ async fn cross_site_basic_auth_writes_are_refused() {
         }
         r.send()
     };
-    assert_eq!(post(Some("cross-site")).await.unwrap().status().as_u16(), 403);
+    // Refused: what another page can trigger. same-site is another port of
+    // the host or another subdomain (it passed, and a write was made).
+    for site in ["cross-site", "same-site", "bogus"] {
+        assert_eq!(post(Some(site)).await.unwrap().status().as_u16(), 403, "{site}");
+    }
     // Accepted: 202 (rebuild started) or 409 (one already runs).
     let accepted = |code: u16| code == 202 || code == 409;
     assert!(accepted(post(Some("same-origin")).await.unwrap().status().as_u16()));
+    assert!(accepted(post(Some("none")).await.unwrap().status().as_u16())); // typed by the user
     assert!(accepted(post(None).await.unwrap().status().as_u16())); // curl & co.
+    // The write Opus made: a same-site no-cors POST without Content-Type (read
+    // as JSON) created a Patient with the browser's cached Basic credentials.
+    let r = c.http.post(format!("{}/Patient", c.base)).basic_auth("ops", Some("ops-password"))
+        .header("Sec-Fetch-Site", "same-site").body(r#"{"resourceType":"Patient"}"#).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    let (_, all) = c.get("/Patient?_summary=count", ADMIN_KEY).await;
+    assert_eq!(all["total"], 2, "nothing created");
     // Reads are unaffected.
     let r = c.http.get(format!("{}/Patient/p1", c.base)).basic_auth("ops", Some("ops-password"))
         .header("Sec-Fetch-Site", "cross-site").send().await.unwrap();
@@ -509,6 +521,9 @@ async fn static_apps_are_served_under_apps_only() {
     // App files are public (no credentials), under /apps/ only.
     let r = get("/apps/demo-app/").await.unwrap();
     assert_eq!(r.status(), 200);
+    // The operator's page: not framed by another site, its scripts its own.
+    assert_eq!(r.headers()["content-security-policy"], "frame-ancestors 'self'");
+    assert_eq!(r.headers()["x-content-type-options"], "nosniff");
     assert_eq!(r.text().await.unwrap(), "<h1>app</h1>");
     let r = get("/apps/demo-app/app.js").await.unwrap();
     assert_eq!(r.headers()["content-type"], "application/javascript; charset=utf-8");
@@ -929,4 +944,40 @@ async fn cors_exposes_what_a_refusal_carries() {
         }
     }
     assert!(challenged, "a 401 with WWW-Authenticate was among them");
+}
+
+/// With `nosniff`, a browser runs a script or applies a style only if it is
+/// served as one: the static files' types are what lets an app load. `.js`,
+/// `.mjs` and `.css` under `/apps/` and `/ui/` (the same table) are served so.
+#[tokio::test]
+async fn static_scripts_and_styles_are_served_with_their_types() {
+    let files = TempDir::new().unwrap();
+    for dir in ["demo-app", "ui"] {
+        std::fs::create_dir(files.path().join(dir)).unwrap();
+        for (name, body) in [("index.html", "<h1>x</h1>"), ("a.js", "1"), ("m.mjs", "1"), ("s.css", "a{}")] {
+            std::fs::write(files.path().join(dir).join(name), body).unwrap();
+        }
+    }
+    let mut config = secured_config();
+    config.apps.dir = Some(files.path().to_path_buf());
+    // /ui/ is mounted from SAZARE_UI_DIR when the router is built. Only this
+    // test sets it; another test's server mounting it meanwhile serves nothing
+    // anyone asks for.
+    unsafe { std::env::set_var("SAZARE_UI_DIR", files.path().join("ui")) };
+    let (base, _d) = start(config).await;
+    unsafe { std::env::remove_var("SAZARE_UI_DIR") };
+    let http = reqwest::Client::new();
+    for prefix in ["/apps/demo-app", "/ui"] {
+        for (file, want) in [
+            ("a.js", "application/javascript; charset=utf-8"),
+            ("m.mjs", "application/javascript; charset=utf-8"),
+            ("s.css", "text/css; charset=utf-8"),
+        ] {
+            // /apps/ is public; /ui/ is the dashboard's, behind Basic credentials.
+            let r = http.get(format!("{base}{prefix}/{file}")).basic_auth("ops", Some("ops-password")).send().await.unwrap();
+            assert_eq!(r.status(), 200, "{prefix}/{file}");
+            assert_eq!(r.headers()["content-type"], want, "{prefix}/{file}");
+            assert_eq!(r.headers()["x-content-type-options"], "nosniff", "{prefix}/{file}");
+        }
+    }
 }

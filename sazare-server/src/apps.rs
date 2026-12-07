@@ -136,17 +136,23 @@ async fn serve_app_file(State(state): State<Arc<AppState>>, name: String, file_p
     let Some(app_dir) = resolve_app_dir(&state, &name) else {
         return (StatusCode::NOT_FOUND, "App not found").into_response();
     };
-    serve_static(app_dir, file_path).await
+    let private = state.config.private_paths().into_iter().map(|(_, p)| p).collect();
+    serve_static(app_dir, file_path, private).await
 }
 
 /// Serve `file_path` from `app_dir` (canonical): no `..`, no symlink on the
 /// way, nothing outside the directory; a directory's `index.html`, else the
 /// root `index.html` (single-page apps). Also serves `/ui`.
-pub(crate) async fn serve_static(app_dir: std::path::PathBuf, file_path: String) -> Response {
+///
+/// Nothing in `private` (`ServerConfig::private_paths`: the data, the config
+/// file, the TLS key, the log) or below it is served, whatever put it here:
+/// apps.dir holding one is refused at load, and `backup` won't write here, so
+/// this is the second guard.
+pub(crate) async fn serve_static(app_dir: std::path::PathBuf, file_path: String, private: Vec<std::path::PathBuf>) -> Response {
     if file_path.is_empty() {
         let index = app_dir.join("index.html");
         if index.is_file() {
-            return serve_file(&index, true).await;
+            return serve_file(&index, true, &private).await;
         }
         return (StatusCode::NOT_FOUND, "index.html not found").into_response();
     }
@@ -179,14 +185,14 @@ pub(crate) async fn serve_static(app_dir: std::path::PathBuf, file_path: String)
                 .file_name()
                 .map(|n| n == "index.html")
                 .unwrap_or(false);
-            return serve_file(&canonical, is_index).await;
+            return serve_file(&canonical, is_index, &private).await;
         }
 
         // If it's a directory, try index.html inside it
         if canonical.is_dir() {
             let index = canonical.join("index.html");
             if index.is_file() {
-                return serve_file(&index, true).await;
+                return serve_file(&index, true, &private).await;
             }
         }
     }
@@ -194,14 +200,28 @@ pub(crate) async fn serve_static(app_dir: std::path::PathBuf, file_path: String)
     // SPA fallback: file not found → serve the app's root index.html
     let index = app_dir.join("index.html");
     if index.is_file() {
-        return serve_file(&index, true).await;
+        return serve_file(&index, true, &private).await;
     }
 
     (StatusCode::NOT_FOUND, "Not found").into_response()
 }
 
+/// Whether `file` is one of `private` or below one, by file identity (as
+/// `config::is_within`, with `file`'s directories read once).
+fn is_private(file: &std::path::Path, private: &[std::path::PathBuf]) -> bool {
+    let Ok(real) = file.canonicalize() else { return false };
+    let up: Vec<same_file::Handle> = real.ancestors().filter_map(|a| same_file::Handle::from_path(a).ok()).collect();
+    private.iter().any(|p| match same_file::Handle::from_path(p) {
+        Ok(h) => up.contains(&h),
+        Err(_) => crate::config::is_within(&real, p),
+    })
+}
+
 /// Serve a single file with appropriate MIME type and Cache-Control.
-async fn serve_file(path: &std::path::Path, is_index: bool) -> Response {
+async fn serve_file(path: &std::path::Path, is_index: bool, private: &[std::path::PathBuf]) -> Response {
+    if is_private(path, private) {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    }
     let content = match tokio::fs::read(path).await {
         Ok(c) => c,
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "Read error").into_response(),
@@ -320,7 +340,7 @@ mod serve_static_tests {
         let status = |p: &str| {
             let d = dir.clone();
             let p = p.to_string();
-            async move { serve_static(d, p).await.status().as_u16() }
+            async move { serve_static(d, p, vec![]).await.status().as_u16() }
         };
         assert_eq!(status("a.js").await, 200);
         assert_eq!(status("").await, 200);
@@ -329,5 +349,32 @@ mod serve_static_tests {
         }
         #[cfg(unix)]
         assert_eq!(status("link.txt").await, 403);
+    }
+
+    /// What only credentials may read is not served from an app, however it
+    /// got there: a file named private, everything below a private directory,
+    /// as the file or as a directory's index; the rest of the app is.
+    #[tokio::test]
+    async fn nothing_private_is_served() {
+        let root = tempfile::tempdir().unwrap();
+        let app = root.path().join("app");
+        std::fs::create_dir_all(app.join("bk/sub")).unwrap();
+        std::fs::write(app.join("index.html"), "app").unwrap();
+        std::fs::write(app.join("a.js"), "js").unwrap();
+        std::fs::write(app.join("bk/resources.sqlite"), "DATA").unwrap();
+        std::fs::write(app.join("bk/sub/index.html"), "DATA").unwrap();
+        std::fs::write(app.join("s.log"), "LOG").unwrap();
+        let app = app.canonicalize().unwrap();
+        let private = vec![app.join("bk"), app.join("s.log"), root.path().join("not-yet")];
+        let get = |p: &str| {
+            let (d, p, private) = (app.clone(), p.to_string(), private.clone());
+            async move { serve_static(d, p, private).await.status().as_u16() }
+        };
+        for p in ["bk/resources.sqlite", "bk/sub/", "bk/sub/index.html", "s.log"] {
+            assert_eq!(get(p).await, 404, "{p}");
+        }
+        assert_eq!(get("a.js").await, 200);
+        assert_eq!(get("").await, 200);
+        assert_eq!(get("no/such/page").await, 200, "the SPA fallback stays");
     }
 }

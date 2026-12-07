@@ -2408,8 +2408,9 @@ async fn test_json_only_and_invalid_dates() {
         let r = c.post(format!("{base}/Patient/_search")).header("Content-Type", ct).body(json_body).send().await.unwrap();
         assert_eq!(status(r), 415, "{ct}");
     }
+    // Without Content-Type: a body must say what it is (415).
     let r = c.post(format!("{base}/Patient/_search")).body(json_body).send().await.unwrap();
-    assert_eq!(status(r), 400);
+    assert_eq!(status(r), 415);
     // A name with no value, in the URL or a form, is refused too.
     assert_eq!(status(c.get(format!("{base}/Patient?bogus")).send().await.unwrap()), 400);
     let r = c.post(format!("{base}/Patient/_search")).header("Content-Type", "application/x-www-form-urlencoded").body("gender").send().await.unwrap();
@@ -3637,5 +3638,71 @@ async fn test_cors_exposes_what_answers_carry() {
     // The ones apps need were among them.
     for h in ["location", "etag", "content-location"] {
         assert!(seen.contains(h), "{h} not seen in {seen:?}");
+    }
+}
+
+/// A body without Content-Type is a 415 (it was read as JSON: a request a
+/// browser sends from any page without a preflight). Every way a body comes
+/// in: create, update, patch, `$import`, a Bundle, a `_search` form. A request
+/// without a body needs none.
+#[tokio::test]
+async fn test_a_body_needs_a_content_type() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    create(&c, &base, "Patient", &json!({"resourceType": "Patient", "id": "p"})).await;
+    let patient = json!({"resourceType": "Patient", "id": "p"}).to_string();
+    let cases = [
+        ("create", c.post(format!("{base}/Patient")).body(patient.clone())),
+        ("update", c.put(format!("{base}/Patient/p")).body(patient.clone())),
+        ("patch", c.patch(format!("{base}/Patient/p")).body(r#"[{"op":"add","path":"/active","value":true}]"#)),
+        ("$import", c.post(format!("{base}/$import")).body(patient.clone())),
+        ("Bundle", c.post(&base).body(json!({"resourceType": "Bundle", "type": "batch", "entry": []}).to_string())),
+        ("_search", c.post(format!("{base}/Patient/_search")).body("gender=male")),
+    ];
+    for (what, req) in cases {
+        let r = req.send().await.unwrap();
+        assert_eq!(r.status(), 415, "{what}");
+        let b: Value = r.json().await.unwrap();
+        assert!(b["issue"][0]["diagnostics"].as_str().unwrap().contains("application/fhir+json"), "{what}: {b}");
+    }
+    // A form's type is a search's only: a JSON body sent as a form (a simple
+    // request, no preflight) wrote a Patient.
+    let form = "application/x-www-form-urlencoded";
+    for (what, req) in [
+        ("create", c.post(format!("{base}/Patient")).header("Content-Type", form).body(patient.clone())),
+        ("update", c.put(format!("{base}/Patient/p")).header("Content-Type", form).body(patient.clone())),
+        ("Bundle", c.post(&base).header("Content-Type", form).body(json!({"resourceType": "Bundle", "type": "batch", "entry": []}).to_string())),
+    ] {
+        assert_eq!(req.send().await.unwrap().status(), 415, "{what} as a form");
+    }
+    let b: Value = c.get(format!("{base}/Patient?_summary=count")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(b["total"], 1, "nothing created");
+    let b: Value = c.get(format!("{base}/Patient/p")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(b["meta"]["versionId"], "1", "nothing written");
+    // No body, no Content-Type needed.
+    assert_eq!(c.post(format!("{base}/Patient/_search")).send().await.unwrap().status(), 200);
+    // With its type, each goes through.
+    let r = c.put(format!("{base}/Patient/p")).header("Content-Type", "application/fhir+json").body(patient).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+}
+
+/// Security headers: every answer says `nosniff`; the dashboard has a CSP
+/// that loads nothing from elsewhere and can't be framed; an API answer has
+/// no CSP of the dashboard's (it is data, not a page).
+#[tokio::test]
+async fn test_security_headers() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    let r = c.get(format!("{base}/")).send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["x-content-type-options"], "nosniff");
+    let csp = r.headers()["content-security-policy"].to_str().unwrap().to_string();
+    for part in ["default-src 'self'", "frame-ancestors 'none'", "object-src 'none'", "connect-src 'self'"] {
+        assert!(csp.contains(part), "{part}: {csp}");
+    }
+    for path in ["/metadata", "/Patient", "/Patient/none", "/health"] {
+        let r = c.get(format!("{base}{path}")).send().await.unwrap();
+        assert_eq!(r.headers()["x-content-type-options"], "nosniff", "{path}");
+        assert!(r.headers().get("content-security-policy").is_none(), "{path}");
     }
 }

@@ -454,8 +454,11 @@ validation:
 
 **Credentials** are stored hashed: `sazare-server auth new-api-key <name>` generates a
 random key, shows it once and prints the `key_sha256` line; `sazare-server auth
-hash-password <user>` asks for a password and prints an Argon2id `password_hash`. Plain
-`key:` / `password:` still work but are warned about at startup.
+hash-password <user>` asks for a password and prints an Argon2id `password_hash` (piped,
+it reads the first line of stdin); `sazare-server auth hash-key <name>` does the same for
+a key you already have, printing its `key_sha256`. With Docker: `docker run --rm -i --entrypoint
+sazare-server ghcr.io/fu-foo/fhir-sazare auth hash-password <user>`. A plain `key:` or
+`password:` is refused at startup, with how to write it hashed.
 
 **Data directory** when none is configured: `~/.local/share/sazare` (Linux, or
 `$XDG_DATA_HOME/sazare`), `~/Library/Application Support/sazare/data` (macOS),
@@ -478,7 +481,9 @@ profile is validated against that one only.
 
 With `auth.enabled`, every request needs credentials (401 without), except `/health`,
 `/metadata`, `/.well-known/smart-configuration`, `/token`, `/$apps`, the favicon and
-static apps.
+static apps. A JWT is verified against `auth.jwt` (its signature, `exp` and `nbf`, `iss` when
+`issuer` is set, and `aud`, which must be `auth.jwt.audience`: set it, or sazare doesn't
+start).
 
 | Credentials | May |
 |---|---|
@@ -524,6 +529,18 @@ CI checks this against a policy written from the SMART scopes, not from the code
 every token kind × interaction × target, searches, Bundles, conditional interactions,
 operations, the dashboard, paths written otherwise and the audit entries
 ([`authz_matrix_test.rs`](sazare-server/tests/authz_matrix_test.rs)).
+
+**Cross-origin requests (CORS)** are allowed from any origin, as FHIR clients in a
+browser (SMART apps) are served from elsewhere. CORS stops a page from reading an answer,
+not a request from being sent, so what a browser sends on its own matters: sazare sets
+no cookies, and a bearer token or an API key is sent only by a client that puts it in
+the header itself. Basic credentials are the exception (a browser resends them once
+given), so a write with Basic credentials is refused unless the browser marks it as from
+the dashboard's own origin (`Sec-Fetch-Site: same-origin`) or typed by the user (`none`),
+or it comes from no browser at all; another site, another port of the same host or
+another subdomain is refused (403). A UI served from another origin writes with an API
+key or a bearer token, not Basic credentials. To narrow who may call the API from a
+browser, put a reverse proxy in front.
 
 ## API Endpoints
 
@@ -920,7 +937,11 @@ apps:
   dir: "apps"    # each subdirectory is one app
 ```
 
-or `SAZARE_APPS_DIR=./apps`. (The Docker image sets it to the bundled `/apps`.)
+or `SAZARE_APPS_DIR=./apps`. (The Docker image sets it to the bundled `/apps`.) Apps are
+served without credentials, so the directory must not hold the data directory, the
+config file, the TLS key or the log file: sazare refuses to start if it does, won't
+`backup` into it (nor at all while `apps.dir` is set but missing), and doesn't serve any of them from an app. Put under `apps.dir` only
+what may be served to anyone: a copy of a backup placed there by hand is served.
 
 ```
 apps/
