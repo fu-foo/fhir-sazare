@@ -293,8 +293,8 @@
   "issue": null
  },
  "post-no-content-type": {
-  "status": 201,
-  "issue": null
+  "status": 415,
+  "issue": "not-supported"
  },
  "history-instance": {
   "status": 200,

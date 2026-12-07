@@ -7,6 +7,11 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Behavior changes
+- **A body without `Content-Type` is a 415**: a create, update, patch, `$import`, a Bundle
+  or a `_search` form must say what it is. It was read as JSON, which made it a request a
+  browser sends from any page with no preflight (the CSRF route closed in #181 for Basic
+  credentials; this closes the way in). A script that sends JSON with `curl -d` adds
+  `-H 'Content-Type: application/fhir+json'`. A request without a body needs none.
 - **`$validate` takes `profile` and refuses anything else.** It read only `profile` from
   the URL and the Parameters body, and dropped the rest: `mode=delete` (or create,
   update), a second `profile` or an unknown name were answered as if they weren't there.

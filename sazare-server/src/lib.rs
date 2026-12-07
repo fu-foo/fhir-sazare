@@ -782,6 +782,30 @@ async fn json_only(req: axum::extract::Request, next: axum::middleware::Next) ->
             }
         }
     }
+    // A body says what it is. One without Content-Type was read as JSON: a
+    // "simple request" a browser sends from any page with no preflight, so a
+    // page could write with credentials the browser adds on its own (#181).
+    // A request without a body (POST $reindex, an empty _search) needs none.
+    let has_body = req.headers().get(header::TRANSFER_ENCODING).is_some()
+        || req
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .is_some_and(|n| n > 0);
+    if !not_fhir
+        && matches!(*req.method(), Method::POST | Method::PUT | Method::PATCH)
+        && has_body
+        && req.headers().get(header::CONTENT_TYPE).is_none()
+    {
+        return refuse(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "No Content-Type: send one, Content-Type: application/fhir+json (a JSON Patch: \
+             application/json-patch+json; $import: application/fhir+ndjson; a _search form: \
+             application/x-www-form-urlencoded)"
+                .into(),
+        );
+    }
     if !not_fhir
         && matches!(*req.method(), Method::POST | Method::PUT | Method::PATCH)
         && let Some(ct) = req.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok())
