@@ -6,6 +6,12 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Fixed
+- A browser app on another origin can read `Location`, `ETag`, `Last-Modified`,
+  `Content-Location`, `Retry-After` and `X-Progress` (CORS `Access-Control-Expose-Headers`).
+  It could read only the safelisted headers, so it couldn't learn the id of a resource it
+  created, its version, or where to poll a `$export`.
+
 ### Behavior changes
 - **`$validate` takes `profile` and refuses anything else.** It read only `profile` from
   the URL and the Parameters body, and dropped the rest: `mode=delete` (or create,

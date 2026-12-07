@@ -408,6 +408,11 @@ pub async fn conditional_create_check(
     }
 }
 
+/// The response headers a cross-origin page may read beyond the safelisted
+/// ones (Cache-Control, Content-Language, Content-Length, Content-Type,
+/// Expires, Last-Modified, Pragma).
+pub const CORS_EXPOSED: [&str; 6] = ["location", "etag", "last-modified", "content-location", "retry-after", "x-progress"];
+
 /// Build the application router with all routes and middleware
 pub fn build_router(state: Arc<AppState>) -> Router {
     metrics::mark_start();
@@ -422,7 +427,14 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers(Any);
+        .allow_headers(Any)
+        // What a browser app on another origin needs to read: the id and
+        // version of what it wrote (Location, ETag, Last-Modified), an async
+        // operation's status URL and pacing (Content-Location, Retry-After,
+        // X-Progress). CORS lets a page read only the safelisted headers
+        // otherwise. Every header an answer carries is one or the other
+        // (`test_cors_exposes_what_answers_carry`).
+        .expose_headers(CORS_EXPOSED.map(axum::http::HeaderName::from_static));
 
     // Static apps under /apps/<name>/
     let app_router = apps::app_routes();
