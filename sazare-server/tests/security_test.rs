@@ -273,10 +273,68 @@ async fn cross_site_basic_auth_writes_are_refused() {
     assert_eq!(r.status().as_u16(), 403);
     let (_, all) = c.get("/Patient?_summary=count", ADMIN_KEY).await;
     assert_eq!(all["total"], 2, "nothing created");
-    // Reads are unaffected.
-    let r = c.http.get(format!("{}/Patient/p1", c.base)).basic_auth("ops", Some("ops-password"))
-        .header("Sec-Fetch-Site", "cross-site").send().await.unwrap();
-    assert_eq!(r.status().as_u16(), 200);
+}
+
+/// Not only writes: with Basic credentials, nothing another page can make a
+/// browser send is taken, whatever the method. CORS doesn't apply to a
+/// WebSocket (the page reads what comes back: Opus opened /ws from another
+/// site, 101, and could learn when subscribed resources changed), and a GET
+/// can start work (`$export`, 202). A top-level navigation (a link to the
+/// dashboard) shows the answer to the user, not the page, and stays allowed;
+/// a browser without Fetch Metadata is judged by `Origin`.
+#[tokio::test]
+async fn basic_auth_from_another_page_is_refused_whatever_the_method() {
+    let (c, _t, _d) = two_patients().await;
+    let host = c.base.trim_start_matches("http://").to_string();
+    let req = |method: reqwest::Method, path: &str, headers: &[(&str, &str)]| {
+        let mut r = c.http.request(method, format!("{}{path}", c.base)).basic_auth("ops", Some("ops-password"));
+        for (k, v) in headers {
+            r = r.header(*k, *v);
+        }
+        r.send()
+    };
+    let upgrade = [
+        ("Connection", "Upgrade"),
+        ("Upgrade", "websocket"),
+        ("Sec-WebSocket-Version", "13"),
+        ("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="),
+    ];
+    let ws = |extra: &[(&'static str, String)]| {
+        let mut h: Vec<(&str, String)> = upgrade.iter().map(|(k, v)| (*k, v.to_string())).collect();
+        h.extend(extra.iter().cloned());
+        let r = c.http.get(format!("{}/ws", c.base)).basic_auth("ops", Some("ops-password"));
+        h.into_iter().fold(r, |r, (k, v)| r.header(k, v)).send()
+    };
+    let s = |v: &str| v.to_string();
+    // A WebSocket from another site or another port: refused.
+    for site in ["cross-site", "same-site"] {
+        let r = ws(&[("Sec-Fetch-Site", s(site)), ("Sec-Fetch-Mode", s("websocket")), ("Origin", s("http://evil.example"))]).await.unwrap();
+        assert_eq!(r.status().as_u16(), 403, "ws {site}");
+    }
+    // No Fetch Metadata: by Origin. Another host refused, this one accepted.
+    assert_eq!(ws(&[("Origin", s("http://evil.example"))]).await.unwrap().status().as_u16(), 403);
+    assert_eq!(ws(&[("Origin", format!("http://{host}"))]).await.unwrap().status().as_u16(), 101);
+    // The dashboard's own page, and no browser at all: accepted.
+    assert_eq!(ws(&[("Sec-Fetch-Site", s("same-origin")), ("Origin", format!("http://{host}"))]).await.unwrap().status().as_u16(), 101);
+    assert_eq!(ws(&[]).await.unwrap().status().as_u16(), 101);
+
+    // A GET that starts work, from another site: refused, no job started.
+    let r = req(reqwest::Method::GET, "/$export", &[("Prefer", "respond-async"), ("Sec-Fetch-Site", "cross-site"), ("Sec-Fetch-Mode", "no-cors")]).await.unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    // A read by fetch from another site: refused too.
+    let r = req(reqwest::Method::GET, "/Patient/p1", &[("Sec-Fetch-Site", "cross-site"), ("Sec-Fetch-Mode", "cors")]).await.unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    // A navigation into a frame of another site's page: refused.
+    let r = req(reqwest::Method::GET, "/Patient/p1", &[("Sec-Fetch-Site", "cross-site"), ("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "iframe")]).await.unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    // A link followed from another site (top-level navigation): accepted.
+    let nav = [("Sec-Fetch-Site", "cross-site"), ("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "document")];
+    assert_eq!(req(reqwest::Method::GET, "/", &nav).await.unwrap().status().as_u16(), 200);
+    assert_eq!(req(reqwest::Method::GET, "/Patient/p1", &nav).await.unwrap().status().as_u16(), 200);
+    // ...but only a GET: a form posted from another site navigates too.
+    assert_eq!(req(reqwest::Method::POST, "/$reindex", &nav).await.unwrap().status().as_u16(), 403);
+    // An old browser's cross-origin write carries Origin.
+    assert_eq!(req(reqwest::Method::POST, "/$reindex", &[("Origin", "http://evil.example")]).await.unwrap().status().as_u16(), 403);
 }
 
 fn bundle(kind: &str, entries: Vec<Value>) -> Value {

@@ -372,22 +372,18 @@ pub async fn auth_middleware(
     };
 
     // CSRF: browsers resend cached Basic credentials automatically, even on a
-    // request another page triggers (CORS stops the page reading the answer,
-    // not the request being sent: a form, or a no-cors fetch without a
-    // Content-Type, needs no preflight). A state-changing request with Basic
-    // credentials passes only from where it can't have been forged: no
-    // Sec-Fetch-Site (not a browser: curl, a script), `same-origin` (the
-    // dashboard) or `none` (typed by the user). `cross-site` was refused;
-    // `same-site` (another port of the host, another subdomain) was not.
-    let unsafe_method = !matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS);
-    if unsafe_method
-        && auth_user.auth_type == AuthType::BasicAuth
-        && !matches!(
-            request.headers().get("sec-fetch-site").map(|v| v.to_str().unwrap_or("?")),
-            None | Some("same-origin") | Some("none")
-        )
-    {
-        let outcome = OperationOutcome::forbidden("Cross-site request refused");
+    // request another page triggers. CORS stops the page reading an answer,
+    // not the request being sent, and doesn't apply to a WebSocket at all
+    // (the page reads what comes back). So whatever the method, Basic
+    // credentials are taken only from a request no other page can have made
+    // (`basic_auth_from_another_page`). Writes alone were checked: a page
+    // could open /ws with them (learning when subscribed resources change) or
+    // start `$export` jobs with a GET.
+    if auth_user.auth_type == AuthType::BasicAuth && basic_auth_from_another_page(&request) {
+        let outcome = OperationOutcome::forbidden(
+            "Request from another page refused: with Basic credentials, a browser request must come from this \
+             server's own pages (a UI on another origin uses an API key or a bearer token)",
+        );
         return Err((StatusCode::FORBIDDEN, axum::Json(outcome)).into_response());
     }
 
@@ -573,6 +569,50 @@ async fn authenticate_jwt(
     let mut auth_user = AuthUser::with_scopes(user_id, AuthType::Jwt, scopes);
     auth_user.patient_id = token_data.claims.patient;
     Ok(auth_user)
+}
+
+/// Whether a request carrying Basic credentials may be another page's doing,
+/// judged from what the browser says and a page can't change:
+/// - `Sec-Fetch-Site: same-origin` (the dashboard) or `none` (typed by the
+///   user): not.
+/// - any other `Sec-Fetch-Site` (`cross-site`, `same-site` — another port of
+///   the host, another subdomain): it is, except a top-level navigation (a
+///   link to the dashboard from elsewhere: `GET`, `Sec-Fetch-Mode: navigate`,
+///   `Sec-Fetch-Dest: document`), which shows the answer to the user, not to
+///   the page. A WebSocket is `Sec-Fetch-Mode: websocket`, a form or
+///   `no-cors` fetch `navigate` into a frame or `no-cors`: all refused.
+/// - no `Sec-Fetch-Site` (no browser, or one too old to send it): an
+///   `Origin`, which a browser sends on a WebSocket and on every
+///   cross-origin write, must name this server's host (`Host`).
+fn basic_auth_from_another_page(request: &Request) -> bool {
+    let h = request.headers();
+    let get = |name: &str| h.get(name).and_then(|v| v.to_str().ok());
+    match get("sec-fetch-site") {
+        Some("same-origin") | Some("none") => false,
+        Some(_) => {
+            !(*request.method() == Method::GET
+                && get("sec-fetch-mode") == Some("navigate")
+                && get("sec-fetch-dest") == Some("document"))
+        }
+        None => match get("origin") {
+            None => false,
+            Some(origin) => !origin_is_host(origin, get("host")),
+        },
+    }
+}
+
+/// Whether `origin` (`scheme://host[:port]`) names `host` (the `Host`
+/// header), a default port written or not.
+fn origin_is_host(origin: &str, host: Option<&str>) -> bool {
+    let Some(host) = host else { return false };
+    let Some((scheme, rest)) = origin.split_once("://") else { return false };
+    let default = match scheme {
+        "http" => ":80",
+        "https" => ":443",
+        _ => return false,
+    };
+    let norm = |s: &str| s.strip_suffix(default).unwrap_or(s).to_ascii_lowercase();
+    norm(rest) == norm(host)
 }
 
 /// Authenticate using Basic authentication
@@ -934,6 +974,18 @@ fn ct_eq(a: &str, b: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn origin_is_host_with_or_without_the_default_port() {
+        use super::origin_is_host as same;
+        assert!(same("http://localhost:8080", Some("localhost:8080")));
+        assert!(same("https://Fhir.Example", Some("fhir.example:443")));
+        assert!(same("http://fhir.example:80", Some("fhir.example")));
+        assert!(!same("http://fhir.example:8080", Some("fhir.example")));
+        assert!(!same("http://evil.example", Some("fhir.example")));
+        assert!(!same("null", Some("fhir.example")));
+        assert!(!same("http://fhir.example", None));
+    }
+
     use super::*;
 
     #[test]

@@ -271,6 +271,16 @@ jobs:
           # The HEALTHCHECK reports healthy (its first run is after 30 s).
           for i in $(seq 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' sazare)" = healthy ] && break; sleep 1; done
           test "$(docker inspect -f '{{.State.Health.Status}}' sazare)" = healthy
+      # The commands a refused plaintext key or password points to, run as the
+      # refusal writes them (--entrypoint sazare-server; the entrypoint runs
+      # the server otherwise).
+      - name: auth commands as the plaintext refusal gives them
+        run: |
+          set -eux
+          out=$(printf 'abc\n' | docker run --rm -i --entrypoint sazare-server sazare:ci auth hash-key a)
+          echo "$out" | grep -q 'key_sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"'
+          printf 'long-enough-password\n' | docker run --rm -i --entrypoint sazare-server sazare:ci auth hash-password u | grep -q 'password_hash: "\$argon2id\$'
+          docker run --rm --entrypoint sazare-server sazare:ci auth new-api-key a | grep -q 'key_sha256:'
       - name: Server log
         if: always()
         run: docker logs sazare || true
