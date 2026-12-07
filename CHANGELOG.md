@@ -12,9 +12,12 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `name:`), serde_yaml read it as text — the empty string, "~" or "null" — so `data_dir:`
   became the config file's own directory and `host: null` a host named "null". Written
   `""`, it loaded and failed later or meant something unseen (a key named nothing, the
-  current directory). Each setting where empty means nothing (names, ids, URLs, scopes and
-  events, the host, the data directory and its files, the log level, the TLS files) is
-  refused either way, by name. The hint says to give it a value, and, where the setting
+  current directory, `apps.dir` the config file's directory served to anyone). Each
+  setting where empty means nothing (names, ids, URLs, scopes and events, the host, the
+  data directory and its files, the log level, the TLS files, `apps.dir`, the JWT's
+  issuer, key file and JWKS URL, the token endpoint, a client's JWKS URL, a default
+  profile) is refused either way, by name; an empty header value and `ig.dir: ""` (its
+  default, the config file's directory) still load. The hint says to give it a value, and, where the setting
   has a default, that the line may be removed instead. A section, list or map written
   empty is still its defaults.
 - **`$validate` takes `profile` and refuses anything else.** It read only `profile` from
@@ -26,10 +29,10 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ### Checks
 - config.yaml is read with serde-saphyr; serde_yaml (deprecated, on the unmaintained
   unsafe-libyaml, RUSTSEC-2024-0449) is gone. `tests/config_yaml_test.rs` holds the new
-  reader to what serde_yaml made of 1,177 files: the examples, the README's, YAML's edges,
+  reader to what serde_yaml made of 1,197 files: the examples, the README's, YAML's edges,
   and, counted rather than chosen, every place of three configurations that fill every
   section (`full.yaml`, `full-rs256.yaml`, `full-jwks.yaml`: the JWT by secret, by key
-  file, by JWKS, and a client's own JWKS) written empty, `~` and `null`, every list and map
+  file, by JWKS, and a client's own JWKS; a list with two entries) written empty, `~` and `null`, every list and map
   emptied, every text place given `yes`, `0123`, `1.50`, `0x1F` and `.inf`, and every
   number place `"8080"`, `8_080` and `0o17`. `ci/yaml-baseline`, outside the workspace with
   its own lockfile, writes those files and serde_yaml's record. Each reads to the same

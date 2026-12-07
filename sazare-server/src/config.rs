@@ -498,9 +498,32 @@ impl ServerConfig {
         for (i, u) in self.auth.basic_auth.iter().enumerate() {
             check(format!("auth.basic_auth[{i}].username"), &u.username);
         }
+        // apps.dir "" would be the config file's directory, served to anyone
+        // (only "" is this; ig.dir "" is its default, and stays allowed).
+        if let Some(d) = &self.apps.dir {
+            check("apps.dir".into(), &d.to_string_lossy());
+        }
+        // Optional settings, written "": the token's issuer unchecked or no
+        // key found, silently.
+        if let Some(jwt) = &self.auth.jwt {
+            for (what, v) in [("issuer", &jwt.issuer), ("public_key_file", &jwt.public_key_file), ("jwk_url", &jwt.jwk_url)] {
+                if let Some(v) = v {
+                    check(format!("auth.jwt.{what}"), v);
+                }
+            }
+        }
+        for (t, url) in &self.validation.default_profiles {
+            check(format!("validation.default_profiles.{t}"), url);
+        }
         if let Some(smart) = &self.auth.smart {
+            if let Some(t) = &smart.token_endpoint {
+                check("auth.smart.token_endpoint".into(), t);
+            }
             for (i, c) in smart.backend_clients.iter().enumerate() {
                 check(format!("auth.smart.backend_clients[{i}].client_id"), &c.client_id);
+                if let Some(u) = &c.jwks_url {
+                    check(format!("auth.smart.backend_clients[{i}].jwks_url"), u);
+                }
                 for (j, s) in c.allowed_scopes.iter().enumerate() {
                     check(format!("auth.smart.backend_clients[{i}].allowed_scopes[{j}]"), s);
                 }
@@ -791,6 +814,22 @@ mod empty_text_tests {
         assert!(e.contains("server.host, auth.api_keys[0].name written as \"\""), "{e}");
         assert!(load("storage:\n  data_dir: \"\"\n").unwrap_err().contains("storage.data_dir"));
         assert!(load("webhook:\n  endpoints:\n    - url: https://x\n      events: [\"\"]\n").unwrap_err().contains("webhook.endpoints[0].events[0]"));
+        for (yaml, what) in [
+            ("apps:\n  dir: \"\"\n", "apps.dir"),
+            ("auth:\n  jwt:\n    issuer: \"\"\n", "auth.jwt.issuer"),
+            ("auth:\n  jwt:\n    jwk_url: \"\"\n", "auth.jwt.jwk_url"),
+            ("auth:\n  jwt:\n    public_key_file: \"\"\n", "auth.jwt.public_key_file"),
+            ("auth:\n  smart:\n    token_endpoint: \"\"\n", "auth.smart.token_endpoint"),
+            ("auth:\n  smart:\n    backend_clients:\n      - client_id: c\n        jwks_url: \"\"\n", "auth.smart.backend_clients[0].jwks_url"),
+            ("validation:\n  default_profiles:\n    Patient: \"\"\n", "validation.default_profiles.Patient"),
+        ] {
+            let e = load(yaml).unwrap_err();
+            assert!(e.contains(&format!("{what} written as")), "{what}: {e}");
+        }
+        // Where "" means something, it loads: an empty header value, ig.dir
+        // (the config file's directory, its default).
+        assert!(load("webhook:\n  endpoints:\n    - url: https://x\n      events: [TaskCompleted]\n      headers:\n        X-Empty: \"\"\n").is_ok());
+        assert!(load("ig:\n  dir: \"\"\n").is_ok());
         assert!(load("server:\n  host: \"0.0.0.0\"\n").is_ok());
     }
 }

@@ -1353,6 +1353,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -1448,6 +1453,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -1543,6 +1553,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -1638,6 +1653,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -1733,6 +1753,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -1828,6 +1853,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -1923,6 +1953,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -2018,6 +2053,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -2113,6 +2153,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -2208,6 +2253,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -2303,6 +2353,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -2398,6 +2453,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -2493,6 +2553,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -2588,6 +2653,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -2683,6 +2753,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -2778,6 +2853,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -2873,6 +2953,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -2968,6 +3053,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -3063,6 +3153,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -3145,7 +3240,7 @@
     }
   },
   "enum-audit.retention_days-quoted": {
-    "refused": "audit.retention_days: invalid type: string \"8080\", expected u32 at line 56 column 19"
+    "refused": "audit.retention_days: invalid type: string \"8080\", expected u32 at line 58 column 19"
   },
   "enum-audit.retention_days-tilde": {
     "ok": {
@@ -3161,6 +3256,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -3243,7 +3343,7 @@
     }
   },
   "enum-audit.retention_days-underscore": {
-    "refused": "audit.retention_days: invalid type: string \"8_080\", expected u32 at line 56 column 19"
+    "refused": "audit.retention_days: invalid type: string \"8_080\", expected u32 at line 58 column 19"
   },
   "enum-auth-blank": {
     "ok": {
@@ -3883,6 +3983,11 @@
             "key": null,
             "key_sha256": null,
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -3978,6 +4083,11 @@
             "key": null,
             "key_sha256": "1.50",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -4073,6 +4183,11 @@
             "key": null,
             "key_sha256": "0x1F",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -4168,6 +4283,11 @@
             "key": null,
             "key_sha256": ".inf",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -4263,6 +4383,11 @@
             "key": null,
             "key_sha256": "0123",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -4358,6 +4483,11 @@
             "key": null,
             "key_sha256": null,
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -4453,6 +4583,11 @@
             "key": null,
             "key_sha256": null,
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -4548,6 +4683,11 @@
             "key": null,
             "key_sha256": "yes",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -4643,6 +4783,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": ""
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -4738,6 +4883,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "1.50"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -4833,6 +4983,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "0x1F"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -4928,6 +5083,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": ".inf"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -5023,6 +5183,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "0123"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -5118,6 +5283,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "null"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -5213,6 +5383,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "~"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -5307,6 +5482,1623 @@
           {
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "yes"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1-blank": {
+    "refused": "auth.api_keys[1]: missing field `name` at line 13 column 6"
+  },
+  "enum-auth.api_keys.1-emptied": {
+    "refused": "auth.api_keys[1]: missing field `name` at line 13 column 7"
+  },
+  "enum-auth.api_keys.1-null": {
+    "refused": "auth.api_keys[1]: invalid type: unit value, expected struct ApiKey at line 13 column 7"
+  },
+  "enum-auth.api_keys.1-tilde": {
+    "refused": "auth.api_keys[1]: invalid type: unit value, expected struct ApiKey at line 13 column 7"
+  },
+  "enum-auth.api_keys.1.key_sha256-blank": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": null,
+            "name": "second"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.key_sha256-decimal": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "1.50",
+            "name": "second"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.key_sha256-hex": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "0x1F",
+            "name": "second"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.key_sha256-inf": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": ".inf",
+            "name": "second"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.key_sha256-leading-zero": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "0123",
+            "name": "second"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.key_sha256-null": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": null,
+            "name": "second"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.key_sha256-tilde": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": null,
+            "name": "second"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.key_sha256-yes": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "yes",
+            "name": "second"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.name-blank": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": ""
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.name-decimal": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "1.50"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.name-hex": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "0x1F"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.name-inf": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": ".inf"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.name-leading-zero": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "0123"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.name-null": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "null"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.name-tilde": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "~"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": {
+          "audience": "https://fhir.example",
+          "issuer": "https://idp.example",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "0123456789abcdef0123456789abcdef"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "bulk",
+              "jwks": null,
+              "jwks_url": "https://client.example/jwks"
+            }
+          ],
+          "token_endpoint": "https://fhir.example/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": "ig"
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": {
+          "cert_file": "cert.pem",
+          "key_file": "key.pem"
+        }
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": true,
+        "endpoints": [
+          {
+            "events": [
+              "TaskCompleted"
+            ],
+            "headers": {
+              "X-Token": "t"
+            },
+            "url": "https://hooks.example/x"
+          }
+        ]
+      }
+    }
+  },
+  "enum-auth.api_keys.1.name-yes": {
+    "ok": {
+      "apps": {
+        "dir": "apps"
+      },
+      "audit": {
+        "retention_days": 30
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
             "name": "yes"
           }
         ],
@@ -5403,6 +7195,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [],
@@ -5492,6 +7289,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [],
@@ -5581,6 +7383,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [],
@@ -5670,6 +7477,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [],
@@ -5746,16 +7558,16 @@
     }
   },
   "enum-auth.basic_auth.0-blank": {
-    "refused": "auth.basic_auth[0]: missing field `username` at line 14 column 6"
+    "refused": "auth.basic_auth[0]: missing field `username` at line 16 column 6"
   },
   "enum-auth.basic_auth.0-emptied": {
-    "refused": "auth.basic_auth[0]: missing field `username` at line 14 column 7"
+    "refused": "auth.basic_auth[0]: missing field `username` at line 16 column 7"
   },
   "enum-auth.basic_auth.0-null": {
-    "refused": "auth.basic_auth[0]: invalid type: unit value, expected struct BasicAuthUser at line 14 column 7"
+    "refused": "auth.basic_auth[0]: invalid type: unit value, expected struct BasicAuthUser at line 16 column 7"
   },
   "enum-auth.basic_auth.0-tilde": {
-    "refused": "auth.basic_auth[0]: invalid type: unit value, expected struct BasicAuthUser at line 14 column 7"
+    "refused": "auth.basic_auth[0]: invalid type: unit value, expected struct BasicAuthUser at line 16 column 7"
   },
   "enum-auth.basic_auth.0.password_hash-blank": {
     "ok": {
@@ -5771,6 +7583,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -5866,6 +7683,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -5961,6 +7783,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -6056,6 +7883,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -6151,6 +7983,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -6246,6 +8083,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -6341,6 +8183,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -6436,6 +8283,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -6531,6 +8383,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -6626,6 +8483,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -6721,6 +8583,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -6816,6 +8683,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -6911,6 +8783,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -7006,6 +8883,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -7101,6 +8983,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -7196,6 +9083,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -7300,6 +9192,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -7389,6 +9286,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -7484,6 +9386,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -7573,6 +9480,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -7662,6 +9574,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -7757,6 +9674,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -7852,6 +9774,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -7947,6 +9874,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -8042,6 +9974,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -8137,6 +10074,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -8232,6 +10174,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -8327,6 +10274,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -8422,6 +10374,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -8517,6 +10474,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -8612,6 +10574,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -8707,6 +10674,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -8802,6 +10774,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -8897,6 +10874,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -8992,6 +10974,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -9087,6 +11074,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -9182,6 +11174,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -9277,6 +11274,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -9372,6 +11374,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -9467,6 +11474,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -9562,6 +11574,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -9657,6 +11674,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -9752,6 +11774,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -9847,6 +11874,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -9942,6 +11974,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -10024,6 +12061,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -10110,6 +12152,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -10192,6 +12239,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -10274,6 +12326,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -10360,6 +12417,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -10446,6 +12508,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -10532,6 +12599,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -10605,16 +12677,16 @@
     }
   },
   "enum-auth.smart.backend_clients.0-blank": {
-    "refused": "auth.smart.backend_clients[0]: missing field `client_id` at line 24 column 8"
+    "refused": "auth.smart.backend_clients[0]: missing field `client_id` at line 26 column 8"
   },
   "enum-auth.smart.backend_clients.0-emptied": {
-    "refused": "auth.smart.backend_clients[0]: missing field `client_id` at line 24 column 9"
+    "refused": "auth.smart.backend_clients[0]: missing field `client_id` at line 26 column 9"
   },
   "enum-auth.smart.backend_clients.0-null": {
-    "refused": "auth.smart.backend_clients[0]: invalid type: unit value, expected struct BackendClient at line 24 column 9"
+    "refused": "auth.smart.backend_clients[0]: invalid type: unit value, expected struct BackendClient at line 26 column 9"
   },
   "enum-auth.smart.backend_clients.0-tilde": {
-    "refused": "auth.smart.backend_clients[0]: invalid type: unit value, expected struct BackendClient at line 24 column 9"
+    "refused": "auth.smart.backend_clients[0]: invalid type: unit value, expected struct BackendClient at line 26 column 9"
   },
   "enum-auth.smart.backend_clients.0.allowed_scopes-blank": {
     "ok": {
@@ -10630,6 +12702,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -10723,6 +12800,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -10816,6 +12898,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -10909,6 +12996,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -11002,6 +13094,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -11097,6 +13194,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -11192,6 +13294,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -11287,6 +13394,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -11382,6 +13494,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -11477,6 +13594,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -11572,6 +13694,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -11667,6 +13794,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -11762,6 +13894,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -11857,6 +13994,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -11952,6 +14094,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -12047,6 +14194,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -12142,6 +14294,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -12237,6 +14394,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -12332,6 +14494,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -12427,6 +14594,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -12522,6 +14694,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -12617,6 +14794,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -12712,6 +14894,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -12807,6 +14994,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -12902,6 +15094,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -12997,6 +15194,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -13092,6 +15294,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -13187,6 +15394,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -13282,6 +15494,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -13377,6 +15594,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -13472,6 +15694,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -13567,6 +15794,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -13662,6 +15894,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -13757,6 +15994,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -13852,6 +16094,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -13947,6 +16194,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -14042,6 +16294,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -14137,6 +16394,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -14232,6 +16494,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -14314,7 +16581,7 @@
     }
   },
   "enum-auth.smart.token_ttl_secs-quoted": {
-    "refused": "auth.smart.token_ttl_secs: invalid type: string \"8080\", expected u64 at line 22 column 21"
+    "refused": "auth.smart.token_ttl_secs: invalid type: string \"8080\", expected u64 at line 24 column 21"
   },
   "enum-auth.smart.token_ttl_secs-tilde": {
     "ok": {
@@ -14330,6 +16597,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -14412,7 +16684,7 @@
     }
   },
   "enum-auth.smart.token_ttl_secs-underscore": {
-    "refused": "auth.smart.token_ttl_secs: invalid type: string \"8_080\", expected u64 at line 22 column 21"
+    "refused": "auth.smart.token_ttl_secs: invalid type: string \"8_080\", expected u64 at line 24 column 21"
   },
   "enum-ig-blank": {
     "ok": {
@@ -14428,6 +16700,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -14523,6 +16800,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -14618,6 +16900,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -14713,6 +17000,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -14808,6 +17100,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -14903,6 +17200,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -14998,6 +17300,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -15093,6 +17400,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -15188,6 +17500,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -15283,6 +17600,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -15378,6 +17700,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -15473,6 +17800,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -15568,6 +17900,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -15663,6 +18000,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -15758,6 +18100,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -15853,6 +18200,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -15935,28 +18287,28 @@
     }
   },
   "enum-index.rebuild-blank": {
-    "refused": "index.rebuild: unknown variant ``, expected one of `background`, `blocking`, `manual` at line 48 column 11"
+    "refused": "index.rebuild: unknown variant ``, expected one of `background`, `blocking`, `manual` at line 50 column 11"
   },
   "enum-index.rebuild-decimal": {
-    "refused": "index.rebuild: unknown variant `1.50`, expected one of `background`, `blocking`, `manual` at line 48 column 12"
+    "refused": "index.rebuild: unknown variant `1.50`, expected one of `background`, `blocking`, `manual` at line 50 column 12"
   },
   "enum-index.rebuild-hex": {
-    "refused": "index.rebuild: unknown variant `0x1F`, expected one of `background`, `blocking`, `manual` at line 48 column 12"
+    "refused": "index.rebuild: unknown variant `0x1F`, expected one of `background`, `blocking`, `manual` at line 50 column 12"
   },
   "enum-index.rebuild-inf": {
-    "refused": "index.rebuild: unknown variant `.inf`, expected one of `background`, `blocking`, `manual` at line 48 column 12"
+    "refused": "index.rebuild: unknown variant `.inf`, expected one of `background`, `blocking`, `manual` at line 50 column 12"
   },
   "enum-index.rebuild-leading-zero": {
-    "refused": "index.rebuild: unknown variant `0123`, expected one of `background`, `blocking`, `manual` at line 48 column 12"
+    "refused": "index.rebuild: unknown variant `0123`, expected one of `background`, `blocking`, `manual` at line 50 column 12"
   },
   "enum-index.rebuild-null": {
-    "refused": "index.rebuild: unknown variant `null`, expected one of `background`, `blocking`, `manual` at line 48 column 12"
+    "refused": "index.rebuild: unknown variant `null`, expected one of `background`, `blocking`, `manual` at line 50 column 12"
   },
   "enum-index.rebuild-tilde": {
-    "refused": "index.rebuild: unknown variant `~`, expected one of `background`, `blocking`, `manual` at line 48 column 12"
+    "refused": "index.rebuild: unknown variant `~`, expected one of `background`, `blocking`, `manual` at line 50 column 12"
   },
   "enum-index.rebuild-yes": {
-    "refused": "index.rebuild: unknown variant `yes`, expected one of `background`, `blocking`, `manual` at line 48 column 12"
+    "refused": "index.rebuild: unknown variant `yes`, expected one of `background`, `blocking`, `manual` at line 50 column 12"
   },
   "enum-jwks@apps-blank": {
     "ok": {
@@ -55421,6 +57773,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -55516,6 +57873,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -55611,6 +57973,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -55706,6 +58073,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -55801,6 +58173,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -55896,6 +58273,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -55991,6 +58373,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -56086,6 +58473,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -56181,6 +58573,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -56276,6 +58673,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -56371,6 +58773,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -56466,6 +58873,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -84529,6 +86941,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -84621,6 +87038,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -84713,6 +87135,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -84805,6 +87232,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -84897,6 +87329,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -84992,6 +87429,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -85087,6 +87529,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -85182,6 +87629,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -85277,6 +87729,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -85372,6 +87829,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -85467,6 +87929,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -85562,6 +88029,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -85663,6 +88135,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -85773,6 +88250,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -85877,6 +88359,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -85972,6 +88459,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -86064,6 +88556,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -86156,6 +88653,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -86251,6 +88753,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -86346,6 +88853,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -86441,6 +88953,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -86536,6 +89053,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -86631,6 +89153,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -86726,6 +89253,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -86821,6 +89353,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -86916,6 +89453,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -87011,6 +89553,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -87106,6 +89653,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -87201,6 +89753,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -87296,6 +89853,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -87391,6 +89953,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -87486,6 +90053,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -87581,6 +90153,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -87676,6 +90253,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -87771,6 +90353,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -87866,6 +90453,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -87961,6 +90553,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -88056,6 +90653,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -88151,6 +90753,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -88246,6 +90853,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -88341,6 +90953,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -88436,6 +91053,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -88531,6 +91153,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -88626,6 +91253,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -88721,6 +91353,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -88816,6 +91453,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -88911,6 +91553,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -89006,6 +91653,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -89101,6 +91753,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -89196,6 +91853,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -89291,6 +91953,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -89386,6 +92053,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -89481,6 +92153,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -89576,6 +92253,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -89671,6 +92353,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -89766,6 +92453,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -89861,6 +92553,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -89956,6 +92653,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -90051,6 +92753,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -90146,6 +92853,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -90241,6 +92953,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -90336,6 +93053,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -90431,6 +93153,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -90526,6 +93253,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -90621,6 +93353,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -90716,6 +93453,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -90811,6 +93553,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -90906,6 +93653,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -91001,6 +93753,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -91096,6 +93853,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -91191,6 +93953,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -91286,6 +94053,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -91381,6 +94153,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -91463,13 +94240,13 @@
     }
   },
   "enum-subscription.allow_private_endpoints-blank": {
-    "refused": "subscription.allow_private_endpoints: invalid type: unit value, expected a boolean at line 54 column 27"
+    "refused": "subscription.allow_private_endpoints: invalid type: unit value, expected a boolean at line 56 column 27"
   },
   "enum-subscription.allow_private_endpoints-null": {
-    "refused": "subscription.allow_private_endpoints: invalid type: unit value, expected a boolean at line 54 column 28"
+    "refused": "subscription.allow_private_endpoints: invalid type: unit value, expected a boolean at line 56 column 28"
   },
   "enum-subscription.allow_private_endpoints-tilde": {
-    "refused": "subscription.allow_private_endpoints: invalid type: unit value, expected a boolean at line 54 column 28"
+    "refused": "subscription.allow_private_endpoints: invalid type: unit value, expected a boolean at line 56 column 28"
   },
   "enum-validation-blank": {
     "ok": {
@@ -91485,6 +94262,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -91578,6 +94360,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -91671,6 +94458,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -91764,6 +94556,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -91844,28 +94641,28 @@
     }
   },
   "enum-validation.default_profile_mode-blank": {
-    "refused": "validation.default_profile_mode: unknown variant ``, expected `enforce` or `warn` at line 52 column 24"
+    "refused": "validation.default_profile_mode: unknown variant ``, expected `enforce` or `warn` at line 54 column 24"
   },
   "enum-validation.default_profile_mode-decimal": {
-    "refused": "validation.default_profile_mode: unknown variant `1.50`, expected `enforce` or `warn` at line 52 column 25"
+    "refused": "validation.default_profile_mode: unknown variant `1.50`, expected `enforce` or `warn` at line 54 column 25"
   },
   "enum-validation.default_profile_mode-hex": {
-    "refused": "validation.default_profile_mode: unknown variant `0x1F`, expected `enforce` or `warn` at line 52 column 25"
+    "refused": "validation.default_profile_mode: unknown variant `0x1F`, expected `enforce` or `warn` at line 54 column 25"
   },
   "enum-validation.default_profile_mode-inf": {
-    "refused": "validation.default_profile_mode: unknown variant `.inf`, expected `enforce` or `warn` at line 52 column 25"
+    "refused": "validation.default_profile_mode: unknown variant `.inf`, expected `enforce` or `warn` at line 54 column 25"
   },
   "enum-validation.default_profile_mode-leading-zero": {
-    "refused": "validation.default_profile_mode: unknown variant `0123`, expected `enforce` or `warn` at line 52 column 25"
+    "refused": "validation.default_profile_mode: unknown variant `0123`, expected `enforce` or `warn` at line 54 column 25"
   },
   "enum-validation.default_profile_mode-null": {
-    "refused": "validation.default_profile_mode: unknown variant `null`, expected `enforce` or `warn` at line 52 column 25"
+    "refused": "validation.default_profile_mode: unknown variant `null`, expected `enforce` or `warn` at line 54 column 25"
   },
   "enum-validation.default_profile_mode-tilde": {
-    "refused": "validation.default_profile_mode: unknown variant `~`, expected `enforce` or `warn` at line 52 column 25"
+    "refused": "validation.default_profile_mode: unknown variant `~`, expected `enforce` or `warn` at line 54 column 25"
   },
   "enum-validation.default_profile_mode-yes": {
-    "refused": "validation.default_profile_mode: unknown variant `yes`, expected `enforce` or `warn` at line 52 column 25"
+    "refused": "validation.default_profile_mode: unknown variant `yes`, expected `enforce` or `warn` at line 54 column 25"
   },
   "enum-validation.default_profiles-blank": {
     "ok": {
@@ -91881,6 +94678,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -91974,6 +94776,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -92067,6 +94874,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -92160,6 +94972,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -92253,6 +95070,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -92348,6 +95170,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -92443,6 +95270,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -92538,6 +95370,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -92633,6 +95470,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -92728,6 +95570,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -92823,6 +95670,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -92918,6 +95770,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -93013,6 +95870,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -93098,6 +95960,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -93183,6 +96050,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -93268,6 +96140,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -93340,13 +96217,13 @@
     }
   },
   "enum-webhook.enabled-blank": {
-    "refused": "webhook.enabled: invalid type: unit value, expected a boolean at line 36 column 11"
+    "refused": "webhook.enabled: invalid type: unit value, expected a boolean at line 38 column 11"
   },
   "enum-webhook.enabled-null": {
-    "refused": "webhook.enabled: invalid type: unit value, expected a boolean at line 36 column 12"
+    "refused": "webhook.enabled: invalid type: unit value, expected a boolean at line 38 column 12"
   },
   "enum-webhook.enabled-tilde": {
-    "refused": "webhook.enabled: invalid type: unit value, expected a boolean at line 36 column 12"
+    "refused": "webhook.enabled: invalid type: unit value, expected a boolean at line 38 column 12"
   },
   "enum-webhook.endpoints-blank": {
     "ok": {
@@ -93362,6 +96239,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -93447,6 +96329,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -93532,6 +96419,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -93617,6 +96509,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -93689,16 +96586,16 @@
     }
   },
   "enum-webhook.endpoints.0-blank": {
-    "refused": "webhook.endpoints[0]: missing field `url` at line 38 column 6"
+    "refused": "webhook.endpoints[0]: missing field `url` at line 40 column 6"
   },
   "enum-webhook.endpoints.0-emptied": {
-    "refused": "webhook.endpoints[0]: missing field `url` at line 38 column 7"
+    "refused": "webhook.endpoints[0]: missing field `url` at line 40 column 7"
   },
   "enum-webhook.endpoints.0-null": {
-    "refused": "webhook.endpoints[0]: invalid type: unit value, expected struct WebhookEndpoint at line 38 column 7"
+    "refused": "webhook.endpoints[0]: invalid type: unit value, expected struct WebhookEndpoint at line 40 column 7"
   },
   "enum-webhook.endpoints.0-tilde": {
-    "refused": "webhook.endpoints[0]: invalid type: unit value, expected struct WebhookEndpoint at line 38 column 7"
+    "refused": "webhook.endpoints[0]: invalid type: unit value, expected struct WebhookEndpoint at line 40 column 7"
   },
   "enum-webhook.endpoints.0.events-blank": {
     "ok": {
@@ -93714,6 +96611,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -93807,6 +96709,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -93900,6 +96807,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -93993,6 +96905,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -94086,6 +97003,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -94181,6 +97103,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -94276,6 +97203,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -94371,6 +97303,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -94466,6 +97403,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -94561,6 +97503,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -94656,6 +97603,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -94751,6 +97703,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -94846,6 +97803,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -94939,6 +97901,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -95032,6 +97999,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -95125,6 +98097,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -95218,6 +98195,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -95313,6 +98295,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -95408,6 +98395,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -95503,6 +98495,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -95598,6 +98595,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -95693,6 +98695,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -95788,6 +98795,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -95883,6 +98895,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -95978,6 +98995,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -96073,6 +99095,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -96168,6 +99195,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -96263,6 +99295,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -96358,6 +99395,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -96453,6 +99495,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -96548,6 +99595,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -96643,6 +99695,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [
@@ -96799,6 +99856,11 @@
             "key": null,
             "key_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             "name": "client"
+          },
+          {
+            "key": null,
+            "key_sha256": "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb",
+            "name": "second"
           }
         ],
         "basic_auth": [

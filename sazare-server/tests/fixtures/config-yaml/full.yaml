@@ -1,4 +1,5 @@
-# Every section, every list with an entry: the source of the enumerated
+# Every section, every list with an entry (api_keys with two, so a second
+# entry is counted too): the source of the enumerated
 # corpus (ci/yaml-baseline: each place written empty, ~, null, and each list
 # or map empty).
 server:
@@ -13,6 +14,8 @@ auth:
   api_keys:
     - name: "client"
       key_sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    - name: "second"
+      key_sha256: "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb"
   basic_auth:
     - username: "admin"
       password_hash: "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg"
