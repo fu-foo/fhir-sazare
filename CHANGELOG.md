@@ -7,6 +7,12 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Security
+- Every answer says `X-Content-Type-Options: nosniff`; the dashboard (`GET /`) has a
+  Content-Security-Policy that loads nothing from another origin (scripts, styles,
+  images, connections, plugins, form targets) and can't be framed (`frame-ancestors
+  'none'`); a static app (`/apps/`, `/ui/`) can't be framed by another site
+  (`frame-ancestors 'self'`). There were none. The dashboard's own inline script and
+  styles stay allowed: the page is written that way.
 - **`auth.jwt.audience` is required when JWTs are verified, `auth.enabled` or not** (`secret`,
   `public_key_file` or `jwk_url` set): sazare doesn't start without it. Without one, a
   token's `aud` wasn't checked, so a token the same identity provider issued for another

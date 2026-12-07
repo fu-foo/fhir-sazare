@@ -509,6 +509,9 @@ async fn static_apps_are_served_under_apps_only() {
     // App files are public (no credentials), under /apps/ only.
     let r = get("/apps/demo-app/").await.unwrap();
     assert_eq!(r.status(), 200);
+    // The operator's page: not framed by another site, its scripts its own.
+    assert_eq!(r.headers()["content-security-policy"], "frame-ancestors 'self'");
+    assert_eq!(r.headers()["x-content-type-options"], "nosniff");
     assert_eq!(r.text().await.unwrap(), "<h1>app</h1>");
     let r = get("/apps/demo-app/app.js").await.unwrap();
     assert_eq!(r.headers()["content-type"], "application/javascript; charset=utf-8");
@@ -902,4 +905,40 @@ async fn a_conditional_patch_matches_what_the_token_sees() {
     // Without `s` on Observation: no search, so no match made (403).
     let no_search = jwt("patient/Observation.u", Some("p1"));
     assert_eq!(patch(&no_search).await.unwrap().status(), 403);
+}
+
+/// With `nosniff`, a browser runs a script or applies a style only if it is
+/// served as one: the static files' types are what lets an app load. `.js`,
+/// `.mjs` and `.css` under `/apps/` and `/ui/` (the same table) are served so.
+#[tokio::test]
+async fn static_scripts_and_styles_are_served_with_their_types() {
+    let files = TempDir::new().unwrap();
+    for dir in ["demo-app", "ui"] {
+        std::fs::create_dir(files.path().join(dir)).unwrap();
+        for (name, body) in [("index.html", "<h1>x</h1>"), ("a.js", "1"), ("m.mjs", "1"), ("s.css", "a{}")] {
+            std::fs::write(files.path().join(dir).join(name), body).unwrap();
+        }
+    }
+    let mut config = secured_config();
+    config.apps.dir = Some(files.path().to_path_buf());
+    // /ui/ is mounted from SAZARE_UI_DIR when the router is built. Only this
+    // test sets it; another test's server mounting it meanwhile serves nothing
+    // anyone asks for.
+    unsafe { std::env::set_var("SAZARE_UI_DIR", files.path().join("ui")) };
+    let (base, _d) = start(config).await;
+    unsafe { std::env::remove_var("SAZARE_UI_DIR") };
+    let http = reqwest::Client::new();
+    for prefix in ["/apps/demo-app", "/ui"] {
+        for (file, want) in [
+            ("a.js", "application/javascript; charset=utf-8"),
+            ("m.mjs", "application/javascript; charset=utf-8"),
+            ("s.css", "text/css; charset=utf-8"),
+        ] {
+            // /apps/ is public; /ui/ is the dashboard's, behind Basic credentials.
+            let r = http.get(format!("{base}{prefix}/{file}")).basic_auth("ops", Some("ops-password")).send().await.unwrap();
+            assert_eq!(r.status(), 200, "{prefix}/{file}");
+            assert_eq!(r.headers()["content-type"], want, "{prefix}/{file}");
+            assert_eq!(r.headers()["x-content-type-options"], "nosniff", "{prefix}/{file}");
+        }
+    }
 }
