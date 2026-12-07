@@ -256,11 +256,23 @@ async fn cross_site_basic_auth_writes_are_refused() {
         }
         r.send()
     };
-    assert_eq!(post(Some("cross-site")).await.unwrap().status().as_u16(), 403);
+    // Refused: what another page can trigger. same-site is another port of
+    // the host or another subdomain (it passed, and a write was made).
+    for site in ["cross-site", "same-site", "bogus"] {
+        assert_eq!(post(Some(site)).await.unwrap().status().as_u16(), 403, "{site}");
+    }
     // Accepted: 202 (rebuild started) or 409 (one already runs).
     let accepted = |code: u16| code == 202 || code == 409;
     assert!(accepted(post(Some("same-origin")).await.unwrap().status().as_u16()));
+    assert!(accepted(post(Some("none")).await.unwrap().status().as_u16())); // typed by the user
     assert!(accepted(post(None).await.unwrap().status().as_u16())); // curl & co.
+    // The write Opus made: a same-site no-cors POST without Content-Type (read
+    // as JSON) created a Patient with the browser's cached Basic credentials.
+    let r = c.http.post(format!("{}/Patient", c.base)).basic_auth("ops", Some("ops-password"))
+        .header("Sec-Fetch-Site", "same-site").body(r#"{"resourceType":"Patient"}"#).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    let (_, all) = c.get("/Patient?_summary=count", ADMIN_KEY).await;
+    assert_eq!(all["total"], 2, "nothing created");
     // Reads are unaffected.
     let r = c.http.get(format!("{}/Patient/p1", c.base)).basic_auth("ops", Some("ops-password"))
         .header("Sec-Fetch-Site", "cross-site").send().await.unwrap();

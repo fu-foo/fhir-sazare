@@ -527,6 +527,18 @@ every token kind × interaction × target, searches, Bundles, conditional intera
 operations, the dashboard, paths written otherwise and the audit entries
 ([`authz_matrix_test.rs`](sazare-server/tests/authz_matrix_test.rs)).
 
+**Cross-origin requests (CORS)** are allowed from any origin, as FHIR clients in a
+browser (SMART apps) are served from elsewhere. CORS stops a page from reading an answer,
+not a request from being sent, so what a browser sends on its own matters: sazare sets
+no cookies, and a bearer token or an API key is sent only by a client that puts it in
+the header itself. Basic credentials are the exception (a browser resends them once
+given), so a write with Basic credentials is refused unless the browser marks it as from
+the dashboard's own origin (`Sec-Fetch-Site: same-origin`) or typed by the user (`none`),
+or it comes from no browser at all; another site, another port of the same host or
+another subdomain is refused (403). A UI served from another origin writes with an API
+key or a bearer token, not Basic credentials. To narrow who may call the API from a
+browser, put a reverse proxy in front.
+
 ## API Endpoints
 
 ### Resource Operations

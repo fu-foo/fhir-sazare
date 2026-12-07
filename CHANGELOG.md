@@ -7,6 +7,14 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Security
+- **A write with Basic credentials from another page of the same site is refused.** A
+  browser resends Basic credentials it has cached, on a request any page triggers; sazare
+  refused such a write only when the browser marked it `Sec-Fetch-Site: cross-site`. A
+  page on another port of the host (a development server on `localhost:3000`) or another
+  subdomain is `same-site`, and its write went through: a no-cors POST without
+  Content-Type (no preflight, read as JSON) created a resource. Now a write with Basic
+  credentials passes only with no `Sec-Fetch-Site` (not a browser), `same-origin` (the
+  dashboard) or `none`. Found by Opus's review of #180, whose README text this replaces.
 - **What only credentials may read is kept away from apps.** Apps are served without
   credentials, every file below each subdirectory of `apps.dir`: with `apps.dir: ""` or
   `"."` beside `data/`, `GET /apps/data/resources.sqlite` answered the whole database, and
