@@ -393,14 +393,22 @@ impl ServerConfig {
             });
         }
 
-        // Credentials: exactly one form each; plaintext is accepted with a warning.
+        // Credentials: exactly one form each, hashed. A key or password written as
+        // it is was accepted with a warning; a copy of config.yaml (a backup, a
+        // repository, a support ticket) then held a working credential.
+        const DOCKER: &str = "with Docker: docker run --rm -i --entrypoint sazare-server ghcr.io/fu-foo/fhir-sazare";
         for k in &config.auth.api_keys {
             match (&k.key, &k.key_sha256) {
-                (Some(_), None) => config.notes.push(format!(
-                    "API key `{}` is stored in plaintext; replace `key` with the `key_sha256` from \
-                     `sazare-server auth new-api-key`.",
-                    k.name
-                )),
+                (Some(_), None) => {
+                    return Err(format!(
+                        "API key `{name}` is written in plaintext (`key:`); replace it with a `key_sha256:` line. \
+                         `sazare-server auth new-api-key {name}` makes a new key and prints both ({DOCKER} auth \
+                         new-api-key {name}); to keep this key, its key_sha256 is its SHA-256 in hex \
+                         (printf '%s' \"$KEY\" | sha256sum).",
+                        name = k.name
+                    )
+                    .into())
+                }
                 (None, Some(h)) if h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()) => {}
                 (None, Some(_)) => return Err(format!("API key `{}`: key_sha256 must be 64 hex digits", k.name).into()),
                 _ => return Err(format!("API key `{}`: set exactly one of key, key_sha256", k.name).into()),
@@ -408,11 +416,15 @@ impl ServerConfig {
         }
         for u in &config.auth.basic_auth {
             match (&u.password, &u.password_hash) {
-                (Some(_), None) => config.notes.push(format!(
-                    "Password of `{}` is stored in plaintext; replace `password` with the \
-                     `password_hash` from `sazare-server auth hash-password`.",
-                    u.username
-                )),
+                (Some(_), None) => {
+                    return Err(format!(
+                        "The password of `{user}` is written in plaintext (`password:`); replace it with the \
+                         `password_hash:` that `sazare-server auth hash-password {user}` prints (it asks for the \
+                         password; or echo \"$PASSWORD\" | {DOCKER} auth hash-password {user}).",
+                        user = u.username
+                    )
+                    .into())
+                }
                 (None, Some(h)) if crate::auth::credentials::is_argon2_hash(h) => {}
                 (None, Some(_)) => return Err(format!("user `{}`: password_hash must be an Argon2 hash", u.username).into()),
                 _ => return Err(format!("user `{}`: set exactly one of password, password_hash", u.username).into()),
@@ -569,3 +581,37 @@ mod yaml_hint_tests {
     }
 }
 
+
+#[cfg(test)]
+mod plaintext_credential_tests {
+    use super::ServerConfig;
+
+    fn load(yaml: &str) -> Result<ServerConfig, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        std::fs::write(&path, yaml).unwrap();
+        ServerConfig::load(Some(path.to_str().unwrap())).map_err(|e| e.to_string())
+    }
+
+    /// A key or password written as it is is refused, and the refusal says
+    /// how to write it hashed, Docker included.
+    #[test]
+    fn plaintext_credentials_are_refused_with_how_to_hash_them() {
+        let e = load("auth:\n  enabled: true\n  api_keys:\n    - name: client\n      key: secret-key\n").unwrap_err();
+        for part in ["API key `client` is written in plaintext", "auth new-api-key client", "--entrypoint sazare-server", "sha256sum"] {
+            assert!(e.contains(part), "{part}: {e}");
+        }
+        let e = load("auth:\n  enabled: true\n  basic_auth:\n    - username: admin\n      password: long-enough-password\n").unwrap_err();
+        for part in ["password of `admin` is written in plaintext", "auth hash-password admin", "--entrypoint sazare-server"] {
+            assert!(e.contains(part), "{part}: {e}");
+        }
+        // Hashed, they load.
+        let hashed = sazare_server_hash();
+        assert!(load(&format!("auth:\n  enabled: true\n  basic_auth:\n    - username: admin\n      password_hash: \"{hashed}\"\n")).is_ok());
+        assert!(load("auth:\n  enabled: true\n  api_keys:\n    - name: c\n      key_sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n").is_ok());
+    }
+
+    fn sazare_server_hash() -> String {
+        crate::auth::credentials::hash_password("long-enough-password").unwrap()
+    }
+}

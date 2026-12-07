@@ -454,8 +454,10 @@ validation:
 
 **Credentials** are stored hashed: `sazare-server auth new-api-key <name>` generates a
 random key, shows it once and prints the `key_sha256` line; `sazare-server auth
-hash-password <user>` asks for a password and prints an Argon2id `password_hash`. Plain
-`key:` / `password:` still work but are warned about at startup.
+hash-password <user>` asks for a password and prints an Argon2id `password_hash` (piped,
+it reads the first line of stdin). With Docker: `docker run --rm -i --entrypoint
+sazare-server ghcr.io/fu-foo/fhir-sazare auth hash-password <user>`. A plain `key:` or
+`password:` is refused at startup, with how to write it hashed.
 
 **Data directory** when none is configured: `~/.local/share/sazare` (Linux, or
 `$XDG_DATA_HOME/sazare`), `~/Library/Application Support/sazare/data` (macOS),
