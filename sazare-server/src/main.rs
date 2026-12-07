@@ -274,6 +274,12 @@ fn auth_command(args: &[String]) -> i32 {
                 eprintln!("No key read.");
                 return 1;
             }
+            // A key travels in a header, and a header's value loses the spaces
+            // around it: a key with them would hash here and never match there.
+            if key.trim() != key {
+                eprintln!("The key has spaces or tabs at its start or end; an HTTP header drops them, so it would never match. Use the key without them.");
+                return 1;
+            }
             eprintln!("Configuration (its hash, not the key) — under `auth:` in config.yaml:");
             let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
             println!("  api_keys:");
