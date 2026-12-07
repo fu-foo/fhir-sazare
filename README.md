@@ -922,7 +922,9 @@ apps:
   dir: "apps"    # each subdirectory is one app
 ```
 
-or `SAZARE_APPS_DIR=./apps`. (The Docker image sets it to the bundled `/apps`.)
+or `SAZARE_APPS_DIR=./apps`. (The Docker image sets it to the bundled `/apps`.) Apps are
+served without credentials, so the directory must not hold the data directory, the
+config file or the TLS key: sazare refuses to start if it does.
 
 ```
 apps/

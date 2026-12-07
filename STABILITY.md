@@ -120,7 +120,9 @@ case group), the search comparison (`ci/search_compare.py`), and the tests under
 - `/health` returning 200 with `{"status":"ok"}` while the server serves requests, and
   its `index.state` (`ready` / `rebuilding`).
 - Static apps: with `apps.dir` set, each subdirectory is served at `/apps/<name>/`, with
-  the SPA fallback and cache rules in the README; `GET /$apps` lists them.
+  the SPA fallback and cache rules in the README; `GET /$apps` lists them. An `apps.dir`
+  that holds the data directory or its databases, the config file or the TLS key is
+  refused at start.
 - Docker tags: `X.Y.Z` never moves; `X.Y` follows the latest patch; `X` follows the latest
   minor of that major; `latest` follows the newest release. (`edge`, the newest `main`, is
   unreleased and promises nothing.)

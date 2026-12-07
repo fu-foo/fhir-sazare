@@ -432,6 +432,37 @@ impl ServerConfig {
                 .into());
         }
 
+        // Apps are served without credentials, every file below each
+        // directory of apps.dir: a directory that holds the data, the config
+        // file or the TLS key would serve them to anyone (apps.dir: "" or "."
+        // next to data/ served data/resources.sqlite). Refused, wherever the
+        // paths came from (the file, the environment, defaults). ig.dir is not
+        // served, and is the config file's directory by default.
+        if let Some(apps) = &config.apps.dir {
+            let apps_real = real_path(apps);
+            let mut held: Vec<(&str, PathBuf)> = vec![
+                ("storage.data_dir", config.storage.data_dir.clone()),
+                ("storage.resources_db", config.resources_db_path()),
+                ("storage.search_index_db", config.search_index_db_path()),
+                ("storage.audit_db", config.audit_db_path()),
+            ];
+            if let Some(f) = &file {
+                held.push(("the config file", f.clone()));
+            }
+            if let Some(tls) = &config.server.tls {
+                held.push(("server.tls.key_file", PathBuf::from(&tls.key_file)));
+            }
+            if let Some((what, p)) = held.iter().find(|(_, p)| real_path(p).starts_with(&apps_real)) {
+                return Err(format!(
+                    "apps.dir ({}) holds {what} ({}): apps are served without credentials, so it would be \
+                     served to anyone. Give apps a directory of their own.",
+                    apps.display(),
+                    p.display()
+                )
+                .into());
+            }
+        }
+
         config.source = file;
         Ok(config)
     }
@@ -497,6 +528,25 @@ pub fn user_config_file() -> Option<PathBuf> {
 
 /// `a/b/../c/./d` → `a/c/d`, without touching the file system (the path may
 /// not exist yet).
+/// `p` with symlinks resolved as far as it exists (the rest appended), so a
+/// path that doesn't exist yet compares as it will.
+fn real_path(p: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut cur = normalize(p);
+    loop {
+        if let Ok(real) = cur.canonicalize() {
+            return rest.iter().rev().fold(real, |acc, c| acc.join(c));
+        }
+        match (cur.file_name().map(|n| n.to_owned()), cur.parent().map(Path::to_path_buf)) {
+            (Some(name), Some(parent)) => {
+                rest.push(name);
+                cur = parent;
+            }
+            _ => return normalize(p),
+        }
+    }
+}
+
 fn normalize(p: &Path) -> PathBuf {
     use std::path::Component;
     let mut out = PathBuf::new();
@@ -606,5 +656,52 @@ mod jwt_audience_tests {
         assert!(load("auth:\n  enabled: true\n  jwt:\n    secret: s\n    audience: https://fhir.example\n").is_ok());
         // No JWT, no audience needed.
         assert!(load("auth:\n  enabled: true\n  api_keys:\n    - name: a\n      key_sha256: 0000000000000000000000000000000000000000000000000000000000000000\n").is_ok());
+    }
+}
+
+#[cfg(test)]
+mod apps_dir_tests {
+    use super::ServerConfig;
+
+    fn load_in(dir: &std::path::Path, yaml: &str) -> Result<ServerConfig, String> {
+        let path = dir.join("config.yaml");
+        std::fs::write(&path, yaml).unwrap();
+        ServerConfig::load(Some(path.to_str().unwrap())).map_err(|e| e.to_string())
+    }
+
+    /// apps.dir must not hold what is served only with credentials: the data,
+    /// the config file, the TLS key. Each is refused, named; a directory of
+    /// its own loads.
+    #[test]
+    fn apps_dir_holding_data_or_secrets_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("data")).unwrap();
+        std::fs::create_dir_all(d.path().join("apps")).unwrap();
+        for apps in ["\".\"", "\"\"", d.path().to_str().map(|p| format!("\"{p}\"")).unwrap().as_str()] {
+            let e = load_in(d.path(), &format!("storage:\n  data_dir: data\napps:\n  dir: {apps}\n")).unwrap_err();
+            assert!(e.contains("holds storage.data_dir"), "{apps}: {e}");
+        }
+        // The data elsewhere, the config file still inside.
+        let e = load_in(d.path(), "storage:\n  data_dir: /tmp/sazare-elsewhere-data\napps:\n  dir: .\n").unwrap_err();
+        assert!(e.contains("holds the config file"), "{e}");
+        // The data under apps/ (not yet created).
+        let e = load_in(d.path(), "storage:\n  data_dir: apps/x/data\napps:\n  dir: apps\n").unwrap_err();
+        assert!(e.contains("holds storage.data_dir"), "{e}");
+        // A database file put inside apps by an absolute name.
+        let db = d.path().join("apps/a/r.sqlite");
+        let e = load_in(d.path(), &format!("storage:\n  data_dir: data\n  resources_db: \"{}\"\napps:\n  dir: apps\n", db.display())).unwrap_err();
+        assert!(e.contains("holds storage.resources_db"), "{e}");
+        // The TLS key.
+        let e = load_in(d.path(), "storage:\n  data_dir: data\nserver:\n  tls:\n    cert_file: c.pem\n    key_file: apps/k.pem\napps:\n  dir: apps\n").unwrap_err();
+        assert!(e.contains("holds server.tls.key_file"), "{e}");
+        // Through a symlink to the data's parent.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(d.path(), d.path().join("link")).unwrap();
+            let e = load_in(d.path(), "storage:\n  data_dir: data\napps:\n  dir: link\n").unwrap_err();
+            assert!(e.contains("holds"), "{e}");
+        }
+        // A directory of its own.
+        assert!(load_in(d.path(), "storage:\n  data_dir: data\napps:\n  dir: apps\n").is_ok());
     }
 }
