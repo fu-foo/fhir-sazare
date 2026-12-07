@@ -40,7 +40,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install cargo-audit --locked
-      - run: cargo audit
+      # Any advisory not in .cargo/audit.toml (each listed with why) fails, a
+      # yanked version or an unmaintained crate included.
+      - run: cargo audit --deny warnings
 
   # The oldest Rust that builds it (rust-version in Cargo.toml).
   msrv:

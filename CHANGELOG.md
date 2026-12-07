@@ -14,6 +14,11 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   resource as a write would). An empty value, `_format` and `_pretty` are as before.
 
 ### Checks
+- CI's `audit` job fails on any advisory warning (`cargo audit --deny warnings`) not
+  listed in `.cargo/audit.toml` with why: `pin-project-lite` 0.2.18 was yanked and stayed
+  so, a warning no one read (updated to 0.2.19). Listed, as unmaintained with no
+  vulnerability reported, each to be replaced in a change of its own: chrono
+  (RUSTSEC-2026-0543) and unsafe-libyaml through serde_yaml (RUSTSEC-2024-0449).
 - STABILITY.md names, for each REST promise, what checks it in CI (the REST comparison's
   case groups, the search comparison, the tests by name); a promise with nothing named is
   a defect of that page. Three promises had nothing behind them, and now do:
