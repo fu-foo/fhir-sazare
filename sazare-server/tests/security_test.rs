@@ -919,6 +919,33 @@ async fn a_conditional_patch_matches_what_the_token_sees() {
     assert_eq!(patch(&no_search).await.unwrap().status(), 403);
 }
 
+/// A 401's headers are readable cross-origin as well (WWW-Authenticate says
+/// what credentials are asked for): with auth on, every header of a refusal is
+/// safelisted or exposed.
+#[tokio::test]
+async fn cors_exposes_what_a_refusal_carries() {
+    let (base, _d) = start(secured_config()).await;
+    let c = reqwest::Client::new();
+    const SAFELISTED: [&str; 7] = ["cache-control", "content-language", "content-length", "content-type", "expires", "last-modified", "pragma"];
+    const TRANSPORT: [&str; 7] = ["date", "vary", "transfer-encoding", "connection", "x-content-type-options",
+        "content-security-policy", "access-control-allow-origin"];
+    let mut challenged = false;
+    for path in ["/Patient", "/", "/Patient/p1"] {
+        let r = c.get(format!("{base}{path}")).header("Origin", "https://app.example").send().await.unwrap();
+        assert_eq!(r.status(), 401, "{path}");
+        let exposed: Vec<String> = r.headers().get("access-control-expose-headers").map(|v| v.to_str().unwrap())
+            .unwrap_or("").split(',').map(|h| h.trim().to_ascii_lowercase()).collect();
+        for name in r.headers().keys().map(|n| n.as_str()) {
+            if name.starts_with("access-control-") || TRANSPORT.contains(&name) {
+                continue;
+            }
+            challenged |= name == "www-authenticate";
+            assert!(SAFELISTED.contains(&name) || exposed.iter().any(|e| e == name), "{path}: {name} not readable ({exposed:?})");
+        }
+    }
+    assert!(challenged, "a 401 with WWW-Authenticate was among them");
+}
+
 /// With `nosniff`, a browser runs a script or applies a style only if it is
 /// served as one: the static files' types are what lets an app load. `.js`,
 /// `.mjs` and `.css` under `/apps/` and `/ui/` (the same table) are served so.

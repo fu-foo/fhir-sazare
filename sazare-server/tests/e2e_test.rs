@@ -3595,6 +3595,52 @@ async fn test_count_is_capped_at_1000() {
     assert!(b["link"].as_array().unwrap().iter().any(|l| l["relation"] == "next"), "{}", b["link"]);
 }
 
+/// A browser app on another origin reads an answer's headers only if CORS
+/// safelists or exposes them: every header sazare's answers carry is one or the
+/// other (else the app couldn't learn the id it created from Location, or poll
+/// an export by its Content-Location). The transport's and the browser's own
+/// headers aside.
+#[tokio::test]
+async fn test_cors_exposes_what_answers_carry() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    const SAFELISTED: [&str; 7] = ["cache-control", "content-language", "content-length", "content-type", "expires", "last-modified", "pragma"];
+    // Not for the app to read: the connection's, CORS's own, and the browser's
+    // instructions (nosniff, the dashboard's CSP), date and vary.
+    const TRANSPORT: [&str; 7] = ["date", "vary", "transfer-encoding", "connection", "x-content-type-options",
+        "content-security-policy", "access-control-allow-origin"];
+    let origin = "https://app.example";
+    let fhir = "application/fhir+json";
+    let mut answers = vec![
+        ("create", c.post(format!("{base}/Patient")).header("Origin", origin).header("Content-Type", fhir)
+            .body(json!({"resourceType": "Patient"}).to_string()).send().await.unwrap()),
+        ("update", c.put(format!("{base}/Patient/x")).header("Origin", origin).header("Content-Type", fhir)
+            .body(json!({"resourceType": "Patient", "id": "x"}).to_string()).send().await.unwrap()),
+        ("read", c.get(format!("{base}/Patient/x")).header("Origin", origin).send().await.unwrap()),
+        ("search", c.get(format!("{base}/Patient")).header("Origin", origin).send().await.unwrap()),
+        ("export kick-off", c.get(format!("{base}/$export")).header("Origin", origin).header("Prefer", "respond-async").send().await.unwrap()),
+    ];
+    let status_url = answers[4].1.headers()["content-location"].to_str().unwrap().to_string();
+    answers.push(("export status", c.get(status_url).header("Origin", origin).send().await.unwrap()));
+    let mut seen = std::collections::BTreeSet::new();
+    for (what, r) in &answers {
+        let exposed: Vec<String> = r.headers().get("access-control-expose-headers").map(|v| v.to_str().unwrap())
+            .unwrap_or("").split(',').map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty()).collect();
+        for name in r.headers().keys().map(|n| n.as_str()) {
+            if name.starts_with("access-control-") || TRANSPORT.contains(&name) {
+                continue;
+            }
+            seen.insert(name.to_string());
+            assert!(SAFELISTED.contains(&name) || exposed.iter().any(|e| e == name),
+                "{what}: {name} is neither safelisted nor exposed ({exposed:?})");
+        }
+    }
+    // The ones apps need were among them.
+    for h in ["location", "etag", "content-location"] {
+        assert!(seen.contains(h), "{h} not seen in {seen:?}");
+    }
+}
+
 /// A body without Content-Type is a 415 (it was read as JSON: a request a
 /// browser sends from any page without a preflight). Every way a body comes
 /// in: create, update, patch, `$import`, a Bundle, a `_search` form. A request
