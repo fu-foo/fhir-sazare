@@ -1,0 +1,37 @@
+server:
+  host: "127.0.0.1"
+  port: 8080
+  max_request_mb: 64
+  tls:
+    cert_file: "cert.pem"
+    key_file: "key.pem"
+auth: null
+storage:
+  data_dir: "data"
+  resources_db: "resources.sqlite"
+  search_index_db: "search_index.sqlite"
+  audit_db: "audit.sqlite"
+log:
+  level: "info"
+webhook:
+  enabled: true
+  endpoints:
+    - url: "https://hooks.example/x"
+      events:
+        - "TaskCompleted"
+      headers:
+        X-Token: "t"
+apps:
+  dir: "apps"
+ig:
+  dir: "ig"
+index:
+  rebuild: "background"
+validation:
+  default_profiles:
+    Patient: "http://example.org/P"
+  default_profile_mode: "enforce"
+subscription:
+  allow_private_endpoints: false
+audit:
+  retention_days: 30
