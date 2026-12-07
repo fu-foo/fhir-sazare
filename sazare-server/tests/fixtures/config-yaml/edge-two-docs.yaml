@@ -1,0 +1,5 @@
+server:
+  port: 1
+---
+server:
+  port: 2

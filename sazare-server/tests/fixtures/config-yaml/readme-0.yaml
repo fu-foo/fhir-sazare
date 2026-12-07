@@ -1,0 +1,36 @@
+server:
+  host: "127.0.0.1"       # default: this machine only; "0.0.0.0" for the network (enable auth!)
+  port: 8080
+  max_request_mb: 64      # Max request body (Bundles, $import NDJSON); 413 above it
+
+auth:
+  enabled: true
+  api_keys:               # sazare-server auth new-api-key my-client
+    - name: "my-client"
+      key_sha256: "1c7f60ea…"
+  basic_auth:             # sazare-server auth hash-password admin
+    - username: "admin"
+      password_hash: "$argon2id$v=19$…"
+
+storage:
+  data_dir: "data"        # default: the user data directory (below)
+
+ig:
+  dir: "."                # holds profiles/, searchparameters/, terminology/ (default: this file's directory)
+
+index:
+  rebuild: background     # when the index must be rebuilt: background (default), blocking, manual
+
+log:
+  level: "info"           # trace, debug, info, warn, error
+
+webhook:
+  enabled: false
+  endpoints:
+    - url: "https://example.com/webhook"
+      events: ["BundleCreated", "TaskCompleted"]
+
+validation:
+  default_profiles:       # for resources that declare no meta.profile
+    Patient: "http://example.org/fhir/StructureDefinition/MyPatient"
+  default_profile_mode: enforce   # or warn: accept, report violations

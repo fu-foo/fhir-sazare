@@ -49,3 +49,4 @@ Thumbs.db
 __pycache__/
 *.pyc
 site/conformance/
+/ci/yaml-baseline/target

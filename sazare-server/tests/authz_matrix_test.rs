@@ -46,7 +46,7 @@ const ADMIN_KEY: &str = "admin-key-for-tests";
 const JWT_SECRET: &str = "jwt-secret-for-tests";
 
 fn config() -> ServerConfig {
-    serde_yaml::from_str(&format!(
+    sazare_server::config::read_yaml(&format!(
         "auth:\n  enabled: true\n  api_keys:\n    - name: admin\n      key: {ADMIN_KEY}\n  basic_auth:\n    - username: ops\n      password: ops-password-for-tests\n  jwt:\n    secret: {JWT_SECRET}\n"
     ))
     .unwrap()

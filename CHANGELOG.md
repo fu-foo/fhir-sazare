@@ -59,6 +59,19 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   created, its version, or where to poll a `$export`.
 
 ### Behavior changes
+- **A text setting left empty, or written `""` where empty means nothing, is refused in
+  config.yaml.** Left empty (`host:`, `data_dir: ~`, `level: null`, a list entry's
+  `name:`), serde_yaml read it as text — the empty string, "~" or "null" — so `data_dir:`
+  became the config file's own directory and `host: null` a host named "null". Written
+  `""`, it loaded and failed later or meant something unseen (a key named nothing, the
+  current directory, `apps.dir` the config file's directory served to anyone). Each
+  setting where empty means nothing (names, ids, URLs, scopes and events, the host, the
+  data directory and its files, the log level, the TLS files, `apps.dir`, the JWT's
+  issuer, key file and JWKS URL, the token endpoint, a client's JWKS URL, a default
+  profile) is refused either way, by name; an empty header value and `ig.dir: ""` (its
+  default, the config file's directory) still load. The hint says to give it a value, and, where the setting
+  has a default, that the line may be removed instead. A section, list or map written
+  empty is still its defaults.
 - **A body without `Content-Type` is a 415**: a create, update, patch, `$import`, a Bundle
   or a `_search` form must say what it is. It was read as JSON, which made it a request a
   browser sends from any page with no preflight (the CSRF route closed in #181 for Basic
@@ -73,6 +86,22 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   resource as a write would). An empty value, `_format` and `_pretty` are as before.
 
 ### Checks
+- config.yaml is read with serde-saphyr; serde_yaml (deprecated, on the unmaintained
+  unsafe-libyaml, RUSTSEC-2024-0449) is gone. `tests/config_yaml_test.rs` holds the new
+  reader to what serde_yaml made of 1,197 files: the examples, the README's, YAML's edges,
+  and, counted rather than chosen, every place of three configurations that fill every
+  section (`full.yaml`, `full-rs256.yaml`, `full-jwks.yaml`: the JWT by secret, by key
+  file, by JWKS, and a client's own JWKS; a list with two entries) written empty, `~` and `null`, every list and map
+  emptied, every text place given `yes`, `0123`, `1.50`, `0x1F` and `.inf`, and every
+  number place `"8080"`, `8_080` and `0o17`. `ci/yaml-baseline`, outside the workspace with
+  its own lockfile, writes those files and serde_yaml's record. Each reads to the same
+  `ServerConfig` or is refused as before, but for two kinds, each admitted by a rule with
+  why: an empty text setting (under Behavior changes), and `.inf` inside a client's
+  `jwks`, which serde_yaml turned into `null` silently. The reader is set to serde_yaml's
+  readings (YAML 1.2 booleans, no `_` in numbers, leading zeros as strings); a section,
+  list or map written empty is empty at every level. An error's hint names the setting
+  from the file's lines, a list entry's with its index, and leaves out the reader's advice
+  to Rust code.
 - CI's `audit` job fails on any advisory warning (`cargo audit --deny warnings`) not
   listed in `.cargo/audit.toml` with why: `pin-project-lite` 0.2.18 was yanked and stayed
   so, a warning no one read (updated to 0.2.19). Listed, as unmaintained with no

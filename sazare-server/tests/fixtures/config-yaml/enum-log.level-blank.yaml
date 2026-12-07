@@ -1,0 +1,58 @@
+server:
+  host: "127.0.0.1"
+  port: 8080
+  max_request_mb: 64
+  tls:
+    cert_file: "cert.pem"
+    key_file: "key.pem"
+auth:
+  enabled: true
+  api_keys:
+    - name: "client"
+      key_sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    - name: "second"
+      key_sha256: "3fc9b689459d738f8c88a3a48aa9e33542016b7a4052e001aaa536fca74813cb"
+  basic_auth:
+    - username: "admin"
+      password_hash: "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg"
+  jwt:
+    issuer: "https://idp.example"
+    audience: "https://fhir.example"
+    secret: "0123456789abcdef0123456789abcdef"
+  smart:
+    token_endpoint: "https://fhir.example/token"
+    token_ttl_secs: 300
+    backend_clients:
+      - client_id: "bulk"
+        jwks_url: "https://client.example/jwks"
+        allowed_scopes:
+          - "system/*.read"
+storage:
+  data_dir: "data"
+  resources_db: "resources.sqlite"
+  search_index_db: "search_index.sqlite"
+  audit_db: "audit.sqlite"
+log:
+  level:
+webhook:
+  enabled: true
+  endpoints:
+    - url: "https://hooks.example/x"
+      events:
+        - "TaskCompleted"
+      headers:
+        X-Token: "t"
+apps:
+  dir: "apps"
+ig:
+  dir: "ig"
+index:
+  rebuild: "background"
+validation:
+  default_profiles:
+    Patient: "http://example.org/P"
+  default_profile_mode: "enforce"
+subscription:
+  allow_private_endpoints: false
+audit:
+  retention_days: 30

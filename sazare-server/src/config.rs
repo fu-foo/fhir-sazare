@@ -1,24 +1,58 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// Read YAML as config.yaml is read: YAML 1.2's booleans only (`yes`, `on` are
+/// strings, so a boolean setting refuses them), no `_` in numbers (`8_080` is a
+/// string), leading-zero numbers as strings — as serde_yaml read them, which
+/// this reader replaced (`tests/config_yaml_test.rs` holds it to that).
+pub fn read_yaml<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, serde_saphyr::Error> {
+    let mut options = serde_saphyr::Options::default();
+    options.strict_booleans = true;
+    options.allow_numeric_underscores = false;
+    options.leading_zero_numbers_as_strings = true;
+    serde_saphyr::from_str_with_options(text, options)
+}
+
+/// A section, a list or a map written with nothing under it (`webhook:`,
+/// `api_keys:` with its entries commented out) is empty — the defaults — as
+/// an absent one is, at every level.
+fn section<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
 /// Server configuration loaded from YAML file
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(default)]
 pub struct ServerConfig {
+    #[serde(deserialize_with = "section")]
     pub server: ServerSettings,
+    #[serde(deserialize_with = "section")]
     pub auth: AuthSettings,
+    #[serde(deserialize_with = "section")]
     pub storage: StorageSettings,
+    #[serde(deserialize_with = "section")]
     pub log: LogSettings,
+    #[serde(deserialize_with = "section")]
     pub webhook: WebhookSettings,
+    #[serde(deserialize_with = "section")]
     pub apps: AppsSettings,
     /// Where an implementation guide's `profiles/`, `searchparameters/` and
     /// `terminology/` directories are (see `ig_dir`).
+    #[serde(deserialize_with = "section")]
     pub ig: IgSettings,
     /// Search-index maintenance.
+    #[serde(deserialize_with = "section")]
     pub index: IndexSettings,
+    #[serde(deserialize_with = "section")]
     pub validation: ValidationSettings,
+    #[serde(deserialize_with = "section")]
     pub subscription: SubscriptionSettings,
+    #[serde(deserialize_with = "section")]
     pub audit: AuditSettings,
     /// The configuration file this was loaded from, if any (absolute).
     #[serde(skip)]
@@ -74,7 +108,9 @@ pub struct TlsSettings {
 #[serde(default)]
 pub struct AuthSettings {
     pub enabled: bool,
+    #[serde(deserialize_with = "section")]
     pub api_keys: Vec<ApiKey>,
+    #[serde(deserialize_with = "section")]
     pub basic_auth: Vec<BasicAuthUser>,
     pub jwt: Option<JwtSettings>,
     /// SMART Backend Services (server-to-server) token issuance.
@@ -93,6 +129,7 @@ pub struct SmartSettings {
     pub token_ttl_secs: Option<u64>,
     /// Registered backend-services clients allowed to obtain tokens.
     #[serde(default)]
+    #[serde(deserialize_with = "section")]
     pub backend_clients: Vec<BackendClient>,
 }
 
@@ -110,6 +147,7 @@ pub struct BackendClient {
     /// Scopes this client may be granted (space- or comma-separated list of
     /// allowed scope patterns). If empty, none is granted.
     #[serde(default)]
+    #[serde(deserialize_with = "section")]
     pub allowed_scopes: Vec<String>,
 }
 
@@ -171,6 +209,7 @@ pub struct LogSettings {
 #[serde(default)]
 pub struct WebhookSettings {
     pub enabled: bool,
+    #[serde(deserialize_with = "section")]
     pub endpoints: Vec<WebhookEndpoint>,
 }
 
@@ -178,8 +217,10 @@ pub struct WebhookSettings {
 #[serde(deny_unknown_fields)]
 pub struct WebhookEndpoint {
     pub url: String,
+    #[serde(deserialize_with = "section")]
     pub events: Vec<String>,
     #[serde(default)]
+    #[serde(deserialize_with = "section")]
     pub headers: std::collections::HashMap<String, String>,
 }
 
@@ -189,6 +230,7 @@ pub struct WebhookEndpoint {
 pub struct ValidationSettings {
     /// Resource type → profile URL applied to resources of that type that
     /// declare no `meta.profile` (e.g. `Patient: http://jpfhir.jp/fhir/core/StructureDefinition/JP_Patient`).
+    #[serde(deserialize_with = "section")]
     pub default_profiles: std::collections::BTreeMap<String, String>,
     /// `enforce` (default): reject non-conforming resources, as if they had
     /// declared the profile. `warn`: accept them and report the violations as
@@ -282,7 +324,7 @@ impl ServerConfig {
     /// no environment overrides).
     pub fn load_from_file(path: &str) -> Result<Self, Box<dyn std::error::Error>> {
         let content = std::fs::read_to_string(path)?;
-        Ok(serde_yaml::from_str(&content)?)
+        Ok(read_yaml(&content)?)
     }
 
     /// Load the configuration the server runs with.
@@ -310,8 +352,17 @@ impl ServerConfig {
                 let text = std::fs::read_to_string(path)
                     .map_err(|e| format!("{}: {e}", path.display()))?;
                 let config: ServerConfig =
-                    serde_yaml::from_str(&text).map_err(|e| format!("{}: {e}{}", path.display(), yaml_hint(&e.to_string())))?;
-                let raw: serde_yaml::Value = serde_yaml::from_str(&text).unwrap_or_default();
+                    read_yaml(&text).map_err(|e| { let m = reader_message(&e); format!("{}: {m}{}", path.display(), yaml_hint(&m, &text)) })?;
+                // A setting written as "" where empty means nothing (a key's
+                // name, a host, the data directory…) is refused, as one left
+                // empty (null) is when read: it would load and then fail, or
+                // mean something else unseen (an empty data_dir became this
+                // file's directory). Checked as written, before paths resolve.
+                let empty = config.empty_texts();
+                if !empty.is_empty() {
+                    return Err(format!("{}: {} written as \"\": give each a value", path.display(), empty.join(", ")).into());
+                }
+                let raw: serde_json::Value = read_yaml(&text).unwrap_or_default();
                 let in_file = raw.get("storage").and_then(|s| s.get("data_dir")).is_some();
                 (config, in_file)
             }
@@ -478,6 +529,70 @@ impl ServerConfig {
         }
 
         Ok(config)
+    }
+
+    /// The settings written as "" that can't be empty.
+    fn empty_texts(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut check = |what: String, v: &str| {
+            if v.is_empty() {
+                out.push(what);
+            }
+        };
+        check("server.host".into(), &self.server.host);
+        if let Some(tls) = &self.server.tls {
+            check("server.tls.cert_file".into(), &tls.cert_file);
+            check("server.tls.key_file".into(), &tls.key_file);
+        }
+        check("storage.data_dir".into(), &self.storage.data_dir.to_string_lossy());
+        check("storage.resources_db".into(), &self.storage.resources_db);
+        check("storage.search_index_db".into(), &self.storage.search_index_db);
+        check("storage.audit_db".into(), &self.storage.audit_db);
+        check("log.level".into(), &self.log.level);
+        for (i, k) in self.auth.api_keys.iter().enumerate() {
+            check(format!("auth.api_keys[{i}].name"), &k.name);
+        }
+        for (i, u) in self.auth.basic_auth.iter().enumerate() {
+            check(format!("auth.basic_auth[{i}].username"), &u.username);
+        }
+        // apps.dir "" would be the config file's directory, served to anyone
+        // (only "" is this; ig.dir "" is its default, and stays allowed).
+        if let Some(d) = &self.apps.dir {
+            check("apps.dir".into(), &d.to_string_lossy());
+        }
+        // Optional settings, written "": the token's issuer unchecked or no
+        // key found, silently.
+        if let Some(jwt) = &self.auth.jwt {
+            for (what, v) in [("issuer", &jwt.issuer), ("public_key_file", &jwt.public_key_file), ("jwk_url", &jwt.jwk_url)] {
+                if let Some(v) = v {
+                    check(format!("auth.jwt.{what}"), v);
+                }
+            }
+        }
+        for (t, url) in &self.validation.default_profiles {
+            check(format!("validation.default_profiles.{t}"), url);
+        }
+        if let Some(smart) = &self.auth.smart {
+            if let Some(t) = &smart.token_endpoint {
+                check("auth.smart.token_endpoint".into(), t);
+            }
+            for (i, c) in smart.backend_clients.iter().enumerate() {
+                check(format!("auth.smart.backend_clients[{i}].client_id"), &c.client_id);
+                if let Some(u) = &c.jwks_url {
+                    check(format!("auth.smart.backend_clients[{i}].jwks_url"), u);
+                }
+                for (j, s) in c.allowed_scopes.iter().enumerate() {
+                    check(format!("auth.smart.backend_clients[{i}].allowed_scopes[{j}]"), s);
+                }
+            }
+        }
+        for (i, e) in self.webhook.endpoints.iter().enumerate() {
+            check(format!("webhook.endpoints[{i}].url"), &e.url);
+            for (j, ev) in e.events.iter().enumerate() {
+                check(format!("webhook.endpoints[{i}].events[{j}]"), ev);
+            }
+        }
+        out
     }
 
     /// What only credentials may read, by where it is: the data directory
@@ -673,17 +788,111 @@ mod tests {
 /// The next step for the YAML shape mistakes serde only names: a list
 /// (`- secret: …`) where one block goes — easy beside `api_keys` and
 /// `basic_auth`, which are lists — and the reverse.
-fn yaml_hint(message: &str) -> String {
-    let key = message.split(": invalid type").next().filter(|k| *k != message && !k.contains(' '));
-    let name = key.and_then(|k| k.rsplit('.').next()).unwrap_or("setting");
-    let key = key.map(|k| format!("`{k}`")).unwrap_or_else(|| "This setting".into());
-    if message.contains("invalid type: sequence, expected struct") {
+fn yaml_hint(message: &str, text: &str) -> String {
+    // The reader names the line, not the setting. An empty value is reported on
+    // its own line, a wrong shape on the line after its key.
+    let empty = message.contains("cannot deserialize null");
+    let Some(line) = message.split("line ").nth(1).and_then(|r| r.split(' ').next()).and_then(|n| n.parse::<usize>().ok()) else {
+        return String::new();
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let at = if empty { line.checked_sub(1) } else { line.checked_sub(2) };
+    let Some(at) = at.filter(|i| *i < lines.len()) else { return String::new() };
+    // Flow style ({…}, […]) puts several settings on a line: name none.
+    if lines[at].contains(['{', '[']) || lines.get(line - 1).is_some_and(|l| l.contains(['{', '['])) {
+        return if empty { format!("\nOn line {line}, a setting is empty: give it a value") } else { String::new() };
+    }
+    let Some(path) = setting_path(&lines, at) else { return String::new() };
+    let key = format!("`{}`", path.join("."));
+    let name = path.last().map(|s| s.split('[').next().unwrap_or(s).to_string()).unwrap_or_default();
+    if empty {
+        // A setting with a default (it is in ServerConfig::default()) may be
+        // left out; one without (a key's name, a client's id) needs a value.
+        if has_default(&path) {
+            format!("\n{key} is empty: give it a value, or remove the line to take its default")
+        } else {
+            format!("\n{key} is empty: give it a value")
+        }
+    } else if message.contains("expected mapping start") {
         format!("\n{key} is one block of settings, not a list: remove the `- ` before its first line, e.g.\n  {name}:\n    key: value")
-    } else if message.contains("invalid type: map, expected a sequence") {
+    } else if message.contains("expected sequence start") {
         format!("\n{key} is a list: start each entry with `- `, e.g.\n  {name}:\n    - key: value\n      key: value")
     } else {
         String::new()
     }
+}
+
+/// The dotted path of the key on line `at` (block style), a list entry's index
+/// with its list (`auth.api_keys[1].name`): up through the less-indented keys,
+/// counting the entries (`- `) before the one it is in.
+fn setting_path(lines: &[&str], at: usize) -> Option<Vec<String>> {
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let is_item = |l: &str| l.trim_start().starts_with("- ");
+    let key_col = |l: &str| indent(l) + if is_item(l) { 2 } else { 0 };
+    let key_of = |l: &str| l.trim_start().trim_start_matches("- ").split_once(':').map(|(k, _)| k.trim().to_string());
+    let skip = |l: &str| l.trim().is_empty() || l.trim_start().starts_with('#');
+    let mut segs = vec![key_of(lines[at])?];
+    let mut col = key_col(lines[at]);
+    let mut item: Option<usize> = is_item(lines[at]).then(|| indent(lines[at]));
+    let mut index = 0;
+    for j in (0..at).rev() {
+        let l = lines[j];
+        if skip(l) {
+            continue;
+        }
+        if let Some(dash) = item {
+            if is_item(l) && indent(l) == dash {
+                index += 1; // an earlier entry of the same list
+                continue;
+            }
+            if key_col(l) <= dash && !is_item(l) || key_col(l) < dash {
+                // The list's own key.
+                segs.push(format!("{}[{index}]", key_of(l)?));
+                col = key_col(l);
+                item = is_item(l).then(|| indent(l));
+                index = 0;
+            }
+            continue;
+        }
+        if is_item(l) && indent(l) + 2 == col {
+            item = Some(indent(l)); // the entry our key belongs to
+            continue;
+        }
+        if key_col(l) < col {
+            segs.push(key_of(l)?);
+            col = key_col(l);
+            item = is_item(l).then(|| indent(l));
+            index = 0;
+        }
+    }
+    segs.reverse();
+    Some(segs)
+}
+
+/// Whether the setting at `path` has a default: it is there in
+/// `ServerConfig::default()` (a list entry's settings never are).
+fn has_default(path: &[String]) -> bool {
+    let mut v = serde_json::to_value(ServerConfig::default()).unwrap_or_default();
+    for seg in path {
+        if seg.contains('[') {
+            return false;
+        }
+        match v.get(seg) {
+            Some(next) => v = next.clone(),
+            None => return false,
+        }
+    }
+    true
+}
+
+/// The reader's message without its advice to Rust code ("use Option<String>").
+fn reader_message(e: &serde_saphyr::Error) -> String {
+    let mut m = e.to_string();
+    while let Some(i) = m.find("; use Option<") {
+        let end = m[i..].find('>').map_or(m.len(), |j| i + j + 1);
+        m.replace_range(i..end, "");
+    }
+    m
 }
 
 #[cfg(test)]
@@ -691,14 +900,31 @@ mod yaml_hint_tests {
     use super::ServerConfig;
 
     fn error(yaml: &str) -> String {
-        let e = serde_yaml::from_str::<ServerConfig>(yaml).unwrap_err().to_string();
-        format!("{e}{}", super::yaml_hint(&e))
+        let e = super::reader_message(&super::read_yaml::<ServerConfig>(yaml).unwrap_err());
+        format!("{e}{}", super::yaml_hint(&e, yaml))
     }
 
     #[test]
     fn a_list_where_a_block_goes_says_remove_the_dash() {
         let e = error("auth:\n  enabled: true\n  jwt:\n    - secret: x\n");
         assert!(e.contains("`auth.jwt` is one block of settings, not a list"), "{e}");
+    }
+
+    #[test]
+    fn an_empty_text_setting_says_give_it_a_value() {
+        // A setting with a default may be left out.
+        let e = error("server:\n  port: 8080\n  host:\n");
+        assert!(e.contains("`server.host` is empty: give it a value, or remove the line"), "{e}");
+        assert!(!e.contains("Option<"), "Rust's advice left out: {e}");
+        // A list entry's setting has none: only "give it a value", with the entry.
+        let e = error("auth:\n  api_keys:\n    - name: a\n      key_sha256: x\n    - name: ~\n      key_sha256: y\n");
+        assert!(e.contains("`auth.api_keys[1].name` is empty: give it a value\n") || e.ends_with("`auth.api_keys[1].name` is empty: give it a value"), "{e}");
+        assert!(!e.contains("remove the line"), "{e}");
+        let e = error("auth:\n  smart:\n    backend_clients:\n      - jwks_url: https://x\n        client_id:\n");
+        assert!(e.contains("`auth.smart.backend_clients[0].client_id` is empty: give it a value"), "{e}");
+        // Flow style: the line, no guessed name.
+        let e = error("auth: {api_keys: [{name: , key_sha256: x}]}\n");
+        assert!(e.contains("On line 1, a setting is empty") && !e.contains("`auth` is empty"), "{e}");
     }
 
     #[test]
@@ -807,10 +1033,13 @@ mod apps_dir_tests {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(d.path().join("data")).unwrap();
         std::fs::create_dir_all(d.path().join("apps")).unwrap();
-        for apps in ["\".\"", "\"\"", d.path().to_str().map(|p| format!("\"{p}\"")).unwrap().as_str()] {
+        for apps in ["\".\"", d.path().to_str().map(|p| format!("\"{p}\"")).unwrap().as_str()] {
             let e = load_in(d.path(), &format!("storage:\n  data_dir: data\napps:\n  dir: {apps}\n")).unwrap_err();
             assert!(e.contains("holds storage.data_dir"), "{apps}: {e}");
         }
+        // "" (the config file's directory) is refused before, as empty.
+        let e = load_in(d.path(), "storage:\n  data_dir: data\napps:\n  dir: \"\"\n").unwrap_err();
+        assert!(e.contains("apps.dir written as \"\""), "{e}");
         // The data elsewhere, the config file still inside.
         let e = load_in(d.path(), "storage:\n  data_dir: /tmp/sazare-elsewhere-data\napps:\n  dir: .\n").unwrap_err();
         assert!(e.contains("holds the config file"), "{e}");
@@ -856,3 +1085,42 @@ mod apps_dir_tests {
     }
 }
 
+
+#[cfg(test)]
+mod empty_text_tests {
+    use super::ServerConfig;
+
+    fn load(yaml: &str) -> Result<ServerConfig, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        std::fs::write(&path, yaml).unwrap();
+        ServerConfig::load(Some(path.to_str().unwrap())).map_err(|e| e.to_string())
+    }
+
+    /// "" where empty means nothing is refused, naming each; null is refused
+    /// when read (config_yaml_test); a value loads.
+    #[test]
+    fn a_setting_written_as_empty_text_is_refused() {
+        let e = load("server:\n  host: \"\"\nauth:\n  api_keys:\n    - name: \"\"\n      key_sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n").unwrap_err();
+        assert!(e.contains("server.host, auth.api_keys[0].name written as \"\""), "{e}");
+        assert!(load("storage:\n  data_dir: \"\"\n").unwrap_err().contains("storage.data_dir"));
+        assert!(load("webhook:\n  endpoints:\n    - url: https://x\n      events: [\"\"]\n").unwrap_err().contains("webhook.endpoints[0].events[0]"));
+        for (yaml, what) in [
+            ("apps:\n  dir: \"\"\n", "apps.dir"),
+            ("auth:\n  jwt:\n    issuer: \"\"\n", "auth.jwt.issuer"),
+            ("auth:\n  jwt:\n    jwk_url: \"\"\n", "auth.jwt.jwk_url"),
+            ("auth:\n  jwt:\n    public_key_file: \"\"\n", "auth.jwt.public_key_file"),
+            ("auth:\n  smart:\n    token_endpoint: \"\"\n", "auth.smart.token_endpoint"),
+            ("auth:\n  smart:\n    backend_clients:\n      - client_id: c\n        jwks_url: \"\"\n", "auth.smart.backend_clients[0].jwks_url"),
+            ("validation:\n  default_profiles:\n    Patient: \"\"\n", "validation.default_profiles.Patient"),
+        ] {
+            let e = load(yaml).unwrap_err();
+            assert!(e.contains(&format!("{what} written as")), "{what}: {e}");
+        }
+        // Where "" means something, it loads: an empty header value, ig.dir
+        // (the config file's directory, its default).
+        assert!(load("webhook:\n  endpoints:\n    - url: https://x\n      events: [TaskCompleted]\n      headers:\n        X-Empty: \"\"\n").is_ok());
+        assert!(load("ig:\n  dir: \"\"\n").is_ok());
+        assert!(load("server:\n  host: \"0.0.0.0\"\n").is_ok());
+    }
+}
