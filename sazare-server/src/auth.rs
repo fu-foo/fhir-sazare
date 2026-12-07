@@ -372,17 +372,20 @@ pub async fn auth_middleware(
     };
 
     // CSRF: browsers resend cached Basic credentials automatically, even on a
-    // request another site triggers. Refuse state-changing requests the
-    // browser itself marks as cross-site (non-browser clients send no
-    // Sec-Fetch-Site and are unaffected; the dashboard is same-origin).
+    // request another page triggers (CORS stops the page reading the answer,
+    // not the request being sent: a form, or a no-cors fetch without a
+    // Content-Type, needs no preflight). A state-changing request with Basic
+    // credentials passes only from where it can't have been forged: no
+    // Sec-Fetch-Site (not a browser: curl, a script), `same-origin` (the
+    // dashboard) or `none` (typed by the user). `cross-site` was refused;
+    // `same-site` (another port of the host, another subdomain) was not.
     let unsafe_method = !matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     if unsafe_method
         && auth_user.auth_type == AuthType::BasicAuth
-        && request
-            .headers()
-            .get("sec-fetch-site")
-            .and_then(|v| v.to_str().ok())
-            == Some("cross-site")
+        && !matches!(
+            request.headers().get("sec-fetch-site").map(|v| v.to_str().unwrap_or("?")),
+            None | Some("same-origin") | Some("none")
+        )
     {
         let outcome = OperationOutcome::forbidden("Cross-site request refused");
         return Err((StatusCode::FORBIDDEN, axum::Json(outcome)).into_response());

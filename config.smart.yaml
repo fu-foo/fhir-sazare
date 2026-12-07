@@ -5,6 +5,8 @@ auth:
   enabled: true
   jwt:
     issuer: "https://host.docker.internal:8443"
+    # Required: a token's `aud` must name this server.
+    audience: "https://host.docker.internal:8443"
     secret: "sazare-backend-services-secret-key-123"
   smart:
     token_endpoint: "https://host.docker.internal:8443/token"

@@ -6,6 +6,49 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Security
+- **A key or password written in plaintext in config.yaml is refused** (`key:`,
+  `password:`): sazare doesn't start, and says how to write it hashed (`key_sha256` from
+  `sazare-server auth new-api-key`, or `auth hash-key` for a key to keep; `password_hash`
+  from `sazare-server auth hash-password`, with the Docker form). They were accepted with
+  a warning, so any copy of the file (a backup, a repository, a ticket) held a working
+  credential.
+- **An HS256 secret (`auth.jwt.secret`) shorter than 32 bytes is refused**: RFC 7518 asks
+  for at least 256 bits for HS256.
+- **A write with Basic credentials from another page of the same site is refused.** A
+  browser resends Basic credentials it has cached, on a request any page triggers; sazare
+  refused such a write only when the browser marked it `Sec-Fetch-Site: cross-site`. A
+  page on another port of the host (a development server on `localhost:3000`) or another
+  subdomain is `same-site`, and its write went through: a no-cors POST without
+  Content-Type (no preflight, read as JSON) created a resource. Now a write with Basic
+  credentials passes only with no `Sec-Fetch-Site` (not a browser), `same-origin` (the
+  dashboard) or `none`. Found by Opus's review of #180, whose README text this replaces.
+- **What only credentials may read is kept away from apps.** Apps are served without
+  credentials, every file below each subdirectory of `apps.dir`: with `apps.dir: ""` or
+  `"."` beside `data/`, `GET /apps/data/resources.sqlite` answered the whole database, and
+  `sazare.run.json` its control token, to anyone, with `auth.enabled` on; `sazare-server
+  backup apps/myapp/bk`, or `SAZARE_LOG_FILE` there, did the same after start. One list
+  (`ServerConfig::private_paths`: the data directory, its databases wherever they are, the
+  config file, the TLS key, the log file and the one before it) is now kept from apps
+  three ways: an `apps.dir` holding one is refused at start, `backup` refuses a directory
+  under `apps.dir` (and any while `apps.dir` is set but missing: it can't be compared, and
+  the backup could create it), and no app or `/ui` file that is one or below one is served (404).
+  "Under" is judged by file identity (device and inode; on Windows, volume and file
+  index), up from the deepest part that exists, so letter case on a file system that
+  ignores it, symlinks and Windows' path forms don't decide. CI's Windows job runs these
+  tests. Found by Opus's reviews.
+- Every answer says `X-Content-Type-Options: nosniff`; the dashboard (`GET /`) has a
+  Content-Security-Policy that loads nothing from another origin (scripts, styles,
+  images, connections, plugins, form targets) and can't be framed (`frame-ancestors
+  'none'`); a static app (`/apps/`, `/ui/`) can't be framed by another site
+  (`frame-ancestors 'self'`). There were none. The dashboard's own inline script and
+  styles stay allowed: the page is written that way.
+- **`auth.jwt.audience` is required when JWTs are verified, `auth.enabled` or not** (`secret`,
+  `public_key_file` or `jwk_url` set): sazare doesn't start without it. Without one, a
+  token's `aud` wasn't checked, so a token the same identity provider issued for another
+  service was accepted here. Set it to what your identity provider puts in `aud` for this
+  server (sazare's own `/token` puts it there already).
+
 ### Behavior changes
 - **A text setting left empty, or written `""` where empty means nothing, is refused in
   config.yaml.** Left empty (`host:`, `data_dir: ~`, `level: null`, a list entry's
@@ -20,6 +63,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   default, the config file's directory) still load. The hint says to give it a value, and, where the setting
   has a default, that the line may be removed instead. A section, list or map written
   empty is still its defaults.
+- **A body without `Content-Type` is a 415**: a create, update, patch, `$import`, a Bundle
+  or a `_search` form must say what it is. It was read as JSON, which made it a request a
+  browser sends from any page with no preflight (the CSRF route closed in #181 for Basic
+  credentials; this closes the way in). A script that sends JSON with `curl -d` adds
+  `-H 'Content-Type: application/fhir+json'`. A request without a body needs none. A form
+  (`application/x-www-form-urlencoded`) is taken only as a `POST _search` body: a JSON
+  resource sent with a form's type, another simple request, was created.
 - **`$validate` takes `profile` and refuses anything else.** It read only `profile` from
   the URL and the Parameters body, and dropped the rest: `mode=delete` (or create,
   update), a second `profile` or an unknown name were answered as if they weren't there.

@@ -116,3 +116,91 @@ fn check_lists_what_profiles_refuse() {
     assert_eq!(code, Some(1));
     assert!(stderr.contains("Invalid validation.default_profiles"), "{stderr}");
 }
+
+/// `auth hash-key` hashes a key read from stdin as the server compares it, and
+/// refuses one that can't arrive as written: spaces around it (a header drops
+/// them), a character outside printable ASCII (a header can't carry it).
+#[test]
+fn hash_key_hashes_a_key_and_refuses_one_with_spaces_around() {
+    use std::io::Write;
+    let run = |input: &str| {
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_sazare-server"))
+            .args(["auth", "hash-key", "client"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).to_string())
+    };
+    let (code, out) = run("abc\n");
+    assert_eq!(code, Some(0));
+    assert!(out.contains("key_sha256: \"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\""), "{out}");
+    for bad in [" abc\n", "abc \n", "\tabc\n", "\n", "鍵abc\n", "a\x01b\n", "a\tb\n"] {
+        assert_eq!(run(bad).0, Some(1), "{bad:?}");
+    }
+}
+
+/// What only credentials may read never goes where apps are served without
+/// them: `backup` refuses a directory under apps.dir (an existing app's, one
+/// not yet made, one written in other letters where case is ignored) and any
+/// while apps.dir is set but missing, and a
+/// log file there (SAZARE_LOG_FILE) stops the server at load. Outside, both
+/// work.
+#[test]
+fn nothing_private_is_written_under_apps_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("apps/myapp")).unwrap();
+    std::fs::write(dir.path().join("apps/myapp/index.html"), "app").unwrap();
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    let config = dir.path().join("config.yaml");
+    std::fs::write(&config, "storage:\n  data_dir: data\napps:\n  dir: apps\n").unwrap();
+    {
+        let store = sazare_store::SqliteStore::open(dir.path().join("data/resources.sqlite")).unwrap();
+        store.put("Patient", "p", br#"{"resourceType":"Patient","id":"p"}"#).unwrap();
+    }
+    let run = |args: &[&str], log: Option<&std::path::Path>| {
+        let mut c = Command::new(BIN);
+        c.args(args).args(["--config", config.to_str().unwrap()]).env_remove("SAZARE_LOG_FILE");
+        if let Some(l) = log {
+            c.env("SAZARE_LOG_FILE", l);
+        }
+        let out = c.output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stderr).to_string())
+    };
+    let ignores_case = dir.path().join("APPS").is_dir();
+    let mut under = vec![dir.path().join("apps/myapp/bk"), dir.path().join("apps/new/bk")];
+    if ignores_case {
+        under.push(dir.path().join("APPS/myapp/bk2"));
+    }
+    for bk in &under {
+        let (code, err) = run(&["backup", bk.to_str().unwrap()], None);
+        assert_eq!(code, Some(1), "{}: {err}", bk.display());
+        assert!(err.contains("under apps.dir"), "{err}");
+        assert!(!bk.exists(), "nothing written: {}", bk.display());
+    }
+    let (code, err) = run(&["backup", dir.path().join("bk").to_str().unwrap()], None);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(dir.path().join("bk/resources.sqlite").is_file());
+
+    // apps.dir set but missing: refused, nothing written (it can't be
+    // compared by identity, and the backup could create it).
+    let missing = dir.path().join("config-missing.yaml");
+    std::fs::write(&missing, "storage:\n  data_dir: data\napps:\n  dir: noapps\n").unwrap();
+    let out = Command::new(BIN)
+        .args(["backup", dir.path().join("NOAPPS/x/bk").to_str().unwrap(), "--config", missing.to_str().unwrap()])
+        .env_remove("SAZARE_LOG_FILE")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("doesn't exist"));
+    assert!(!dir.path().join("NOAPPS").exists() && !dir.path().join("noapps").exists());
+
+    let (code, err) = run(&["check"], Some(&dir.path().join("apps/myapp/s.log")));
+    assert_ne!(code, Some(0));
+    assert!(err.contains("holds the log file"), "{err}");
+    let (code, err) = run(&["check"], Some(&dir.path().join("logs/s.log")));
+    assert_eq!(code, Some(0), "{err}");
+}

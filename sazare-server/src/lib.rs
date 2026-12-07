@@ -435,12 +435,14 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         // The same rules as /apps: nothing outside the directory, no symlinks.
         let root = dir.clone();
         let sub = dir;
+        let private: Vec<std::path::PathBuf> = state.config.private_paths().into_iter().map(|(_, p)| p).collect();
+        let private2 = private.clone();
         router = router
             .route("/ui", get(|| async { axum::response::Redirect::permanent("/ui/") }))
-            .route("/ui/", get(move || apps::serve_static(root.clone(), String::new())))
+            .route("/ui/", get(move || apps::serve_static(root.clone(), String::new(), private.clone())))
             .route(
                 "/ui/{*path}",
-                get(move |axum::extract::Path(p): axum::extract::Path<String>| apps::serve_static(sub.clone(), p)),
+                get(move |axum::extract::Path(p): axum::extract::Path<String>| apps::serve_static(sub.clone(), p, private2.clone())),
             );
     }
 
@@ -531,9 +533,45 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         // default is disabled in favour of the explicit limit.
         .layer(RequestBodyLimitLayer::new(max_request_bytes))
         .layer(axum::extract::DefaultBodyLimit::disable())
+        // Outermost but CORS and tracing: every answer, refusals included.
+        .layer(axum::middleware::from_fn(security_headers))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+/// The dashboard's Content-Security-Policy: nothing from elsewhere — no script,
+/// style, image, connection, plugin, base or form target outside this server —
+/// and no framing (clickjacking). The page's own inline script and styles stay
+/// allowed (`'unsafe-inline'`): it is written that way.
+pub const DASHBOARD_CSP: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; \
+    style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; \
+    base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+/// Headers on every answer: `X-Content-Type-Options: nosniff` (a browser takes
+/// the declared type, so a JSON or text answer isn't run as a script). The
+/// dashboard (`GET /`) gets [`DASHBOARD_CSP`]; a static app (`/apps/`, `/ui/`),
+/// the operator's own pages, gets only `frame-ancestors 'self'` (no framing by
+/// another site), its scripts its own. They had none of these.
+async fn security_headers(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    use axum::http::{header, HeaderValue};
+    let path = req.uri().path().to_string();
+    let mut resp = next.run(req).await;
+    let h = resp.headers_mut();
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    let csp = if path == "/" {
+        Some(DASHBOARD_CSP)
+    } else if path.starts_with("/apps/") || path == "/ui" || path.starts_with("/ui/") {
+        Some("frame-ancestors 'self'")
+    } else {
+        None
+    };
+    if let Some(csp) = csp
+        && !h.contains_key(header::CONTENT_SECURITY_POLICY)
+    {
+        h.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(csp));
+    }
+    resp
 }
 
 /// Compartment refusals in the audit log. A patient-scoped token is told
@@ -782,6 +820,30 @@ async fn json_only(req: axum::extract::Request, next: axum::middleware::Next) ->
             }
         }
     }
+    // A body says what it is. One without Content-Type was read as JSON: a
+    // "simple request" a browser sends from any page with no preflight, so a
+    // page could write with credentials the browser adds on its own (#181).
+    // A request without a body (POST $reindex, an empty _search) needs none.
+    let has_body = req.headers().get(header::TRANSFER_ENCODING).is_some()
+        || req
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .is_some_and(|n| n > 0);
+    if !not_fhir
+        && matches!(*req.method(), Method::POST | Method::PUT | Method::PATCH)
+        && has_body
+        && req.headers().get(header::CONTENT_TYPE).is_none()
+    {
+        return refuse(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "No Content-Type: send one, Content-Type: application/fhir+json (a JSON Patch: \
+             application/json-patch+json; $import: application/fhir+ndjson; a _search form: \
+             application/x-www-form-urlencoded)"
+                .into(),
+        );
+    }
     if !not_fhir
         && matches!(*req.method(), Method::POST | Method::PUT | Method::PATCH)
         && let Some(ct) = req.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok())
@@ -796,7 +858,10 @@ async fn json_only(req: axum::extract::Request, next: axum::middleware::Next) ->
                 format!("Content-Type: {ct}: a POST _search takes its parameters as a form (application/x-www-form-urlencoded) or in the URL"),
             );
         }
-        if !media.contains("json") && !form {
+        // A form is a search's body and nothing else's: elsewhere it was read as
+        // JSON, a "simple request" (no preflight) a page could write with.
+        let search = *req.method() == Method::POST && path.ends_with("/_search");
+        if !media.contains("json") && !(form && search) {
             return refuse(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 format!("Content-Type: {ct}: send JSON (application/fhir+json; JSON Patch for PATCH; NDJSON for $import)"),
