@@ -1,0 +1,4 @@
+validation:
+  default_profiles:
+    Patient: http://example.org/P
+    Observation: 'http://example.org/O'

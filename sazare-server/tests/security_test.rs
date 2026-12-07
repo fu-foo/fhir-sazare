@@ -17,7 +17,7 @@ const ADMIN_KEY: &str = "admin-key-for-tests";
 const JWT_SECRET: &str = "jwt-secret-for-tests";
 
 fn secured_config() -> ServerConfig {
-    serde_yaml::from_str(&format!(
+    sazare_server::config::read_yaml(&format!(
         r#"
 auth:
   enabled: true

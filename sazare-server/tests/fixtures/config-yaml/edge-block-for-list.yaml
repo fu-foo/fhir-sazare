@@ -1,0 +1,4 @@
+auth:
+  api_keys:
+    name: a
+    key_sha256: b

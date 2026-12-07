@@ -1,0 +1,4 @@
+server: &s
+  port: 9000
+index:
+  rebuild: background

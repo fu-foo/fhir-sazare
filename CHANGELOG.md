@@ -14,6 +14,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   resource as a write would). An empty value, `_format` and `_pretty` are as before.
 
 ### Checks
+- config.yaml is read with serde-saphyr; serde_yaml (deprecated, on the unmaintained
+  unsafe-libyaml, RUSTSEC-2024-0449) is gone. What a file means doesn't change:
+  `tests/config_yaml_test.rs` reads a corpus of 48 files — the examples, the README's, and
+  YAML's edges (booleans `yes`/`on`/`True`, `0o17`, `0x1F90`, `8_080`, leading zeros, `~`,
+  an empty section, anchors, flow style, a BOM, CRLF, two documents, tabs, duplicate keys)
+  — and requires the `ServerConfig` serde_yaml made of each (recorded before the switch),
+  or the same refusal. The reader is set to serde_yaml's readings (YAML 1.2 booleans, no
+  `_` in numbers, leading zeros as strings), and an empty section is its defaults, as
+  before. An error's hint names the setting from the file's lines (the new reader names
+  the line, not the setting).
 - CI's `audit` job fails on any advisory warning (`cargo audit --deny warnings`) not
   listed in `.cargo/audit.toml` with why: `pin-project-lite` 0.2.18 was yanked and stayed
   so, a warning no one read (updated to 0.2.19). Listed, as unmaintained with no

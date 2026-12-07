@@ -1,0 +1,1571 @@
+{
+  "edge-anchor-alias": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 9000,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-block-for-list": {
+    "refused": "auth.api_keys: invalid type: map, expected a sequence at line 3 column 5"
+  },
+  "edge-bom": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 9001,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-bool-on": {
+    "refused": "auth.enabled: invalid type: string \"on\", expected a boolean at line 2 column 12"
+  },
+  "edge-bool-quoted": {
+    "refused": "auth.enabled: invalid type: string \"true\", expected a boolean at line 2 column 12"
+  },
+  "edge-bool-title": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": true,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-bool-upper": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": true,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-bool-yes": {
+    "refused": "auth.enabled: invalid type: string \"yes\", expected a boolean at line 2 column 12"
+  },
+  "edge-comment-only": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-crlf": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 9002,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-doc-markers": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 9003,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-duplicate-key": {
+    "refused": "server: duplicate field `port` at line 2 column 3"
+  },
+  "edge-empty": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-enum-case": {
+    "refused": "index.rebuild: unknown variant `Manual`, expected one of `background`, `blocking`, `manual` at line 2 column 12"
+  },
+  "edge-enum-unknown": {
+    "refused": "index.rebuild: unknown variant `sometimes`, expected one of `background`, `blocking`, `manual` at line 2 column 12"
+  },
+  "edge-enum-value": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "manual"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-flow": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "0.0.0.0",
+        "max_request_mb": 64,
+        "port": 9000,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-int-exp": {
+    "refused": "server.max_request_mb: invalid type: floating point `100.0`, expected usize at line 2 column 19"
+  },
+  "edge-int-float": {
+    "refused": "server.max_request_mb: invalid type: floating point `64.0`, expected usize at line 2 column 19"
+  },
+  "edge-int-hex": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-int-negative": {
+    "refused": "server.port: invalid type: integer `-1`, expected u16 at line 2 column 9"
+  },
+  "edge-int-octal-0o": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 15,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-int-octal-leading-zero": {
+    "refused": "server.port: invalid type: string \"080\", expected u16 at line 2 column 9"
+  },
+  "edge-int-plus": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-int-quoted": {
+    "refused": "server.port: invalid type: string \"8080\", expected u16 at line 2 column 9"
+  },
+  "edge-int-too-big": {
+    "refused": "server.port: invalid value: integer `70000`, expected u16 at line 2 column 9"
+  },
+  "edge-int-underscore": {
+    "refused": "server.port: invalid type: string \"8_080\", expected u16 at line 2 column 9"
+  },
+  "edge-list-for-block": {
+    "refused": "auth.jwt: invalid type: sequence, expected struct JwtSettings at line 3 column 5"
+  },
+  "edge-long-string-multiline-plain": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "a b",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-map-default-profiles": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Observation": "http://example.org/O",
+          "Patient": "http://example.org/P"
+        }
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-merge-key": {
+    "refused": "unknown field `base`, expected one of `server`, `auth`, `storage`, `log`, `webhook`, `apps`, `ig`, `index`, `validation`, `subscription`, `audit`"
+  },
+  "edge-nested-quotes": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": {
+          "audience": "it's",
+          "issuer": null,
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "a\"b"
+        },
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-null-empty": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-null-section": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-null-tilde": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-null-word": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-string-colon": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "C:\\data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-string-folded": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-string-literal-block": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info\n"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-string-number-like": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-string-tag": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "0",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-tab-indent": {
+    "refused": "found character that cannot start any token at line 2 column 1, while scanning for the next token"
+  },
+  "edge-two-docs": {
+    "refused": "deserializing from YAML containing more than one document is not supported"
+  },
+  "edge-unicode": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "データ",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  },
+  "edge-unknown-key": {
+    "refused": "server: unknown field `prot`, expected one of `host`, `port`, `tls`, `max_request_mb` at line 2 column 3"
+  },
+  "example": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": false,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": [
+          {
+            "events": [
+              "BundleCreated",
+              "TaskCompleted"
+            ],
+            "headers": {
+              "Authorization": "Bearer your-webhook-secret",
+              "Content-Type": "application/json"
+            },
+            "url": "https://example.com/webhook"
+          }
+        ]
+      }
+    }
+  },
+  "readme-0": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [
+          {
+            "key": null,
+            "key_sha256": "1c7f60ea…",
+            "name": "my-client"
+          }
+        ],
+        "basic_auth": [
+          {
+            "password": null,
+            "password_hash": "$argon2id$v=19$…",
+            "username": "admin"
+          }
+        ],
+        "enabled": true,
+        "jwt": null,
+        "smart": null
+      },
+      "ig": {
+        "dir": "."
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "127.0.0.1",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {
+          "Patient": "http://example.org/fhir/StructureDefinition/MyPatient"
+        }
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": [
+          {
+            "events": [
+              "BundleCreated",
+              "TaskCompleted"
+            ],
+            "headers": {},
+            "url": "https://example.com/webhook"
+          }
+        ]
+      }
+    }
+  },
+  "smart": {
+    "ok": {
+      "apps": {
+        "dir": null
+      },
+      "audit": {
+        "retention_days": null
+      },
+      "auth": {
+        "api_keys": [],
+        "basic_auth": [],
+        "enabled": true,
+        "jwt": {
+          "audience": null,
+          "issuer": "https://host.docker.internal:8443",
+          "jwk_url": null,
+          "public_key_file": null,
+          "secret": "sazare-backend-services-secret-key-123"
+        },
+        "smart": {
+          "backend_clients": [
+            {
+              "allowed_scopes": [
+                "system/*.read"
+              ],
+              "client_id": "inferno-bulk-client",
+              "jwks": {
+                "keys": [
+                  {
+                    "alg": "ES384",
+                    "crv": "P-384",
+                    "ext": true,
+                    "key_ops": [
+                      "verify"
+                    ],
+                    "kid": "4b49a739d1eb115b3225f4cf9beb6d1b",
+                    "kty": "EC",
+                    "use": "sig",
+                    "x": "JQKTsV6PT5Szf4QtDA1qrs0EJ1pbimQmM2SKvzOlIAqlph3h1OHmZ2i7MXahIF2C",
+                    "y": "bRWWQRJBgDa6CTgwofYrHjVGcO-A7WNEnu4oJA5OUJPPPpczgx1g2NsfinK-D2Rw"
+                  },
+                  {
+                    "alg": "RS384",
+                    "e": "AQAB",
+                    "ext": true,
+                    "key_ops": [
+                      "verify"
+                    ],
+                    "kid": "b41528b6f37a9500edb8a905a595bdd7",
+                    "kty": "RSA",
+                    "n": "vjbIzTqiY8K8zApeNng5ekNNIxJfXAue9BjoMrZ9Qy9m7yIA-tf6muEupEXWhq70tC7vIGLqJJ4O8m7yiH8H2qklX2mCAMg3xG3nbykY2X7JXtW9P8VIdG0sAMt5aZQnUGCgSS3n0qaooGn2LUlTGIR88Qi-4Nrao9_3Ki3UCiICeCiAE224jGCg0OlQU6qj2gEB3o-DWJFlG_dz1y-Mxo5ivaeM0vWuodjDrp-aiabJcSF_dx26sdC9dZdBKXFDq0t19I9S9AyGpGDJwzGRtWHY6LsskNHLvo8Zb5AsJ9eRZKpnh30SYBZI9WHtzU85M9WQqdScR69Vyp-6Uhfbvw",
+                    "use": "sig"
+                  }
+                ]
+              },
+              "jwks_url": null
+            }
+          ],
+          "token_endpoint": "https://host.docker.internal:8443/token",
+          "token_ttl_secs": 300
+        }
+      },
+      "ig": {
+        "dir": null
+      },
+      "index": {
+        "rebuild": "background"
+      },
+      "log": {
+        "level": "info"
+      },
+      "server": {
+        "host": "0.0.0.0",
+        "max_request_mb": 64,
+        "port": 8080,
+        "tls": null
+      },
+      "storage": {
+        "audit_db": "audit.sqlite",
+        "data_dir": "data",
+        "resources_db": "resources.sqlite",
+        "search_index_db": "search_index.sqlite"
+      },
+      "subscription": {
+        "allow_private_endpoints": false
+      },
+      "validation": {
+        "default_profile_mode": "enforce",
+        "default_profiles": {}
+      },
+      "webhook": {
+        "enabled": false,
+        "endpoints": []
+      }
+    }
+  }
+}

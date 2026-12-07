@@ -1,0 +1,4 @@
+auth:
+  jwt:
+    audience: 'it''s'
+    secret: "a\"b"

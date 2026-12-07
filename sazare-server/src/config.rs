@@ -1,24 +1,57 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// Read YAML as config.yaml is read: YAML 1.2's booleans only (`yes`, `on` are
+/// strings, so a boolean setting refuses them), no `_` in numbers (`8_080` is a
+/// string), leading-zero numbers as strings — as serde_yaml read them, which
+/// this reader replaced (`tests/config_yaml_test.rs` holds it to that).
+pub fn read_yaml<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, serde_saphyr::Error> {
+    let mut options = serde_saphyr::Options::default();
+    options.strict_booleans = true;
+    options.allow_numeric_underscores = false;
+    options.leading_zero_numbers_as_strings = true;
+    serde_saphyr::from_str_with_options(text, options)
+}
+
+/// A section written with nothing under it (`webhook:`, its settings commented
+/// out) is the section's defaults, as an absent one is.
+fn section<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
 /// Server configuration loaded from YAML file
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(default)]
 pub struct ServerConfig {
+    #[serde(deserialize_with = "section")]
     pub server: ServerSettings,
+    #[serde(deserialize_with = "section")]
     pub auth: AuthSettings,
+    #[serde(deserialize_with = "section")]
     pub storage: StorageSettings,
+    #[serde(deserialize_with = "section")]
     pub log: LogSettings,
+    #[serde(deserialize_with = "section")]
     pub webhook: WebhookSettings,
+    #[serde(deserialize_with = "section")]
     pub apps: AppsSettings,
     /// Where an implementation guide's `profiles/`, `searchparameters/` and
     /// `terminology/` directories are (see `ig_dir`).
+    #[serde(deserialize_with = "section")]
     pub ig: IgSettings,
     /// Search-index maintenance.
+    #[serde(deserialize_with = "section")]
     pub index: IndexSettings,
+    #[serde(deserialize_with = "section")]
     pub validation: ValidationSettings,
+    #[serde(deserialize_with = "section")]
     pub subscription: SubscriptionSettings,
+    #[serde(deserialize_with = "section")]
     pub audit: AuditSettings,
     /// The configuration file this was loaded from, if any (absolute).
     #[serde(skip)]
@@ -282,7 +315,7 @@ impl ServerConfig {
     /// no environment overrides).
     pub fn load_from_file(path: &str) -> Result<Self, Box<dyn std::error::Error>> {
         let content = std::fs::read_to_string(path)?;
-        Ok(serde_yaml::from_str(&content)?)
+        Ok(read_yaml(&content)?)
     }
 
     /// Load the configuration the server runs with.
@@ -310,8 +343,8 @@ impl ServerConfig {
                 let text = std::fs::read_to_string(path)
                     .map_err(|e| format!("{}: {e}", path.display()))?;
                 let config: ServerConfig =
-                    serde_yaml::from_str(&text).map_err(|e| format!("{}: {e}{}", path.display(), yaml_hint(&e.to_string())))?;
-                let raw: serde_yaml::Value = serde_yaml::from_str(&text).unwrap_or_default();
+                    read_yaml(&text).map_err(|e| format!("{}: {e}{}", path.display(), yaml_hint(&e.to_string(), &text)))?;
+                let raw: serde_json::Value = read_yaml(&text).unwrap_or_default();
                 let in_file = raw.get("storage").and_then(|s| s.get("data_dir")).is_some();
                 (config, in_file)
             }
@@ -534,13 +567,33 @@ mod tests {
 /// The next step for the YAML shape mistakes serde only names: a list
 /// (`- secret: …`) where one block goes — easy beside `api_keys` and
 /// `basic_auth`, which are lists — and the reverse.
-fn yaml_hint(message: &str) -> String {
-    let key = message.split(": invalid type").next().filter(|k| *k != message && !k.contains(' '));
-    let name = key.and_then(|k| k.rsplit('.').next()).unwrap_or("setting");
-    let key = key.map(|k| format!("`{k}`")).unwrap_or_else(|| "This setting".into());
-    if message.contains("invalid type: sequence, expected struct") {
+fn yaml_hint(message: &str, text: &str) -> String {
+    // The reader names the line, not the setting: the setting is the key on the
+    // line before (`api_keys:`), under the less-indented keys above it.
+    let line: Option<usize> = message.split("line ").nth(1).and_then(|r| r.split(' ').next()).and_then(|n| n.parse().ok());
+    let lines: Vec<&str> = text.lines().collect();
+    let path = line.filter(|l| *l >= 2).and_then(|l| {
+        let key_of = |s: &str| s.trim().strip_suffix(':').map(|k| k.trim_start_matches("- ").to_string());
+        let mut i = l - 2;
+        let mut path = vec![key_of(lines.get(i)?)?];
+        let mut indent = lines[i].len() - lines[i].trim_start().len();
+        while indent > 0 && i > 0 {
+            i -= 1;
+            let l = lines[i];
+            let ind = l.len() - l.trim_start().len();
+            if ind < indent && !l.trim().is_empty() && !l.trim_start().starts_with('#') {
+                path.push(key_of(l)?);
+                indent = ind;
+            }
+        }
+        path.reverse();
+        Some(path)
+    });
+    let name = path.as_ref().and_then(|p| p.last().cloned()).unwrap_or_else(|| "setting".into());
+    let key = path.map(|p| format!("`{}`", p.join("."))).unwrap_or_else(|| "This setting".into());
+    if message.contains("expected mapping start") {
         format!("\n{key} is one block of settings, not a list: remove the `- ` before its first line, e.g.\n  {name}:\n    key: value")
-    } else if message.contains("invalid type: map, expected a sequence") {
+    } else if message.contains("expected sequence start") {
         format!("\n{key} is a list: start each entry with `- `, e.g.\n  {name}:\n    - key: value\n      key: value")
     } else {
         String::new()
@@ -552,8 +605,8 @@ mod yaml_hint_tests {
     use super::ServerConfig;
 
     fn error(yaml: &str) -> String {
-        let e = serde_yaml::from_str::<ServerConfig>(yaml).unwrap_err().to_string();
-        format!("{e}{}", super::yaml_hint(&e))
+        let e = super::read_yaml::<ServerConfig>(yaml).unwrap_err().to_string();
+        format!("{e}{}", super::yaml_hint(&e, yaml))
     }
 
     #[test]

@@ -1,0 +1,4 @@
+base: &b
+  port: 1
+server:
+  <<: *b

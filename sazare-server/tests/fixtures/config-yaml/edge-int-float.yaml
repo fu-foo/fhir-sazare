@@ -1,0 +1,2 @@
+server:
+  max_request_mb: 64.0

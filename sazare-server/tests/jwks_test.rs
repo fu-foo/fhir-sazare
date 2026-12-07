@@ -27,7 +27,7 @@ async fn serve_jwks() -> String {
 
 async fn start(jwk_url: &str) -> (String, TempDir) {
     let dir = TempDir::new().unwrap();
-    let config: ServerConfig = serde_yaml::from_str(&format!(
+    let config: ServerConfig = sazare_server::config::read_yaml(&format!(
         "auth:\n  enabled: true\n  jwt:\n    jwk_url: \"{jwk_url}\"\n"
     ))
     .unwrap();
