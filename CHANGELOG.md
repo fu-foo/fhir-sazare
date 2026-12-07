@@ -8,7 +8,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ### Fixed
 - A browser app on another origin can read `Location`, `ETag`, `Last-Modified`,
-  `Content-Location`, `Retry-After` and `X-Progress` (CORS `Access-Control-Expose-Headers`).
+  `Content-Location`, `Retry-After`, `X-Progress` and a 401's `WWW-Authenticate` (CORS
+  `Access-Control-Expose-Headers`).
   It could read only the safelisted headers, so it couldn't learn the id of a resource it
   created, its version, or where to poll a `$export`.
 

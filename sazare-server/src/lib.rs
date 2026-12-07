@@ -411,7 +411,9 @@ pub async fn conditional_create_check(
 /// The response headers a cross-origin page may read beyond the safelisted
 /// ones (Cache-Control, Content-Language, Content-Length, Content-Type,
 /// Expires, Last-Modified, Pragma).
-pub const CORS_EXPOSED: [&str; 6] = ["location", "etag", "last-modified", "content-location", "retry-after", "x-progress"];
+/// `WWW-Authenticate` too: what a 401 asks for.
+pub const CORS_EXPOSED: [&str; 7] =
+    ["location", "etag", "last-modified", "content-location", "retry-after", "x-progress", "www-authenticate"];
 
 /// Build the application router with all routes and middleware
 pub fn build_router(state: Arc<AppState>) -> Router {
