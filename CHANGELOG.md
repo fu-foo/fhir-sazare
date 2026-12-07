@@ -6,14 +6,26 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
-### Behavior changes
-- **`auth.jwt.audience` is required when JWTs are verified** (`secret`,
+### Security
+- **`auth.jwt.audience` is required when JWTs are verified, `auth.enabled` or not** (`secret`,
   `public_key_file` or `jwk_url` set): sazare doesn't start without it. Without one, a
   token's `aud` wasn't checked, so a token the same identity provider issued for another
   service was accepted here. Set it to what your identity provider puts in `aud` for this
   server (sazare's own `/token` puts it there already).
 
+### Behavior changes
+- **`$validate` takes `profile` and refuses anything else.** It read only `profile` from
+  the URL and the Parameters body, and dropped the rest: `mode=delete` (or create,
+  update), a second `profile` or an unknown name were answered as if they weren't there.
+  Now each is a 400 that says so (`mode` is not supported: `$validate` checks the
+  resource as a write would). An empty value, `_format` and `_pretty` are as before.
+
 ### Checks
+- CI's `audit` job fails on any advisory warning (`cargo audit --deny warnings`) not
+  listed in `.cargo/audit.toml` with why: `pin-project-lite` 0.2.18 was yanked and stayed
+  so, a warning no one read (updated to 0.2.19). Listed, as unmaintained with no
+  vulnerability reported, each to be replaced in a change of its own: chrono
+  (RUSTSEC-2026-0543) and unsafe-libyaml through serde_yaml (RUSTSEC-2024-0449).
 - STABILITY.md names, for each REST promise, what checks it in CI (the REST comparison's
   case groups, the search comparison, the tests by name); a promise with nothing named is
   a defect of that page. Three promises had nothing behind them, and now do:

@@ -426,8 +426,9 @@ impl ServerConfig {
             && (jwt.secret.is_some() || jwt.public_key_file.is_some() || jwt.jwk_url.is_some())
             && jwt.audience.as_deref().is_none_or(str::is_empty)
         {
-            return Err("auth.jwt.audience is required: a token's `aud` must name this server (without it, \
-                        a token issued for another service by the same identity provider would be accepted)"
+            return Err("auth.jwt.audience is required (also with auth.enabled: false, when auth.jwt sets a key): \
+                        a token's `aud` must name this server (without it, a token issued for another service by \
+                        the same identity provider would be accepted)"
                 .into());
         }
 
