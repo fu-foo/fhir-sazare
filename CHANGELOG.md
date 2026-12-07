@@ -4,6 +4,28 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Security
+- **Basic credentials from another page are refused whatever the method, a WebSocket
+  included.** 0.30.0 checked writes only: a page on another site opened `/ws` with the
+  browser's cached Basic credentials (101; CORS doesn't apply to a WebSocket) and, by
+  `bind`, learned whether a Subscription existed and when its resources changed; a GET
+  from another site started `$export` jobs (202). Now a request with Basic credentials
+  passes only from no browser, the dashboard's own origin (`same-origin`) or the user
+  (`none`), or as a top-level navigation (`GET`, `Sec-Fetch-Mode: navigate`,
+  `Sec-Fetch-Dest: document`: a link to the dashboard from elsewhere); a browser without
+  Fetch Metadata is judged by `Origin`, which must name this server's host. Found by
+  Opus's review of 0.30.0.
+
+### Fixed
+- A refused API key or user says what to write: `key_sha256` (or `password_hash`), or to
+  remove the plaintext line when both are there; it said "set exactly one of key,
+  key_sha256", naming a form no longer read. The Docker command in it names the image of
+  the running version (`ghcr.io/fu-foo/fhir-sazare:<version>`), and CI runs `auth
+  hash-key`, `hash-password` and `new-api-key` in the image as written there.
+- README: the configuration is read with serde-saphyr (it said serde_yaml).
+
 ## 0.30.0 — 2026-12-07
 
 ### Security

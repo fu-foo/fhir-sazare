@@ -457,7 +457,8 @@ random key, shows it once and prints the `key_sha256` line; `sazare-server auth
 hash-password <user>` asks for a password and prints an Argon2id `password_hash` (piped,
 it reads the first line of stdin); `sazare-server auth hash-key <name>` does the same for
 a key you already have, printing its `key_sha256`. With Docker: `docker run --rm -i --entrypoint
-sazare-server ghcr.io/fu-foo/fhir-sazare auth hash-password <user>`. A plain `key:` or
+sazare-server ghcr.io/fu-foo/fhir-sazare:0.30 auth hash-password <user>` (the image of
+your version; CI runs these commands in the image). A plain `key:` or
 `password:` is refused at startup, with how to write it hashed.
 
 **Data directory** when none is configured: `~/.local/share/sazare` (Linux, or
@@ -532,14 +533,18 @@ operations, the dashboard, paths written otherwise and the audit entries
 
 **Cross-origin requests (CORS)** are allowed from any origin, as FHIR clients in a
 browser (SMART apps) are served from elsewhere. CORS stops a page from reading an answer,
-not a request from being sent, so what a browser sends on its own matters: sazare sets
-no cookies, and a bearer token or an API key is sent only by a client that puts it in
-the header itself. Basic credentials are the exception (a browser resends them once
-given), so a write with Basic credentials is refused unless the browser marks it as from
-the dashboard's own origin (`Sec-Fetch-Site: same-origin`) or typed by the user (`none`),
-or it comes from no browser at all; another site, another port of the same host or
-another subdomain is refused (403). A UI served from another origin writes with an API
-key or a bearer token, not Basic credentials. To narrow who may call the API from a
+not a request from being sent, and doesn't apply to a WebSocket at all (the page reads
+what comes back), so what a browser sends on its own matters: sazare sets no cookies, and
+a bearer token or an API key is sent only by a client that puts it in the header itself.
+Basic credentials are the exception (a browser resends them once given), so a request
+with Basic credentials, whatever its method, a WebSocket (`/ws`) included, is refused
+(403) unless the browser marks it as from the dashboard's own origin (`Sec-Fetch-Site:
+same-origin`) or typed by the user (`none`), or it comes from no browser at all. Another
+site, another port of the same host or another subdomain is refused, but for a link
+followed to a page (a top-level navigation, `GET`), which shows the answer to the user,
+not to the page. A browser that sends no `Sec-Fetch-Site` is judged by its `Origin`,
+which must name this server's host. A UI served from another origin uses an API key or a
+bearer token, not Basic credentials. To narrow who may call the API from a
 browser, put a reverse proxy in front.
 
 ## API Endpoints
@@ -980,7 +985,7 @@ fhir-sazare/
 | HTTP server | Axum 0.8 |
 | Async runtime | Tokio |
 | Database | SQLite (rusqlite, bundled) |
-| Config | YAML (serde_yaml) |
+| Config | YAML (serde-saphyr) |
 | JSON Patch | json-patch (RFC 6902) |
 
 ### Storage

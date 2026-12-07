@@ -447,9 +447,13 @@ impl ServerConfig {
         // Credentials: exactly one form each, hashed. A key or password written as
         // it is was accepted with a warning; a copy of config.yaml (a backup, a
         // repository, a support ticket) then held a working credential.
-        const DOCKER: &str = "with Docker: docker run --rm -i --entrypoint sazare-server ghcr.io/fu-foo/fhir-sazare";
+        // The image of this version: a hash made by it is one this server reads.
+        const DOCKER: &str =
+            concat!("with Docker: docker run --rm -i --entrypoint sazare-server ghcr.io/fu-foo/fhir-sazare:", env!("CARGO_PKG_VERSION"));
         for k in &config.auth.api_keys {
-            match (&k.key, &k.key_sha256) {
+            // `key` is no longer read: each answer says what to write instead.
+            let key = k.key.as_deref().filter(|v| !v.is_empty());
+            match (key, &k.key_sha256) {
                 (Some(_), None) => {
                     return Err(format!(
                         "API key `{name}` is written in plaintext (`key:`); replace it with a `key_sha256:` line. \
@@ -461,11 +465,27 @@ impl ServerConfig {
                 }
                 (None, Some(h)) if h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()) => {}
                 (None, Some(_)) => return Err(format!("API key `{}`: key_sha256 must be 64 hex digits", k.name).into()),
-                _ => return Err(format!("API key `{}`: set exactly one of key, key_sha256", k.name).into()),
+                (Some(_), Some(_)) => {
+                    return Err(format!(
+                        "API key `{}` has both `key:` and `key_sha256:`: remove the `key:` line (plaintext is not read)",
+                        k.name
+                    )
+                    .into())
+                }
+                (None, None) => {
+                    return Err(format!(
+                        "API key `{name}` has no `key_sha256:`: write the line that `sazare-server auth new-api-key \
+                         {name}` prints (a new key), or `auth hash-key {name}` (a key you have; {DOCKER} auth \
+                         hash-key {name}).",
+                        name = k.name
+                    )
+                    .into())
+                }
             }
         }
         for u in &config.auth.basic_auth {
-            match (&u.password, &u.password_hash) {
+            let password = u.password.as_deref().filter(|v| !v.is_empty());
+            match (password, &u.password_hash) {
                 (Some(_), None) => {
                     return Err(format!(
                         "The password of `{user}` is written in plaintext (`password:`); replace it with the \
@@ -477,7 +497,22 @@ impl ServerConfig {
                 }
                 (None, Some(h)) if crate::auth::credentials::is_argon2_hash(h) => {}
                 (None, Some(_)) => return Err(format!("user `{}`: password_hash must be an Argon2 hash", u.username).into()),
-                _ => return Err(format!("user `{}`: set exactly one of password, password_hash", u.username).into()),
+                (Some(_), Some(_)) => {
+                    return Err(format!(
+                        "user `{}` has both `password:` and `password_hash:`: remove the `password:` line (plaintext is \
+                         not read)",
+                        u.username
+                    )
+                    .into())
+                }
+                (None, None) => {
+                    return Err(format!(
+                        "user `{user}` has no `password_hash:`: write the line that `sazare-server auth hash-password \
+                         {user}` prints ({DOCKER} auth hash-password {user}).",
+                        user = u.username
+                    )
+                    .into())
+                }
             }
         }
 
@@ -958,6 +993,21 @@ mod plaintext_credential_tests {
         for part in ["password of `admin` is written in plaintext", "auth hash-password admin", "--entrypoint sazare-server"] {
             assert!(e.contains(part), "{part}: {e}");
         }
+        // Each other way of writing it says what to write instead, and never
+        // names `key`/`password` as something to set.
+        let sha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        for (yaml, want) in [
+            (format!("api_keys:\n    - name: a\n      key: k\n      key_sha256: {sha}\n"), "remove the `key:` line"),
+            ("api_keys:\n    - name: a\n".to_string(), "has no `key_sha256:`"),
+            ("api_keys:\n    - name: a\n      key: \"\"\n".to_string(), "has no `key_sha256:`"),
+            (format!("basic_auth:\n    - username: u\n      password: p\n      password_hash: \"{}\"\n", sazare_server_hash()), "remove the `password:` line"),
+            ("basic_auth:\n    - username: u\n".to_string(), "has no `password_hash:`"),
+        ] {
+            let e = load(&format!("auth:\n  enabled: true\n  {yaml}")).unwrap_err();
+            assert!(e.contains(want), "{want}: {e}");
+            assert!(!e.contains("exactly one of"), "{e}");
+        }
+        assert!(e.contains(concat!("fhir-sazare:", env!("CARGO_PKG_VERSION"))), "the image of this version: {e}");
         // Hashed, they load.
         let hashed = sazare_server_hash();
         assert!(load(&format!("auth:\n  enabled: true\n  basic_auth:\n    - username: admin\n      password_hash: \"{hashed}\"\n")).is_ok());
