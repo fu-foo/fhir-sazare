@@ -433,7 +433,52 @@ impl ServerConfig {
         }
 
         config.source = file;
+
+        // Apps are served without credentials, every file below each
+        // directory of apps.dir: a directory that holds what only credentials
+        // may read (the data, the config file, the TLS key, the log) would
+        // serve it to anyone (apps.dir: "" or "." beside data/ served
+        // data/resources.sqlite). Refused, wherever the paths came from (the
+        // file, the environment, defaults). ig.dir is not served, and is the
+        // config file's directory by default.
+        if let Some(apps) = &config.apps.dir
+            && let Some((what, p)) = config.private_paths().into_iter().find(|(_, p)| is_within(p, apps))
+        {
+            return Err(format!(
+                "apps.dir ({}) holds {what} ({}): apps are served without credentials, so it would be \
+                 served to anyone. Give apps a directory of their own.",
+                apps.display(),
+                p.display()
+            )
+            .into());
+        }
+
         Ok(config)
+    }
+
+    /// What only credentials may read, by where it is: the data directory
+    /// (its databases, exports, index, run file), the databases wherever they
+    /// were put, the config file, the TLS key, the log file (and the one
+    /// before it). Never under apps.dir (checked at load), never served
+    /// (`apps::serve_static`), never written there (`backup`).
+    pub fn private_paths(&self) -> Vec<(&'static str, PathBuf)> {
+        let mut out = vec![
+            ("storage.data_dir", self.storage.data_dir.clone()),
+            ("storage.resources_db", self.resources_db_path()),
+            ("storage.search_index_db", self.search_index_db_path()),
+            ("storage.audit_db", self.audit_db_path()),
+        ];
+        if let Some(f) = &self.source {
+            out.push(("the config file", f.clone()));
+        }
+        if let Some(tls) = &self.server.tls {
+            out.push(("server.tls.key_file", PathBuf::from(&tls.key_file)));
+        }
+        if let Some(log) = log_file_path() {
+            out.push(("the log file (SAZARE_LOG_FILE)", log.with_extension("log.1")));
+            out.push(("the log file (SAZARE_LOG_FILE)", log));
+        }
+        out
     }
 
     /// The directory holding `profiles/`, `searchparameters/`, `terminology/`.
@@ -493,6 +538,63 @@ pub fn user_config_file() -> Option<PathBuf> {
         env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config"))).map(|d| d.join("sazare"))
     };
     dir.map(|d| d.join("config.yaml"))
+}
+
+/// The log file a server writes itself, turning it over (`SAZARE_LOG_FILE`):
+/// set by `start`, or by a service manager that keeps stdout (launchd,
+/// Homebrew). `~/` is the home directory (launchd doesn't expand it); a
+/// relative path is relative to the current directory.
+pub const LOG_FILE_ENV: &str = "SAZARE_LOG_FILE";
+
+pub fn log_file_path() -> Option<PathBuf> {
+    let p = std::env::var(LOG_FILE_ENV).ok().filter(|p| !p.is_empty())?;
+    let path = match (p.strip_prefix("~/"), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) => PathBuf::from(home).join(rest),
+        _ => PathBuf::from(p),
+    };
+    Some(if path.is_absolute() { path } else { std::env::current_dir().ok()?.join(path) })
+}
+
+/// Whether `path` is `dir` or below it, by file identity (device and inode;
+/// on Windows the volume and file index): the deepest part of `path` that
+/// exists is resolved, and each directory up from it compared with `dir`. So
+/// letter case on a file system that ignores it, symlinks and Windows' path
+/// forms don't decide; a part not yet created is below `dir` if where it will
+/// be made is. A `dir` that doesn't exist is compared by resolved path.
+pub fn is_within(path: &Path, dir: &Path) -> bool {
+    let Ok(target) = same_file::Handle::from_path(dir) else {
+        return real_path(path).starts_with(real_path(dir));
+    };
+    let mut cur = normalize(path);
+    let real = loop {
+        if let Ok(r) = cur.canonicalize() {
+            break r;
+        }
+        match cur.parent() {
+            Some(p) if !p.as_os_str().is_empty() => cur = p.to_path_buf(),
+            _ => return false,
+        }
+    };
+    real.ancestors().any(|a| same_file::Handle::from_path(a).is_ok_and(|h| h == target))
+}
+
+/// `p` with symlinks resolved as far as it exists (the rest appended), so a
+/// path that doesn't exist yet compares as it will.
+fn real_path(p: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut cur = normalize(p);
+    loop {
+        if let Ok(real) = cur.canonicalize() {
+            return rest.iter().rev().fold(real, |acc, c| acc.join(c));
+        }
+        match (cur.file_name().map(|n| n.to_owned()), cur.parent().map(Path::to_path_buf)) {
+            (Some(name), Some(parent)) => {
+                rest.push(name);
+                cur = parent;
+            }
+            _ => return normalize(p),
+        }
+    }
 }
 
 /// `a/b/../c/./d` → `a/c/d`, without touching the file system (the path may
@@ -608,3 +710,71 @@ mod jwt_audience_tests {
         assert!(load("auth:\n  enabled: true\n  api_keys:\n    - name: a\n      key_sha256: 0000000000000000000000000000000000000000000000000000000000000000\n").is_ok());
     }
 }
+
+#[cfg(test)]
+mod apps_dir_tests {
+    use super::ServerConfig;
+
+    fn load_in(dir: &std::path::Path, yaml: &str) -> Result<ServerConfig, String> {
+        let path = dir.join("config.yaml");
+        std::fs::write(&path, yaml).unwrap();
+        ServerConfig::load(Some(path.to_str().unwrap())).map_err(|e| e.to_string())
+    }
+
+    /// apps.dir must not hold what is served only with credentials: the data,
+    /// the config file, the TLS key. Each is refused, named; a directory of
+    /// its own loads.
+    #[test]
+    fn apps_dir_holding_data_or_secrets_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("data")).unwrap();
+        std::fs::create_dir_all(d.path().join("apps")).unwrap();
+        for apps in ["\".\"", "\"\"", d.path().to_str().map(|p| format!("\"{p}\"")).unwrap().as_str()] {
+            let e = load_in(d.path(), &format!("storage:\n  data_dir: data\napps:\n  dir: {apps}\n")).unwrap_err();
+            assert!(e.contains("holds storage.data_dir"), "{apps}: {e}");
+        }
+        // The data elsewhere, the config file still inside.
+        let e = load_in(d.path(), "storage:\n  data_dir: /tmp/sazare-elsewhere-data\napps:\n  dir: .\n").unwrap_err();
+        assert!(e.contains("holds the config file"), "{e}");
+        // The data under apps/ (not yet created).
+        let e = load_in(d.path(), "storage:\n  data_dir: apps/x/data\napps:\n  dir: apps\n").unwrap_err();
+        assert!(e.contains("holds storage.data_dir"), "{e}");
+        // A database file put inside apps by an absolute name.
+        let db = d.path().join("apps/a/r.sqlite");
+        let e = load_in(d.path(), &format!("storage:\n  data_dir: data\n  resources_db: \"{}\"\napps:\n  dir: apps\n", db.display())).unwrap_err();
+        assert!(e.contains("holds storage.resources_db"), "{e}");
+        // The TLS key.
+        let e = load_in(d.path(), "storage:\n  data_dir: data\nserver:\n  tls:\n    cert_file: c.pem\n    key_file: apps/k.pem\napps:\n  dir: apps\n").unwrap_err();
+        assert!(e.contains("holds server.tls.key_file"), "{e}");
+        // Through a symlink to the data's parent.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(d.path(), d.path().join("link")).unwrap();
+            let e = load_in(d.path(), "storage:\n  data_dir: data\napps:\n  dir: link\n").unwrap_err();
+            assert!(e.contains("holds"), "{e}");
+        }
+        // A directory of its own.
+        assert!(load_in(d.path(), "storage:\n  data_dir: data\napps:\n  dir: apps\n").is_ok());
+    }
+
+    /// The comparison is by identity: on a file system that ignores letter
+    /// case (Windows, macOS by default), apps.dir written in other letters is
+    /// the same directory. Where letter case counts, the two are different
+    /// directories and both load.
+    #[test]
+    fn apps_dir_is_compared_by_identity_not_spelling() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("srv/data")).unwrap();
+        let ignores_case = d.path().join("SRV").is_dir();
+        let r = load_in(d.path(), "storage:\n  data_dir: srv/data\napps:\n  dir: SRV\n");
+        if ignores_case {
+            assert!(r.unwrap_err().contains("holds storage.data_dir"));
+        } else {
+            assert!(r.is_ok(), "{r:?}");
+        }
+        // Not yet created, under a parent that exists: below apps.dir.
+        assert!(super::is_within(&d.path().join("srv/new/x"), &d.path().join("srv")));
+        assert!(!super::is_within(&d.path().join("srvx/new"), &d.path().join("srv")));
+    }
+}
+
