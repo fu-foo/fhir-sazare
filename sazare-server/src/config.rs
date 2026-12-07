@@ -402,9 +402,8 @@ impl ServerConfig {
                 (Some(_), None) => {
                     return Err(format!(
                         "API key `{name}` is written in plaintext (`key:`); replace it with a `key_sha256:` line. \
-                         `sazare-server auth new-api-key {name}` makes a new key and prints both ({DOCKER} auth \
-                         new-api-key {name}); to keep this key, its key_sha256 is its SHA-256 in hex \
-                         (printf '%s' \"$KEY\" | sha256sum).",
+                         To keep this key: printf '%s\\n' \"$KEY\" | sazare-server auth hash-key {name} ({DOCKER} \
+                         auth hash-key {name}); for a new one: sazare-server auth new-api-key {name}.",
                         name = k.name
                     )
                     .into())
@@ -429,6 +428,19 @@ impl ServerConfig {
                 (None, Some(_)) => return Err(format!("user `{}`: password_hash must be an Argon2 hash", u.username).into()),
                 _ => return Err(format!("user `{}`: set exactly one of password, password_hash", u.username).into()),
             }
+        }
+
+        // An HS256 secret is the key itself: at least 256 bits (RFC 7518, 3.2:
+        // "A key of the same size as the hash output (for instance, 256 bits
+        // for "HS256") or larger MUST be used").
+        if let Some(secret) = config.auth.jwt.as_ref().and_then(|j| j.secret.as_deref())
+            && secret.len() < 32
+        {
+            return Err(format!(
+                "auth.jwt.secret is {} bytes: an HS256 key is at least 32 (RFC 7518); e.g. openssl rand -base64 32",
+                secret.len()
+            )
+            .into());
         }
 
         config.source = file;
@@ -598,7 +610,7 @@ mod plaintext_credential_tests {
     #[test]
     fn plaintext_credentials_are_refused_with_how_to_hash_them() {
         let e = load("auth:\n  enabled: true\n  api_keys:\n    - name: client\n      key: secret-key\n").unwrap_err();
-        for part in ["API key `client` is written in plaintext", "auth new-api-key client", "--entrypoint sazare-server", "sha256sum"] {
+        for part in ["API key `client` is written in plaintext", "auth hash-key client", "auth new-api-key client", "--entrypoint sazare-server"] {
             assert!(e.contains(part), "{part}: {e}");
         }
         let e = load("auth:\n  enabled: true\n  basic_auth:\n    - username: admin\n      password: long-enough-password\n").unwrap_err();
@@ -613,5 +625,25 @@ mod plaintext_credential_tests {
 
     fn sazare_server_hash() -> String {
         crate::auth::credentials::hash_password("long-enough-password").unwrap()
+    }
+}
+
+#[cfg(test)]
+mod jwt_secret_tests {
+    use super::ServerConfig;
+
+    /// An HS256 secret shorter than 32 bytes is refused (RFC 7518).
+    #[test]
+    fn a_short_hs256_secret_is_refused() {
+        let load = |secret: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("config.yaml");
+            std::fs::write(&path, format!("auth:\n  enabled: true\n  jwt:\n    audience: a\n    secret: \"{secret}\"\n")).unwrap();
+            ServerConfig::load(Some(path.to_str().unwrap())).map_err(|e| e.to_string())
+        };
+        let e = load("short").unwrap_err();
+        assert!(e.contains("auth.jwt.secret is 5 bytes"), "{e}");
+        assert!(load(&"x".repeat(31)).is_err());
+        assert!(load(&"x".repeat(32)).is_ok());
     }
 }
