@@ -7,6 +7,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Security
+- serde_json 1.0.157 (RUSTSEC-2026-0649, published 2026-12-06: deserializing a `RawValue`
+  from a map skipped JSON validation; axum turns on `raw_value`).
 - **A key or password written in plaintext in config.yaml is refused** (`key:`,
   `password:`): sazare doesn't start, and says how to write it hashed (`key_sha256` from
   `sazare-server auth new-api-key`, or `auth hash-key` for a key to keep; `password_hash`
