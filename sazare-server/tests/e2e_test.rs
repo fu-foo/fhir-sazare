@@ -3619,6 +3619,18 @@ async fn test_a_body_needs_a_content_type() {
         let b: Value = r.json().await.unwrap();
         assert!(b["issue"][0]["diagnostics"].as_str().unwrap().contains("application/fhir+json"), "{what}: {b}");
     }
+    // A form's type is a search's only: a JSON body sent as a form (a simple
+    // request, no preflight) wrote a Patient.
+    let form = "application/x-www-form-urlencoded";
+    for (what, req) in [
+        ("create", c.post(format!("{base}/Patient")).header("Content-Type", form).body(patient.clone())),
+        ("update", c.put(format!("{base}/Patient/p")).header("Content-Type", form).body(patient.clone())),
+        ("Bundle", c.post(&base).header("Content-Type", form).body(json!({"resourceType": "Bundle", "type": "batch", "entry": []}).to_string())),
+    ] {
+        assert_eq!(req.send().await.unwrap().status(), 415, "{what} as a form");
+    }
+    let b: Value = c.get(format!("{base}/Patient?_summary=count")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(b["total"], 1, "nothing created");
     let b: Value = c.get(format!("{base}/Patient/p")).send().await.unwrap().json().await.unwrap();
     assert_eq!(b["meta"]["versionId"], "1", "nothing written");
     // No body, no Content-Type needed.
