@@ -902,6 +902,19 @@ fn run_backup(config: &ServerConfig, dir: &std::path::Path) -> i32 {
     // Apps are served without credentials: a backup written into one would be
     // served to anyone. (Judged as the directory will be, by identity.)
     let dir = &std::env::current_dir().map(|c| c.join(dir)).unwrap_or_else(|_| dir.to_path_buf());
+    // An apps.dir that doesn't exist can't be compared by identity, and a
+    // backup could create it (in other letters, where case is ignored) with
+    // the copy in an app served at the next start: refused until it exists.
+    if let Some(apps) = &config.apps.dir
+        && !apps.is_dir()
+    {
+        eprintln!(
+            "Refusing to back up: apps.dir ({}) is set but doesn't exist, so where it will be can't be told apart from {}. Create it, or remove apps.dir.",
+            apps.display(),
+            dir.display()
+        );
+        return 1;
+    }
     if let Some(apps) = &config.apps.dir
         && sazare_server::config::is_within(dir, apps)
     {

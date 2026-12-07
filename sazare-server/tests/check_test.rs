@@ -119,7 +119,8 @@ fn check_lists_what_profiles_refuse() {
 
 /// What only credentials may read never goes where apps are served without
 /// them: `backup` refuses a directory under apps.dir (an existing app's, one
-/// not yet made, one written in other letters where case is ignored), and a
+/// not yet made, one written in other letters where case is ignored) and any
+/// while apps.dir is set but missing, and a
 /// log file there (SAZARE_LOG_FILE) stops the server at load. Outside, both
 /// work.
 #[test]
@@ -157,6 +158,19 @@ fn nothing_private_is_written_under_apps_dir() {
     let (code, err) = run(&["backup", dir.path().join("bk").to_str().unwrap()], None);
     assert_eq!(code, Some(0), "{err}");
     assert!(dir.path().join("bk/resources.sqlite").is_file());
+
+    // apps.dir set but missing: refused, nothing written (it can't be
+    // compared by identity, and the backup could create it).
+    let missing = dir.path().join("config-missing.yaml");
+    std::fs::write(&missing, "storage:\n  data_dir: data\napps:\n  dir: noapps\n").unwrap();
+    let out = Command::new(BIN)
+        .args(["backup", dir.path().join("NOAPPS/x/bk").to_str().unwrap(), "--config", missing.to_str().unwrap()])
+        .env_remove("SAZARE_LOG_FILE")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("doesn't exist"));
+    assert!(!dir.path().join("NOAPPS").exists() && !dir.path().join("noapps").exists());
 
     let (code, err) = run(&["check"], Some(&dir.path().join("apps/myapp/s.log")));
     assert_ne!(code, Some(0));
