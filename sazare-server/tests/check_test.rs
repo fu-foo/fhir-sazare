@@ -118,8 +118,8 @@ fn check_lists_what_profiles_refuse() {
 }
 
 /// `auth hash-key` hashes a key read from stdin as the server compares it, and
-/// refuses one with spaces around it (a header drops them, so it would never
-/// match).
+/// refuses one that can't arrive as written: spaces around it (a header drops
+/// them), a character outside printable ASCII (a header can't carry it).
 #[test]
 fn hash_key_hashes_a_key_and_refuses_one_with_spaces_around() {
     use std::io::Write;
@@ -138,7 +138,7 @@ fn hash_key_hashes_a_key_and_refuses_one_with_spaces_around() {
     let (code, out) = run("abc\n");
     assert_eq!(code, Some(0));
     assert!(out.contains("key_sha256: \"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\""), "{out}");
-    for bad in [" abc\n", "abc \n", "\tabc\n", "\n"] {
+    for bad in [" abc\n", "abc \n", "\tabc\n", "\n", "鍵abc\n", "a\x01b\n", "a\tb\n"] {
         assert_eq!(run(bad).0, Some(1), "{bad:?}");
     }
 }

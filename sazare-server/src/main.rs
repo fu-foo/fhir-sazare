@@ -276,6 +276,12 @@ fn auth_command(args: &[String]) -> i32 {
             }
             // A key travels in a header, and a header's value loses the spaces
             // around it: a key with them would hash here and never match there.
+            // A header's value is read as visible ASCII (with spaces and tabs
+            // inside): a key with any other character can't be sent at all.
+            if !key.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+                eprintln!("The key has a character an HTTP header can't carry (only printable ASCII, 0x20-0x7E, can be sent). Use a key without it.");
+                return 1;
+            }
             if key.trim() != key {
                 eprintln!("The key has spaces or tabs at its start or end; an HTTP header drops them, so it would never match. Use the key without them.");
                 return 1;
