@@ -152,11 +152,7 @@ fn init_tracing() {
     // A log file the server writes itself, turning it over: set by `start`,
     // or by a service manager that keeps stdout (launchd, Homebrew). `~/` is
     // the home directory (launchd doesn't expand it).
-    let log_file = std::env::var(instance::LOG_FILE_ENV).ok().filter(|p| !p.is_empty()).and_then(|p| {
-        let path = match (p.strip_prefix("~/"), std::env::var_os("HOME")) {
-            (Some(rest), Some(home)) => std::path::PathBuf::from(home).join(rest),
-            _ => std::path::PathBuf::from(p),
-        };
+    let log_file = sazare_server::config::log_file_path().and_then(|path| {
         match instance::RotatingLog::open(&path) {
             Ok(log) => Some(log),
             Err(e) => {
@@ -903,6 +899,32 @@ async fn shutdown_signal(stop_requested: Arc<tokio::sync::Notify>) {
 /// search index is left out: derived, rebuilt from the resources on restore
 /// (6 GB at 10M resources). Returns the process exit code.
 fn run_backup(config: &ServerConfig, dir: &std::path::Path) -> i32 {
+    // Apps are served without credentials: a backup written into one would be
+    // served to anyone. (Judged as the directory will be, by identity.)
+    let dir = &std::env::current_dir().map(|c| c.join(dir)).unwrap_or_else(|_| dir.to_path_buf());
+    // An apps.dir that doesn't exist can't be compared by identity, and a
+    // backup could create it (in other letters, where case is ignored) with
+    // the copy in an app served at the next start: refused until it exists.
+    if let Some(apps) = &config.apps.dir
+        && !apps.is_dir()
+    {
+        eprintln!(
+            "Refusing to back up: apps.dir ({}) is set but doesn't exist, so where it will be can't be told apart from {}. Create it, or remove apps.dir.",
+            apps.display(),
+            dir.display()
+        );
+        return 1;
+    }
+    if let Some(apps) = &config.apps.dir
+        && sazare_server::config::is_within(dir, apps)
+    {
+        eprintln!(
+            "Refusing to back up into {}: it is under apps.dir ({}), served without credentials. Choose a directory outside it.",
+            dir.display(),
+            apps.display()
+        );
+        return 1;
+    }
     if let Err(e) = sazare_server::create_private_dir(dir) {
         eprintln!("Cannot create backup directory {}: {e}", dir.display());
         return 1;

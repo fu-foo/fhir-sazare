@@ -284,6 +284,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --bin sazare-server
+      # Where apps are served without credentials, compared by file identity:
+      # NTFS ignores letter case, and canonicalize gives \\?\C:\… paths.
+      - name: nothing private under apps.dir (identity, case, backup, log)
+        run: |
+          cargo test -p sazare-server --lib -- apps_dir nothing_private
+          cargo test -p sazare-server --test check_test -- nothing_private_is_written_under_apps_dir
       - name: start, status, second server refused, stop
         shell: pwsh
         run: |

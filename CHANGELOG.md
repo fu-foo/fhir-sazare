@@ -15,6 +15,31 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   Content-Type (no preflight, read as JSON) created a resource. Now a write with Basic
   credentials passes only with no `Sec-Fetch-Site` (not a browser), `same-origin` (the
   dashboard) or `none`. Found by Opus's review of #180, whose README text this replaces.
+- **What only credentials may read is kept away from apps.** Apps are served without
+  credentials, every file below each subdirectory of `apps.dir`: with `apps.dir: ""` or
+  `"."` beside `data/`, `GET /apps/data/resources.sqlite` answered the whole database, and
+  `sazare.run.json` its control token, to anyone, with `auth.enabled` on; `sazare-server
+  backup apps/myapp/bk`, or `SAZARE_LOG_FILE` there, did the same after start. One list
+  (`ServerConfig::private_paths`: the data directory, its databases wherever they are, the
+  config file, the TLS key, the log file and the one before it) is now kept from apps
+  three ways: an `apps.dir` holding one is refused at start, `backup` refuses a directory
+  under `apps.dir` (and any while `apps.dir` is set but missing: it can't be compared, and
+  the backup could create it), and no app or `/ui` file that is one or below one is served (404).
+  "Under" is judged by file identity (device and inode; on Windows, volume and file
+  index), up from the deepest part that exists, so letter case on a file system that
+  ignores it, symlinks and Windows' path forms don't decide. CI's Windows job runs these
+  tests. Found by Opus's reviews.
+- Every answer says `X-Content-Type-Options: nosniff`; the dashboard (`GET /`) has a
+  Content-Security-Policy that loads nothing from another origin (scripts, styles,
+  images, connections, plugins, form targets) and can't be framed (`frame-ancestors
+  'none'`); a static app (`/apps/`, `/ui/`) can't be framed by another site
+  (`frame-ancestors 'self'`). There were none. The dashboard's own inline script and
+  styles stay allowed: the page is written that way.
+- **`auth.jwt.audience` is required when JWTs are verified, `auth.enabled` or not** (`secret`,
+  `public_key_file` or `jwk_url` set): sazare doesn't start without it. Without one, a
+  token's `aud` wasn't checked, so a token the same identity provider issued for another
+  service was accepted here. Set it to what your identity provider puts in `aud` for this
+  server (sazare's own `/token` puts it there already).
 
 ### Behavior changes
 - **`$validate` takes `profile` and refuses anything else.** It read only `profile` from
