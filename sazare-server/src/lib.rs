@@ -435,12 +435,14 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         // The same rules as /apps: nothing outside the directory, no symlinks.
         let root = dir.clone();
         let sub = dir;
+        let private: Vec<std::path::PathBuf> = state.config.private_paths().into_iter().map(|(_, p)| p).collect();
+        let private2 = private.clone();
         router = router
             .route("/ui", get(|| async { axum::response::Redirect::permanent("/ui/") }))
-            .route("/ui/", get(move || apps::serve_static(root.clone(), String::new())))
+            .route("/ui/", get(move || apps::serve_static(root.clone(), String::new(), private.clone())))
             .route(
                 "/ui/{*path}",
-                get(move |axum::extract::Path(p): axum::extract::Path<String>| apps::serve_static(sub.clone(), p)),
+                get(move |axum::extract::Path(p): axum::extract::Path<String>| apps::serve_static(sub.clone(), p, private2.clone())),
             );
     }
 

@@ -7,13 +7,19 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Security
-- **An `apps.dir` that holds the data, the config file or the TLS key is refused at
-  start.** Apps are served without credentials, every file below each subdirectory of
-  `apps.dir`: with `apps.dir: ""` or `"."` beside `data/`, `GET /apps/data/resources.sqlite`
-  answered the whole database, and `sazare.run.json` its control token, to anyone, with
-  `auth.enabled` on. Paths are compared as they resolve (symlinks followed, ones not yet
-  created included), wherever they were set (the file, the environment, defaults).
-  Found by Opus's review.
+- **What only credentials may read is kept away from apps.** Apps are served without
+  credentials, every file below each subdirectory of `apps.dir`: with `apps.dir: ""` or
+  `"."` beside `data/`, `GET /apps/data/resources.sqlite` answered the whole database, and
+  `sazare.run.json` its control token, to anyone, with `auth.enabled` on; `sazare-server
+  backup apps/myapp/bk`, or `SAZARE_LOG_FILE` there, did the same after start. One list
+  (`ServerConfig::private_paths`: the data directory, its databases wherever they are, the
+  config file, the TLS key, the log file and the one before it) is now kept from apps
+  three ways: an `apps.dir` holding one is refused at start, `backup` refuses a directory
+  under `apps.dir`, and no app or `/ui` file that is one or below one is served (404).
+  "Under" is judged by file identity (device and inode; on Windows, volume and file
+  index), up from the deepest part that exists, so letter case on a file system that
+  ignores it, symlinks and Windows' path forms don't decide. CI's Windows job runs these
+  tests. Found by Opus's reviews.
 - Every answer says `X-Content-Type-Options: nosniff`; the dashboard (`GET /`) has a
   Content-Security-Policy that loads nothing from another origin (scripts, styles,
   images, connections, plugins, form targets) and can't be framed (`frame-ancestors
