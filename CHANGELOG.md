@@ -7,6 +7,14 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Security
+- **A key or password written in plaintext in config.yaml is refused** (`key:`,
+  `password:`): sazare doesn't start, and says how to write it hashed (`key_sha256` from
+  `sazare-server auth new-api-key`, or `auth hash-key` for a key to keep; `password_hash`
+  from `sazare-server auth hash-password`, with the Docker form). They were accepted with
+  a warning, so any copy of the file (a backup, a repository, a ticket) held a working
+  credential.
+- **An HS256 secret (`auth.jwt.secret`) shorter than 32 bytes is refused**: RFC 7518 asks
+  for at least 256 bits for HS256.
 - **A write with Basic credentials from another page of the same site is refused.** A
   browser resends Basic credentials it has cached, on a request any page triggers; sazare
   refused such a write only when the browser marked it `Sec-Fetch-Site: cross-site`. A

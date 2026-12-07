@@ -117,6 +117,32 @@ fn check_lists_what_profiles_refuse() {
     assert!(stderr.contains("Invalid validation.default_profiles"), "{stderr}");
 }
 
+/// `auth hash-key` hashes a key read from stdin as the server compares it, and
+/// refuses one that can't arrive as written: spaces around it (a header drops
+/// them), a character outside printable ASCII (a header can't carry it).
+#[test]
+fn hash_key_hashes_a_key_and_refuses_one_with_spaces_around() {
+    use std::io::Write;
+    let run = |input: &str| {
+        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_sazare-server"))
+            .args(["auth", "hash-key", "client"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).to_string())
+    };
+    let (code, out) = run("abc\n");
+    assert_eq!(code, Some(0));
+    assert!(out.contains("key_sha256: \"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\""), "{out}");
+    for bad in [" abc\n", "abc \n", "\tabc\n", "\n", "鍵abc\n", "a\x01b\n", "a\tb\n"] {
+        assert_eq!(run(bad).0, Some(1), "{bad:?}");
+    }
+}
+
 /// What only credentials may read never goes where apps are served without
 /// them: `backup` refuses a directory under apps.dir (an existing app's, one
 /// not yet made, one written in other letters where case is ignored) and any

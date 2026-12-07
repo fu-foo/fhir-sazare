@@ -33,6 +33,7 @@ Commands:
   auth      Credentials for config.yaml:
               auth hash-password [user]   prompt for a password (12+ characters), print password_hash
               auth new-api-key [name]     generate a key, print it and its key_sha256
+              auth hash-key [name]        read a key (stdin or prompt), print its key_sha256
   version   Print the version
   help      Show this help
 
@@ -253,8 +254,43 @@ fn auth_command(args: &[String]) -> i32 {
             eprintln!("the key as `Authorization: Bearer <key>`.");
             0
         }
+        Some("hash-key") => {
+            // An existing key, to keep it: read from stdin (the first line, or
+            // asked for when typed), never from the command line (it would stay
+            // in the shell's history).
+            let name = args.get(1).cloned().unwrap_or_else(|| "client".into());
+            let key = if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+                rpassword::prompt_password(format!("API key for {name}: ")).unwrap_or_default()
+            } else {
+                let mut line = String::new();
+                let _ = std::io::stdin().read_line(&mut line);
+                line.trim_end_matches(['\r', '\n']).to_string()
+            };
+            if key.is_empty() {
+                eprintln!("No key read.");
+                return 1;
+            }
+            // A key travels in a header, and a header's value loses the spaces
+            // around it: a key with them would hash here and never match there.
+            // A header's value is read as visible ASCII (with spaces and tabs
+            // inside): a key with any other character can't be sent at all.
+            if !key.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+                eprintln!("The key has a character an HTTP header can't carry (only printable ASCII, 0x20-0x7E, can be sent). Use a key without it.");
+                return 1;
+            }
+            if key.trim() != key {
+                eprintln!("The key has spaces or tabs at its start or end; an HTTP header drops them, so it would never match. Use the key without them.");
+                return 1;
+            }
+            eprintln!("Configuration (its hash, not the key) — under `auth:` in config.yaml:");
+            let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
+            println!("  api_keys:");
+            println!("    - name: {}", q(&name));
+            println!("      key_sha256: {}", q(&credentials::sha256_hex(&key)));
+            0
+        }
         _ => {
-            eprintln!("Usage: sazare-server auth hash-password [user] | auth new-api-key [name]");
+            eprintln!("Usage: sazare-server auth hash-password [user] | auth new-api-key [name] | auth hash-key [name]");
             2
         }
     }

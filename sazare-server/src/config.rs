@@ -393,14 +393,21 @@ impl ServerConfig {
             });
         }
 
-        // Credentials: exactly one form each; plaintext is accepted with a warning.
+        // Credentials: exactly one form each, hashed. A key or password written as
+        // it is was accepted with a warning; a copy of config.yaml (a backup, a
+        // repository, a support ticket) then held a working credential.
+        const DOCKER: &str = "with Docker: docker run --rm -i --entrypoint sazare-server ghcr.io/fu-foo/fhir-sazare";
         for k in &config.auth.api_keys {
             match (&k.key, &k.key_sha256) {
-                (Some(_), None) => config.notes.push(format!(
-                    "API key `{}` is stored in plaintext; replace `key` with the `key_sha256` from \
-                     `sazare-server auth new-api-key`.",
-                    k.name
-                )),
+                (Some(_), None) => {
+                    return Err(format!(
+                        "API key `{name}` is written in plaintext (`key:`); replace it with a `key_sha256:` line. \
+                         To keep this key: printf '%s\\n' \"$KEY\" | sazare-server auth hash-key {name} ({DOCKER} \
+                         auth hash-key {name}); for a new one: sazare-server auth new-api-key {name}.",
+                        name = k.name
+                    )
+                    .into())
+                }
                 (None, Some(h)) if h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()) => {}
                 (None, Some(_)) => return Err(format!("API key `{}`: key_sha256 must be 64 hex digits", k.name).into()),
                 _ => return Err(format!("API key `{}`: set exactly one of key, key_sha256", k.name).into()),
@@ -408,15 +415,32 @@ impl ServerConfig {
         }
         for u in &config.auth.basic_auth {
             match (&u.password, &u.password_hash) {
-                (Some(_), None) => config.notes.push(format!(
-                    "Password of `{}` is stored in plaintext; replace `password` with the \
-                     `password_hash` from `sazare-server auth hash-password`.",
-                    u.username
-                )),
+                (Some(_), None) => {
+                    return Err(format!(
+                        "The password of `{user}` is written in plaintext (`password:`); replace it with the \
+                         `password_hash:` that `sazare-server auth hash-password {user}` prints (it asks for the \
+                         password; or echo \"$PASSWORD\" | {DOCKER} auth hash-password {user}).",
+                        user = u.username
+                    )
+                    .into())
+                }
                 (None, Some(h)) if crate::auth::credentials::is_argon2_hash(h) => {}
                 (None, Some(_)) => return Err(format!("user `{}`: password_hash must be an Argon2 hash", u.username).into()),
                 _ => return Err(format!("user `{}`: set exactly one of password, password_hash", u.username).into()),
             }
+        }
+
+        // An HS256 secret is the key itself: at least 256 bits (RFC 7518, 3.2:
+        // "A key of the same size as the hash output (for instance, 256 bits
+        // for "HS256") or larger MUST be used").
+        if let Some(secret) = config.auth.jwt.as_ref().and_then(|j| j.secret.as_deref())
+            && secret.len() < 32
+        {
+            return Err(format!(
+                "auth.jwt.secret is {} bytes: an HS256 key is at least 32 (RFC 7518); e.g. openssl rand -base64 32",
+                secret.len()
+            )
+            .into());
         }
 
         // A JWT that is verified is verified for this server: without an
@@ -686,6 +710,40 @@ mod yaml_hint_tests {
 
 
 #[cfg(test)]
+mod plaintext_credential_tests {
+    use super::ServerConfig;
+
+    fn load(yaml: &str) -> Result<ServerConfig, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        std::fs::write(&path, yaml).unwrap();
+        ServerConfig::load(Some(path.to_str().unwrap())).map_err(|e| e.to_string())
+    }
+
+    /// A key or password written as it is is refused, and the refusal says
+    /// how to write it hashed, Docker included.
+    #[test]
+    fn plaintext_credentials_are_refused_with_how_to_hash_them() {
+        let e = load("auth:\n  enabled: true\n  api_keys:\n    - name: client\n      key: secret-key\n").unwrap_err();
+        for part in ["API key `client` is written in plaintext", "auth hash-key client", "auth new-api-key client", "--entrypoint sazare-server"] {
+            assert!(e.contains(part), "{part}: {e}");
+        }
+        let e = load("auth:\n  enabled: true\n  basic_auth:\n    - username: admin\n      password: long-enough-password\n").unwrap_err();
+        for part in ["password of `admin` is written in plaintext", "auth hash-password admin", "--entrypoint sazare-server"] {
+            assert!(e.contains(part), "{part}: {e}");
+        }
+        // Hashed, they load.
+        let hashed = sazare_server_hash();
+        assert!(load(&format!("auth:\n  enabled: true\n  basic_auth:\n    - username: admin\n      password_hash: \"{hashed}\"\n")).is_ok());
+        assert!(load("auth:\n  enabled: true\n  api_keys:\n    - name: c\n      key_sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n").is_ok());
+    }
+
+    fn sazare_server_hash() -> String {
+        crate::auth::credentials::hash_password("long-enough-password").unwrap()
+    }
+}
+
+#[cfg(test)]
 mod jwt_audience_tests {
     use super::ServerConfig;
 
@@ -699,15 +757,35 @@ mod jwt_audience_tests {
     /// A verified JWT needs an audience: without one, `aud` wasn't checked.
     #[test]
     fn a_verified_jwt_needs_an_audience() {
-        for keys in ["secret: s", "public_key_file: k.pem", "jwk_url: https://idp.example/certs"] {
+        for keys in ["secret: 0123456789abcdef0123456789abcdef", "public_key_file: k.pem", "jwk_url: https://idp.example/certs"] {
             let e = load(&format!("auth:\n  enabled: true\n  jwt:\n    issuer: https://idp.example\n    {keys}\n")).unwrap_err();
             assert!(e.contains("auth.jwt.audience is required"), "{keys}: {e}");
             let e = load(&format!("auth:\n  enabled: true\n  jwt:\n    audience: \"\"\n    {keys}\n")).unwrap_err();
             assert!(e.contains("auth.jwt.audience is required"), "{keys}, empty: {e}");
         }
-        assert!(load("auth:\n  enabled: true\n  jwt:\n    secret: s\n    audience: https://fhir.example\n").is_ok());
+        assert!(load("auth:\n  enabled: true\n  jwt:\n    secret: 0123456789abcdef0123456789abcdef\n    audience: https://fhir.example\n").is_ok());
         // No JWT, no audience needed.
         assert!(load("auth:\n  enabled: true\n  api_keys:\n    - name: a\n      key_sha256: 0000000000000000000000000000000000000000000000000000000000000000\n").is_ok());
+    }
+}
+
+#[cfg(test)]
+mod jwt_secret_tests {
+    use super::ServerConfig;
+
+    /// An HS256 secret shorter than 32 bytes is refused (RFC 7518).
+    #[test]
+    fn a_short_hs256_secret_is_refused() {
+        let load = |secret: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("config.yaml");
+            std::fs::write(&path, format!("auth:\n  enabled: true\n  jwt:\n    audience: a\n    secret: \"{secret}\"\n")).unwrap();
+            ServerConfig::load(Some(path.to_str().unwrap())).map_err(|e| e.to_string())
+        };
+        let e = load("short").unwrap_err();
+        assert!(e.contains("auth.jwt.secret is 5 bytes"), "{e}");
+        assert!(load(&"x".repeat(31)).is_err());
+        assert!(load(&"x".repeat(32)).is_ok());
     }
 }
 
