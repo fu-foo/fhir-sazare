@@ -48,6 +48,16 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.30.1
+
+- **Nothing on disk changes from 0.30.0.** What is stored is served as it was.
+- **Answers that change:** with Basic credentials, a request from another page is a 403
+  whatever its method: a WebSocket (`/ws`) or a GET (`$export` included) from another
+  site, or a frame of the dashboard on another site. A link to the dashboard from
+  elsewhere still opens it (a top-level navigation), and clients that are not browsers
+  (no `Sec-Fetch-Site`, no `Origin`) are unaffected. A browser page on another origin
+  that read the API with Basic credentials uses a bearer token instead.
+
 ### To 0.30.0
 
 - **Nothing on disk changes from 0.29.0.** What is stored is served as it was.
