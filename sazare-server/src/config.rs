@@ -419,6 +419,19 @@ impl ServerConfig {
             }
         }
 
+        // A JWT that is verified is verified for this server: without an
+        // audience its `aud` wasn't checked, so a token another service's
+        // clients got from the same identity provider was accepted here too.
+        if let Some(jwt) = &config.auth.jwt
+            && (jwt.secret.is_some() || jwt.public_key_file.is_some() || jwt.jwk_url.is_some())
+            && jwt.audience.as_deref().is_none_or(str::is_empty)
+        {
+            return Err("auth.jwt.audience is required (also with auth.enabled: false, when auth.jwt sets a key): \
+                        a token's `aud` must name this server (without it, a token issued for another service by \
+                        the same identity provider would be accepted)"
+                .into());
+        }
+
         config.source = file;
         Ok(config)
     }
@@ -569,3 +582,29 @@ mod yaml_hint_tests {
     }
 }
 
+
+#[cfg(test)]
+mod jwt_audience_tests {
+    use super::ServerConfig;
+
+    fn load(yaml: &str) -> Result<ServerConfig, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.yaml");
+        std::fs::write(&path, yaml).unwrap();
+        ServerConfig::load(Some(path.to_str().unwrap())).map_err(|e| e.to_string())
+    }
+
+    /// A verified JWT needs an audience: without one, `aud` wasn't checked.
+    #[test]
+    fn a_verified_jwt_needs_an_audience() {
+        for keys in ["secret: s", "public_key_file: k.pem", "jwk_url: https://idp.example/certs"] {
+            let e = load(&format!("auth:\n  enabled: true\n  jwt:\n    issuer: https://idp.example\n    {keys}\n")).unwrap_err();
+            assert!(e.contains("auth.jwt.audience is required"), "{keys}: {e}");
+            let e = load(&format!("auth:\n  enabled: true\n  jwt:\n    audience: \"\"\n    {keys}\n")).unwrap_err();
+            assert!(e.contains("auth.jwt.audience is required"), "{keys}, empty: {e}");
+        }
+        assert!(load("auth:\n  enabled: true\n  jwt:\n    secret: s\n    audience: https://fhir.example\n").is_ok());
+        // No JWT, no audience needed.
+        assert!(load("auth:\n  enabled: true\n  api_keys:\n    - name: a\n      key_sha256: 0000000000000000000000000000000000000000000000000000000000000000\n").is_ok());
+    }
+}
