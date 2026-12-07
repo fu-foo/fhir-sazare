@@ -4,7 +4,7 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
-## Unreleased
+## 0.30.0 — 2026-12-07
 
 ### Security
 - serde_json 1.0.157 (RUSTSEC-2026-0649, published 2026-12-06: deserializing a `RawValue`
@@ -106,7 +106,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   listed in `.cargo/audit.toml` with why: `pin-project-lite` 0.2.18 was yanked and stayed
   so, a warning no one read (updated to 0.2.19). Listed, as unmaintained with no
   vulnerability reported, each to be replaced in a change of its own: chrono
-  (RUSTSEC-2026-0543) and unsafe-libyaml through serde_yaml (RUSTSEC-2024-0449).
+  (RUSTSEC-2026-0543), and unsafe-libyaml through serde_yaml (RUSTSEC-2024-0449), since
+  gone with serde_yaml (above) and taken off the list.
 - STABILITY.md names, for each REST promise, what checks it in CI (the REST comparison's
   case groups, the search comparison, the tests by name); a promise with nothing named is
   a defect of that page. Three promises had nothing behind them, and now do:

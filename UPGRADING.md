@@ -48,6 +48,44 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.30.0
+
+- **Nothing on disk changes from 0.29.0.** What is stored is served as it was.
+- **config.yaml: what may stop sazare from starting.** Run `sazare-server check` (or
+  start it) with your configuration first; each refusal names the setting and the fix.
+  - `auth.jwt.audience` is required when `auth.jwt` sets a key (`secret`,
+    `public_key_file` or `jwk_url`), `auth.enabled` or not: set it to what your identity
+    provider puts in `aud` for this server.
+  - an HS256 `auth.jwt.secret` is at least 32 bytes (e.g. `openssl rand -base64 32`).
+  - a plaintext `key:` or `password:` is refused. For an API key you keep, `sazare-server
+    auth hash-key <name>` reads it (stdin or a prompt) and prints the `key_sha256:` line;
+    `auth new-api-key <name>` makes a new one. For a password, `auth hash-password
+    <name>` prints `password_hash:`. In Docker, add `--entrypoint sazare-server` (the
+    image's entrypoint runs the server). A key with spaces around it or a character
+    outside printable ASCII can't be sent in a header, and `hash-key` refuses it.
+  - a text setting left empty (`host:`, `data_dir: ~`, `name: null`), or written `""`
+    where empty means nothing, is refused; give it a value or, where it has a default,
+    remove the line. A section, list or map written empty is still its defaults.
+  - an `apps.dir` that holds the data directory or a database, the config file, the TLS
+    key or the log file (`SAZARE_LOG_FILE`) is refused: give apps a directory of their
+    own (`apps.dir: ""` or `"."` beside `data/` served the database to anyone).
+- **`backup`** refuses a directory under `apps.dir`, and any while `apps.dir` is set but
+  missing.
+- **Answers that change:**
+  - a request with a body and no `Content-Type` is a 415 (it was read as JSON): a script
+    sending JSON with `curl -d` adds `-H 'Content-Type: application/fhir+json'`. A form
+    type is taken only for `POST …/_search`.
+  - a write with Basic credentials from a browser page that isn't the dashboard
+    (`Sec-Fetch-Site` other than `same-origin` or `none`) is a 403: a UI on another origin
+    writes with an API key or a bearer token. Clients that aren't browsers send no
+    `Sec-Fetch-Site` and are unaffected.
+  - `$validate` refuses `mode` and any parameter but `profile` (400).
+  - CORS answers expose `Location`, `ETag`, `Last-Modified`, `Content-Location`,
+    `Retry-After`, `X-Progress` and `WWW-Authenticate`; every answer says
+    `X-Content-Type-Options: nosniff`; the dashboard has a Content-Security-Policy.
+  - a file under `apps.dir` that is (or is below) the data, the config file, the TLS key
+    or the log is a 404.
+
 ### To 0.29.0
 
 - **Nothing on disk changes from 0.28.0.** What is stored is served as it was.
