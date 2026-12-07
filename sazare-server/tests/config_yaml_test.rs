@@ -4,14 +4,37 @@
 //! README's, and YAML's edges (booleans, octal, hex, null, anchors, a BOM, two
 //! documents, tabs, duplicate keys…) — must read as it did, to the same
 //! `ServerConfig`, or be refused as it was. `serde_yaml-0.9.json` is what
-//! serde_yaml made of each (recorded before the switch). A difference is listed
-//! in `DIFFERENT` with why, or it fails.
+//! serde_yaml made of each: `ci/yaml-baseline` (outside the workspace) writes
+//! it, and the `enum-*` files — every place of `full.yaml` written empty, `~`,
+//! `null`, every list and map emptied — so the corpus is counted, not chosen.
+//! A difference is listed in `DIFFERENT` with why, or is of the one kind
+//! `empty_text_refused` admits, or it fails.
 
 use sazare_server::config::ServerConfig;
 use serde_json::Value;
 
 /// Files whose reading changed, each with why it may.
 const DIFFERENT: &[(&str, &str)] = &[];
+
+/// A kind of difference, with why: a text setting written empty was text to
+/// serde_yaml — blank the empty string, `~` the text "~", `null` the text
+/// "null" — so `data_dir:` became the config file's own directory and
+/// `host: null` a host named "null". Refused now (the maintainer, after Opus's
+/// review). It applies to an enumerated file (`enum-<path>-<blank|tilde|null>`)
+/// whose old reading had that text at that path.
+fn empty_text_refused(name: &str, was: &Value, now: &Value) -> bool {
+    let Some(rest) = name.strip_prefix("enum-") else { return false };
+    let Some((path, variant)) = rest.rsplit_once('-') else { return false };
+    if !matches!(variant, "blank" | "tilde" | "null") || now.get("refused").is_none() {
+        return false;
+    }
+    let mut v = match was.get("ok") { Some(v) => v, None => return false };
+    for k in path.split('.') {
+        v = match v.get(k).or_else(|| k.parse::<usize>().ok().and_then(|i| v.get(i))) { Some(v) => v, None => return false };
+    }
+    let text = match variant { "blank" => "", "tilde" => "~", _ => "null" };
+    v == &Value::String(text.into())
+}
 
 #[test]
 fn every_config_reads_as_it_did() {
@@ -20,6 +43,7 @@ fn every_config_reads_as_it_did() {
         serde_json::from_str(&std::fs::read_to_string(dir.join("serde_yaml-0.9.json")).unwrap()).unwrap();
     let mut wrong = Vec::new();
     let mut seen = 0;
+    let mut empty_text = 0;
     for (name, was) in &before {
         let text = std::fs::read_to_string(dir.join(format!("{name}.yaml"))).unwrap();
         seen += 1;
@@ -32,6 +56,10 @@ fn every_config_reads_as_it_did() {
             (None, None) => true, // refused both times (the wording may differ)
             _ => false,
         };
+        if !same && empty_text_refused(name, was, &now) {
+            empty_text += 1;
+            continue;
+        }
         let listed = DIFFERENT.iter().any(|(n, _)| n == name);
         if !same && !listed {
             wrong.push(format!("{name}: was {was}\n  now {now}"));
@@ -43,4 +71,7 @@ fn every_config_reads_as_it_did() {
     assert_eq!(seen, std::fs::read_dir(&dir).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "yaml")).count(),
         "every corpus file has a record");
     assert!(wrong.is_empty(), "{} of {seen}:\n{}", wrong.len(), wrong.join("\n"));
+    // The rule applies (else it is stale): every text setting of full.yaml.
+    assert!(empty_text > 0, "no empty text setting refused: the rule above is stale");
+    eprintln!("{seen} files: {empty_text} empty text settings refused (were text), the rest as before");
 }

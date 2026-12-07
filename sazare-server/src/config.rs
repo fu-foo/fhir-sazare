@@ -13,8 +13,9 @@ pub fn read_yaml<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, serde_
     serde_saphyr::from_str_with_options(text, options)
 }
 
-/// A section written with nothing under it (`webhook:`, its settings commented
-/// out) is the section's defaults, as an absent one is.
+/// A section, a list or a map written with nothing under it (`webhook:`,
+/// `api_keys:` with its entries commented out) is empty — the defaults — as
+/// an absent one is, at every level.
 fn section<'de, D, T>(d: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -107,7 +108,9 @@ pub struct TlsSettings {
 #[serde(default)]
 pub struct AuthSettings {
     pub enabled: bool,
+    #[serde(deserialize_with = "section")]
     pub api_keys: Vec<ApiKey>,
+    #[serde(deserialize_with = "section")]
     pub basic_auth: Vec<BasicAuthUser>,
     pub jwt: Option<JwtSettings>,
     /// SMART Backend Services (server-to-server) token issuance.
@@ -126,6 +129,7 @@ pub struct SmartSettings {
     pub token_ttl_secs: Option<u64>,
     /// Registered backend-services clients allowed to obtain tokens.
     #[serde(default)]
+    #[serde(deserialize_with = "section")]
     pub backend_clients: Vec<BackendClient>,
 }
 
@@ -143,6 +147,7 @@ pub struct BackendClient {
     /// Scopes this client may be granted (space- or comma-separated list of
     /// allowed scope patterns). If empty, none is granted.
     #[serde(default)]
+    #[serde(deserialize_with = "section")]
     pub allowed_scopes: Vec<String>,
 }
 
@@ -204,6 +209,7 @@ pub struct LogSettings {
 #[serde(default)]
 pub struct WebhookSettings {
     pub enabled: bool,
+    #[serde(deserialize_with = "section")]
     pub endpoints: Vec<WebhookEndpoint>,
 }
 
@@ -211,8 +217,10 @@ pub struct WebhookSettings {
 #[serde(deny_unknown_fields)]
 pub struct WebhookEndpoint {
     pub url: String,
+    #[serde(deserialize_with = "section")]
     pub events: Vec<String>,
     #[serde(default)]
+    #[serde(deserialize_with = "section")]
     pub headers: std::collections::HashMap<String, String>,
 }
 
@@ -222,6 +230,7 @@ pub struct WebhookEndpoint {
 pub struct ValidationSettings {
     /// Resource type → profile URL applied to resources of that type that
     /// declare no `meta.profile` (e.g. `Patient: http://jpfhir.jp/fhir/core/StructureDefinition/JP_Patient`).
+    #[serde(deserialize_with = "section")]
     pub default_profiles: std::collections::BTreeMap<String, String>,
     /// `enforce` (default): reject non-conforming resources, as if they had
     /// declared the profile. `warn`: accept them and report the violations as
@@ -572,9 +581,15 @@ fn yaml_hint(message: &str, text: &str) -> String {
     // line before (`api_keys:`), under the less-indented keys above it.
     let line: Option<usize> = message.split("line ").nth(1).and_then(|r| r.split(' ').next()).and_then(|n| n.parse().ok());
     let lines: Vec<&str> = text.lines().collect();
-    let path = line.filter(|l| *l >= 2).and_then(|l| {
-        let key_of = |s: &str| s.trim().strip_suffix(':').map(|k| k.trim_start_matches("- ").to_string());
-        let mut i = l - 2;
+    // An empty value is reported on its own line; a wrong shape on the line
+    // after its key.
+    let empty = message.contains("cannot deserialize null");
+    let path = line.filter(|l| *l >= 2 || (empty && *l >= 1)).and_then(|l| {
+        let key_of = |s: &str| {
+            let t = s.trim().trim_start_matches("- ");
+            if empty { t.split_once(':').map(|(k, _)| k.trim().to_string()) } else { t.strip_suffix(':').map(str::to_string) }
+        };
+        let mut i = if empty { l - 1 } else { l - 2 };
         let mut path = vec![key_of(lines.get(i)?)?];
         let mut indent = lines[i].len() - lines[i].trim_start().len();
         while indent > 0 && i > 0 {
@@ -591,7 +606,9 @@ fn yaml_hint(message: &str, text: &str) -> String {
     });
     let name = path.as_ref().and_then(|p| p.last().cloned()).unwrap_or_else(|| "setting".into());
     let key = path.map(|p| format!("`{}`", p.join("."))).unwrap_or_else(|| "This setting".into());
-    if message.contains("expected mapping start") {
+    if empty {
+        format!("\n{key} is empty: give it a value, or remove the line to take its default")
+    } else if message.contains("expected mapping start") {
         format!("\n{key} is one block of settings, not a list: remove the `- ` before its first line, e.g.\n  {name}:\n    key: value")
     } else if message.contains("expected sequence start") {
         format!("\n{key} is a list: start each entry with `- `, e.g.\n  {name}:\n    - key: value\n      key: value")
@@ -613,6 +630,14 @@ mod yaml_hint_tests {
     fn a_list_where_a_block_goes_says_remove_the_dash() {
         let e = error("auth:\n  enabled: true\n  jwt:\n    - secret: x\n");
         assert!(e.contains("`auth.jwt` is one block of settings, not a list"), "{e}");
+    }
+
+    #[test]
+    fn an_empty_text_setting_says_give_it_a_value() {
+        let e = error("server:\n  port: 8080\n  host:\n");
+        assert!(e.contains("`server.host` is empty: give it a value, or remove the line"), "{e}");
+        let e = error("auth:\n  api_keys:\n    - name: ~\n      key_sha256: x\n");
+        assert!(e.contains("`auth.api_keys.name` is empty"), "{e}");
     }
 
     #[test]
