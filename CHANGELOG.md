@@ -7,6 +7,26 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Behavior changes
+- **`/.well-known/smart-configuration` says what sazare does, nothing guessed.** With
+  `auth.smart` (its own `/token`): the token endpoint, `client_credentials`,
+  `private_key_jwt`, the signing algorithms `/token` verifies (read from the same list:
+  RS*/PS*/ES256/ES384/EdDSA; it listed four), the scopes the clients may be granted, and
+  `client-confidential-asymmetric`, `permission-v1`, `permission-v2`. It no longer lists an
+  authorization endpoint (`<issuer>/authorize`, guessed, or a text that wasn't a URI),
+  `launch-standalone`, `client-confidential-symmetric`, `authorization_code`, `code` or
+  PKCE, none of which sazare does. It also leaves out `code_challenge_methods_supported`,
+  though SMART App Launch 2.2 lists it as required (PKCE, for an authorization flow
+  sazare doesn't have), and `scopes_supported` when no client is registered. Without
+  `auth.smart` it is **404**: sazare can't vouch for an identity provider's capabilities;
+  an operator who wants SMART clients to find the provider's configuration at this
+  server's base serves it there (a reverse proxy; README). Found by Opus's review.
+- The CapabilityStatement's `oauth-uris` names only `/token`'s URL (with `auth.smart`): no
+  `<issuer>/authorize` or `<issuer>/token` guessed. It named `<base>/token` when `/token`
+  checked assertions against `<issuer>/token`.
+- **config.yaml:** `auth.smart` needs its token endpoint's URL (`auth.smart.token_endpoint`,
+  or `auth.jwt.issuer` + `/token`), an absolute http(s) URL: without one `/token` refused
+  every request, and `issuer: sazare` made `sazare/token`. A trailing `/` of the issuer is
+  no longer doubled (`https://fhir.example//token`).
 - With Basic credentials, a link followed from another site (a top-level navigation)
   opens only the dashboard's pages (`/`, `$browse`, `/ui/…`); one to the API is refused
   (403). A page could send the browser to `/$export`, a synchronous export of everything,

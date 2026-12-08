@@ -179,16 +179,11 @@ fn build_security_section(config: &crate::config::ServerConfig, base_url: &str) 
     }
 
     if config.auth.jwt.is_some() {
-        // SMART on FHIR OAuth security. The OAuth endpoints are the
-        // identity provider's (from its issuer) or, for Backend Services,
-        // this server's /token; one not known isn't listed (a valueUri must
-        // be a URI).
-        let (authorize, token) = oauth_endpoints(config, base_url);
+        // SMART on FHIR scopes. The one OAuth endpoint sazare knows is its
+        // own /token (Backend Services); an identity provider's endpoints are
+        // its own to publish, not guessed from its issuer.
         let mut uris = Vec::new();
-        if let Some(a) = authorize {
-            uris.push(json!({"url": "authorize", "valueUri": a}));
-        }
-        if let Some(t) = token {
+        if let Some(t) = crate::smart::token_endpoint(config) {
             uris.push(json!({"url": "token", "valueUri": t}));
         }
         let mut section = json!({
@@ -201,10 +196,11 @@ fn build_security_section(config: &crate::config::ServerConfig, base_url: &str) 
                     }]
                 }
             ],
-            "description": format!(
-                "OAuth2/SMART on FHIR with JWT validation. SMART configuration: {}/.well-known/smart-configuration",
-                base_url
-            )
+            "description": if config.auth.smart.is_some() {
+                format!("Bearer JWTs with SMART scopes; this server issues them to Backend Services clients. SMART configuration: {base_url}/.well-known/smart-configuration")
+            } else {
+                "Bearer JWTs with SMART scopes, issued by the identity provider configured (auth.jwt)".to_string()
+            }
         });
         if !uris.is_empty() {
             section["extension"] = json!([{
@@ -243,81 +239,46 @@ fn build_security_section(config: &crate::config::ServerConfig, base_url: &str) 
     }
 }
 
-/// The OAuth authorize and token endpoints: from the identity provider's
-/// issuer, the configured token endpoint, or this server's `/token` when it
-/// issues tokens itself (Backend Services).
-fn oauth_endpoints(config: &crate::config::ServerConfig, base_url: &str) -> (Option<String>, Option<String>) {
-    let jwt = config.auth.jwt.as_ref();
-    let issuer = jwt.and_then(|j| j.issuer.clone());
-    let authorize = issuer.as_ref().map(|i| format!("{i}/authorize"));
-    let token = match config.auth.smart.as_ref() {
-        Some(s) => Some(s.token_endpoint.clone().unwrap_or_else(|| format!("{base_url}/token"))),
-        None => issuer.map(|i| format!("{i}/token")),
+
+/// SMART on FHIR configuration endpoint (GET /.well-known/smart-configuration).
+///
+/// What sazare itself does, nothing guessed: with `auth.smart`, its own
+/// `/token` (SMART Backend Services: `client_credentials`, a client's signed
+/// assertion, the algorithms `allowed_algorithms` accepts, the scopes the
+/// clients may be granted). Otherwise 404: tokens from an identity provider
+/// (`auth.jwt.jwk_url`) come with what that provider publishes, which sazare
+/// can't vouch for (what it launches, PKCE, its endpoints), and a client that
+/// finds nothing here uses the provider's own configuration.
+pub async fn smart_configuration(State(state): State<Arc<AppState>>) -> axum::response::Response {
+    let config = &state.config;
+    let (Some(token_endpoint), Some(smart)) = (crate::smart::token_endpoint(config), config.auth.smart.as_ref()) else {
+        let outcome = sazare_core::OperationOutcome::error(
+            sazare_core::operation_outcome::IssueType::NotFound,
+            "No SMART configuration here: this server issues no tokens (auth.smart is not set). \
+             Tokens from an identity provider come with its own configuration.",
+        );
+        return (axum::http::StatusCode::NOT_FOUND, Json(outcome)).into_response();
     };
-    (authorize, token)
-}
-
-/// SMART on FHIR configuration endpoint (GET /.well-known/smart-configuration)
-pub async fn smart_configuration(State(state): State<Arc<AppState>>, headers: axum::http::HeaderMap) -> Json<Value> {
-    let base = super::base_url_from_headers(&headers);
-    let jwt_settings = state.config.auth.jwt.as_ref();
-    let smart = state.config.auth.smart.as_ref();
-
-    let issuer = jwt_settings
-        .and_then(|j| j.issuer.as_deref())
-        .unwrap_or("(not configured)");
-
-    // The token endpoint is live only when Backend Services is configured.
-    let token_endpoint = smart.map(|s| {
-        s.token_endpoint
-            .clone()
-            .or_else(|| jwt_settings.and_then(|j| j.issuer.clone()).map(|i| format!("{i}/token")))
-            .unwrap_or_else(|| format!("{base}/token"))
+    let mut scopes: Vec<&str> = smart.backend_clients.iter().flat_map(|c| c.allowed_scopes.iter().map(String::as_str)).collect();
+    scopes.sort_unstable();
+    scopes.dedup();
+    let algorithms: Vec<String> = crate::smart::assertion_algorithms().iter().map(|a| format!("{a:?}")).collect();
+    // No `code_challenge_methods_supported`: SMART 2.2 lists it as required,
+    // but it is PKCE for an authorization flow sazare doesn't have; listing
+    // S256 would claim one (README, SMART).
+    let mut body = json!({
+        "token_endpoint": token_endpoint,
+        "grant_types_supported": ["client_credentials"],
+        "token_endpoint_auth_methods_supported": ["private_key_jwt"],
+        "token_endpoint_auth_signing_alg_values_supported": algorithms,
+        "capabilities": ["client-confidential-asymmetric", "permission-v1", "permission-v2"],
     });
-
-    let mut capabilities = vec![
-        "launch-standalone",
-        "permission-v2",
-        "client-confidential-symmetric",
-    ];
-    let mut grant_types = vec!["authorization_code"];
-    if smart.is_some() {
-        // SMART Backend Services (server-to-server, asymmetric client auth).
-        capabilities.push("client-confidential-asymmetric");
-        grant_types.push("client_credentials");
+    // No clients: no scope is granted, and an empty list would say none is
+    // supported; the field is left out (it is RECOMMENDED).
+    if !scopes.is_empty() {
+        body["scopes_supported"] = json!(scopes);
     }
-
-    // authorization_endpoint must be a syntactically valid URI for SMART discovery,
-    // even when only Backend Services (which doesn't use it) is implemented.
-    let authorization_endpoint = jwt_settings
-        .and_then(|j| j.issuer.clone())
-        .map(|i| format!("{i}/authorize"))
-        .unwrap_or_else(|| "(external - configure in IdP)".to_string());
-
-    let mut config = json!({
-        "issuer": issuer,
-        "authorization_endpoint": authorization_endpoint,
-        "capabilities": capabilities,
-        "scopes_supported": [
-            "patient/*.read", "patient/*.write",
-            "user/*.read", "user/*.write",
-            "system/*.read", "system/*.write", "system/*.*"
-        ],
-        "response_types_supported": ["code"],
-        "grant_types_supported": grant_types,
-        "code_challenge_methods_supported": ["S256"]
-    });
-
-    if let Some(te) = token_endpoint {
-        config["token_endpoint"] = json!(te);
-        config["token_endpoint_auth_methods_supported"] = json!(["private_key_jwt"]);
-        config["token_endpoint_auth_signing_alg_values_supported"] =
-            json!(["RS256", "RS384", "ES256", "ES384"]);
-    } else {
-        config["token_endpoint"] = json!("(external - configure in IdP)");
-    }
-
-    Json(config)
+    Json(body).into_response()
 }
 
 /// Generate search parameter metadata from the registry

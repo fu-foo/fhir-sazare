@@ -717,3 +717,35 @@ async fn one_fetch_however_many_requests_need_keys() {
     assert!(got.iter().step_by(2).all(|&s| s == 200), "known kid: {got:?}");
     assert!(got.iter().skip(1).step_by(2).all(|&s| s == 401), "made-up kid: {got:?}");
 }
+
+/// Without `auth.smart` sazare issues no tokens, so it has no SMART
+/// configuration to give: 404, whatever verifies the tokens (an identity
+/// provider publishes its own). The CapabilityStatement names no OAuth
+/// endpoint either (none guessed from the issuer).
+#[tokio::test]
+async fn no_smart_configuration_without_a_token_endpoint_here() {
+    for kind in [Kind::Secret, Kind::RsaFile, Kind::JwksEc] {
+        let (base, _dir) = start_with(&key_setting(kind).await).await;
+        let r = reqwest::Client::new().get(format!("{base}/.well-known/smart-configuration")).send().await.unwrap();
+        assert_eq!(r.status().as_u16(), 404, "{kind:?}");
+        let caps: Value = reqwest::Client::new().get(format!("{base}/metadata")).send().await.unwrap().json().await.unwrap();
+        let security = &caps["rest"][0]["security"];
+        assert_eq!(security["service"][0]["coding"][0]["code"], "SMART-on-FHIR", "{kind:?}: {security}");
+        assert!(security.get("extension").is_none(), "{kind:?}: no OAuth URIs guessed: {security}");
+    }
+}
+
+/// With `/token` but no client registered, no scope can be granted:
+/// `scopes_supported` is left out, not an empty list (which would say no
+/// scope is supported). Discovery needs no credentials.
+#[tokio::test]
+async fn no_clients_no_scopes_supported() {
+    let key = format!("secret: \"{SECRET}\"\n  smart:\n    token_endpoint: \"https://sazare.test/token\"");
+    let (base, _dir) = start_with(&key).await;
+    let r = reqwest::Client::new().get(format!("{base}/.well-known/smart-configuration")).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let d: Value = r.json().await.unwrap();
+    assert_eq!(d["token_endpoint"], "https://sazare.test/token", "{d}");
+    assert!(d.get("scopes_supported").is_none(), "{d}");
+    assert!(d.get("code_challenge_methods_supported").is_none(), "{d}");
+}

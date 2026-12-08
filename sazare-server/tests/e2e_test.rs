@@ -521,6 +521,26 @@ async fn test_smart_backend_services_token_flow() {
         .unwrap();
     assert_eq!(resp.status(), 200, "issued bearer token is accepted");
 
+    // Discovery says what /token does, nothing more: the endpoint the
+    // exchange above used (the assertion's aud), client_credentials with a
+    // signed assertion, the clients' scopes; no authorization endpoint, no
+    // launch, no PKCE.
+    let discovery: Value = client.get(format!("{}/.well-known/smart-configuration", base_url)).send().await.unwrap().json().await.unwrap();
+    let mut keys: Vec<&str> = discovery.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(keys, ["capabilities", "grant_types_supported", "scopes_supported", "token_endpoint",
+        "token_endpoint_auth_methods_supported", "token_endpoint_auth_signing_alg_values_supported"], "{discovery}");
+    assert_eq!(discovery["token_endpoint"], assertion_claims["aud"], "{discovery}");
+    assert_eq!(discovery["grant_types_supported"], json!(["client_credentials"]));
+    assert_eq!(discovery["token_endpoint_auth_methods_supported"], json!(["private_key_jwt"]));
+    assert_eq!(discovery["scopes_supported"], json!(["system/*.read"]));
+    assert_eq!(discovery["capabilities"], json!(["client-confidential-asymmetric", "permission-v1", "permission-v2"]));
+    assert!(discovery["token_endpoint_auth_signing_alg_values_supported"].as_array().unwrap().contains(&json!("RS384")), "the alg used above: {discovery}");
+    // The CapabilityStatement names the same token endpoint, and no other.
+    let caps: Value = client.get(format!("{}/metadata", base_url)).send().await.unwrap().json().await.unwrap();
+    let uris = &caps["rest"][0]["security"]["extension"][0]["extension"];
+    assert_eq!(uris, &json!([{"url": "token", "valueUri": "https://sazare.test/token"}]), "{caps}");
+
     // An assertion without `aud` (made for no server in particular) is
     // refused: `aud` is required, not only compared when there.
     let mut no_aud = assertion_claims.clone();

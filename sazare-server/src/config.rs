@@ -572,6 +572,12 @@ impl ServerConfig {
                         and sazare verifies them with it: set auth.jwt.secret (not public_key_file or jwk_url)"
                 .into());
         }
+        // A client assertion's `aud` must name the token endpoint: with
+        // neither setting giving it, `/token` refused every request (500),
+        // and discovery advertised a URL it guessed from the request.
+        if let Some(problem) = crate::smart::token_endpoint_problem(&config) {
+            return Err(problem.into());
+        }
 
         config.source = file;
 
@@ -1150,6 +1156,29 @@ mod jwt_key_tests {
         assert!(e.contains("holds no RSA, EC or Ed25519 public key in PEM"), "{e}");
         let e = load_in(dir.path(), &with("no-such.pem")).unwrap_err();
         assert!(e.contains("auth.jwt.public_key_file") && e.contains("can't be read"), "{e}");
+    }
+
+    /// auth.smart without a token endpoint (neither auth.smart.token_endpoint
+    /// nor auth.jwt.issuer): `/token` refused every request.
+    #[test]
+    fn the_token_endpoint_is_known() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = load_in(dir.path(), &format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_ttl_secs: 60\n")).unwrap_err();
+        assert!(e.contains("auth.smart needs its token endpoint's URL"), "{e}");
+        let by_issuer = format!("auth:\n  jwt:\n    audience: a\n    issuer: https://fhir.example\n    {SECRET}\n  smart:\n    token_ttl_secs: 60\n");
+        let c = load_in(dir.path(), &by_issuer).unwrap();
+        assert_eq!(crate::smart::token_endpoint(&c).as_deref(), Some("https://fhir.example/token"));
+        // A trailing / of the issuer isn't doubled.
+        let c = load_in(dir.path(), &by_issuer.replace("https://fhir.example", "https://fhir.example/")).unwrap();
+        assert_eq!(crate::smart::token_endpoint(&c).as_deref(), Some("https://fhir.example/token"));
+        // An issuer needn't be a URL, but the token endpoint must be one.
+        let e = load_in(dir.path(), &by_issuer.replace("https://fhir.example", "sazare")).unwrap_err();
+        assert!(e.contains("the token endpoint (auth.jwt.issuer + /token: sazare/token) is not an absolute http(s) URL"), "{e}");
+        for bad in ["/token", "fhir.example/token", "ftp://fhir.example/token"] {
+            let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{bad}\"\n");
+            let e = load_in(dir.path(), &yaml).unwrap_err();
+            assert!(e.contains("(auth.smart.token_endpoint: ") && e.contains("is not an absolute http(s) URL"), "{bad}: {e}");
+        }
     }
 
     /// `/token` signs with auth.jwt.secret: auth.smart without it answered
