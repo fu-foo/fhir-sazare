@@ -62,6 +62,9 @@ into `data_dir`, delete every `search_index*` file — the index generations
   `auth.jwt.issuer` is set (have the identity provider put them in); with `crit` in the
   header; verified by a JWK with `use: enc` or `key_ops` without `verify`. A JWK without
   `alg` for an EC key now verifies its ES256 tokens (they were all refused).
+- **Backend Services clients (`/token`):** a client assertion must carry `aud`, the token
+  endpoint's URL; one without it is refused (`invalid_client`). It is the client that
+  puts it in, not the identity provider.
 - **Answers that change:** `jwk_url` unreachable is a 503 (was 500) for a token the keys
   held can't judge, and doesn't count toward the lockout for failed logins; keys fetched
   less than a day before are used meanwhile.

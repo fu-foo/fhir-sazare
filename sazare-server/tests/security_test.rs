@@ -327,10 +327,16 @@ async fn basic_auth_from_another_page_is_refused_whatever_the_method() {
     // A navigation into a frame of another site's page: refused.
     let r = req(reqwest::Method::GET, "/Patient/p1", &[("Sec-Fetch-Site", "cross-site"), ("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "iframe")]).await.unwrap();
     assert_eq!(r.status().as_u16(), 403);
-    // A link followed from another site (top-level navigation): accepted.
+    // A link followed from another site (top-level navigation) to the
+    // dashboard's pages: accepted.
     let nav = [("Sec-Fetch-Site", "cross-site"), ("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "document")];
     assert_eq!(req(reqwest::Method::GET, "/", &nav).await.unwrap().status().as_u16(), 200);
-    assert_eq!(req(reqwest::Method::GET, "/Patient/p1", &nav).await.unwrap().status().as_u16(), 200);
+    assert_eq!(req(reqwest::Method::GET, "/$browse/Patient", &nav).await.unwrap().status().as_u16(), 200);
+    // ...not to the API: a page could send the browser to a synchronous
+    // $export of everything, again and again.
+    for path in ["/Patient/p1", "/Patient", "/$export", "/$status", "/metrics"] {
+        assert_eq!(req(reqwest::Method::GET, path, &nav).await.unwrap().status().as_u16(), 403, "{path}");
+    }
     // ...but only a GET: a form posted from another site navigates too.
     assert_eq!(req(reqwest::Method::POST, "/$reindex", &nav).await.unwrap().status().as_u16(), 403);
     // An old browser's cross-origin write carries Origin.

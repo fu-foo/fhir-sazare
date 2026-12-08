@@ -4,6 +4,23 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Behavior changes
+- With Basic credentials, a link followed from another site (a top-level navigation)
+  opens only the dashboard's pages (`/`, `$browse`, `/ui/…`); one to the API is refused
+  (403). A page could send the browser to `/$export`, a synchronous export of everything,
+  again and again (the answer went to the user, not the page, but the load didn't). Found
+  by Opus's review of 0.31.0.
+
+### Docs
+- UPGRADING (To 0.31.0): a Backend Services client's assertion must carry `aud`.
+- README: a current limit, `/ws` reads credentials only from the `Authorization` header
+  for now, so a browser page with a bearer token can't open it (not a promise: another
+  way may be added).
+- CLAUDE.md: when a release may be tagged with a check failing (an expectation gone
+  stale, no test failing), as v0.30.1 was.
+
 ## 0.31.0 — 2026-12-08
 
 ### Security

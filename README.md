@@ -137,7 +137,10 @@ Know these before you rely on sazare:
   matches takes seconds (`_total=none` skips it). Measure your own data with
   `bench/run.sh <patients> <obs-per-patient>` before relying on it.
 - **Subscriptions:** R4 rest-hook and websocket, best-effort delivery (a few retries,
-  no persistent queue).
+  no persistent queue). A current limit, not a promise: `/ws` reads credentials only from
+  the `Authorization` header for now, which a browser's WebSocket API can't set, so from
+  a browser page only the dashboard's own origin with Basic credentials can open it, not
+  a SMART app with a bearer token. Another way may be added.
 - **Auth:** API keys, Basic, JWT (HS256/RS256/JWKS) with SMART v1 and v2 scopes, SMART
   Backend Services. No built-in OAuth authorization server for user login (use an
   external IdP). SMART v2 granular scopes (`?category=...`) are not evaluated and grant
@@ -563,8 +566,9 @@ with Basic credentials, whatever its method, a WebSocket (`/ws`) included, is re
 (403) unless the browser marks it as from the dashboard's own origin (`Sec-Fetch-Site:
 same-origin`) or typed by the user (`none`), or it comes from no browser at all. Another
 site, another port of the same host or another subdomain is refused, but for a link
-followed to a page (a top-level navigation, `GET`), which shows the answer to the user,
-not to the page. A browser that sends no `Sec-Fetch-Site` is judged by its `Origin`,
+followed to one of the dashboard's pages (`/`, `$browse`, `/ui/…`: a top-level
+navigation, `GET`), which shows the answer to the user, not to the page; a link to the
+API (a read, a search, `$export`) is refused too. A browser that sends no `Sec-Fetch-Site` is judged by its `Origin`,
 which must name this server's host. A UI served from another origin uses an API key or a
 bearer token, not Basic credentials. To narrow who may call the API from a
 browser, put a reverse proxy in front.
