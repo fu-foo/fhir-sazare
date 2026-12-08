@@ -426,7 +426,9 @@ async fn test_smart_backend_services_token_flow() {
         jwk_url: None,
     });
     config.auth.smart = Some(SmartSettings {
-        token_endpoint: Some("https://sazare.test/token".into()),
+        // Written in a form not normal: discovery, the CapabilityStatement
+        // and the aud compared use the normal form, https://sazare.test/token.
+        token_endpoint: Some("HTTPS://Sazare.Test:443/token".into()),
         token_ttl_secs: Some(300),
         backend_clients: vec![BackendClient {
             client_id: "inferno-client".into(),
@@ -562,6 +564,27 @@ async fn test_smart_backend_services_token_flow() {
     let body: Value = resp.json().await.unwrap();
     assert!(status == 400 || status == 401, "an assertion without aud: {status} {body}");
     assert_eq!(body["error"], "invalid_client", "{body}");
+
+    // Until 0.33.0 the form configured is also accepted as the aud (0.32.0
+    // published it); another form of the same URL is not.
+    for (aud, jti, want) in [("HTTPS://Sazare.Test:443/token", "unique-jti-3", 200), ("https://SAZARE.test/token", "unique-jti-4", 400)] {
+        let mut claims = assertion_claims.clone();
+        claims["aud"] = json!(aud);
+        claims["jti"] = json!(jti);
+        let signed = encode(&header, &claims, &EncodingKey::from_rsa_pem(SMART_TEST_PRIV_PEM.as_bytes()).unwrap()).unwrap();
+        let resp = client
+            .post(format!("{}/token", base_url))
+            .form(&[
+                ("grant_type", "client_credentials"),
+                ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
+                ("client_assertion", &signed),
+                ("scope", "system/*.read"),
+            ])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status().as_u16(), want, "aud {aud}");
+    }
 
     // A bad grant type is rejected.
     let resp = client
