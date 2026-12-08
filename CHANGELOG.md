@@ -4,6 +4,24 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Behavior changes
+- **`/.well-known/smart-configuration` says what sazare does, nothing guessed.** With
+  `auth.smart` (its own `/token`): the token endpoint, `client_credentials`,
+  `private_key_jwt`, the signing algorithms `/token` verifies (read from the same list:
+  RS*/PS*/ES256/ES384/EdDSA; it listed four), the scopes the clients may be granted, and
+  `client-confidential-asymmetric`, `permission-v1`, `permission-v2`. It no longer lists an
+  authorization endpoint (`<issuer>/authorize`, guessed, or a text that wasn't a URI),
+  `launch-standalone`, `client-confidential-symmetric`, `authorization_code`, `code` or
+  PKCE, none of which sazare does. Without `auth.smart` it is **404**: tokens from an
+  identity provider come with what that provider publishes. Found by Opus's review.
+- The CapabilityStatement's `oauth-uris` names only `/token`'s URL (with `auth.smart`): no
+  `<issuer>/authorize` or `<issuer>/token` guessed. It named `<base>/token` when `/token`
+  checked assertions against `<issuer>/token`.
+- **config.yaml:** `auth.smart` needs its token endpoint's URL (`auth.smart.token_endpoint`,
+  or `auth.jwt.issuer`): without either `/token` refused every request.
+
 ## 0.31.0 — 2026-12-08
 
 ### Security

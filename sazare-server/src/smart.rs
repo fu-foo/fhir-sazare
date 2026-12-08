@@ -62,23 +62,40 @@ pub(crate) fn allowed_algorithms(jwk: &jsonwebtoken::jwk::Jwk) -> Vec<Algorithm>
     }
 }
 
+/// What each type of key verifies: the one list `allowed_algorithms` and
+/// what `/.well-known/smart-configuration` advertises are both read from.
+const RSA_ALGORITHMS: [Algorithm; 6] =
+    [Algorithm::RS256, Algorithm::RS384, Algorithm::RS512, Algorithm::PS256, Algorithm::PS384, Algorithm::PS512];
+const P256_ALGORITHMS: [Algorithm; 1] = [Algorithm::ES256];
+const P384_ALGORITHMS: [Algorithm; 1] = [Algorithm::ES384];
+const ED_ALGORITHMS: [Algorithm; 1] = [Algorithm::EdDSA];
+
+/// Every algorithm a client's assertion may be signed with, some key type's.
+pub(crate) fn assertion_algorithms() -> Vec<Algorithm> {
+    [&RSA_ALGORITHMS[..], &P256_ALGORITHMS, &P384_ALGORITHMS, &ED_ALGORITHMS].concat()
+}
+
+/// The URL of this server's token endpoint, the `aud` a client assertion
+/// must name: `auth.smart.token_endpoint`, else `<auth.jwt.issuer>/token`.
+/// `None` without `auth.smart` (no `/token`); with it, the configuration
+/// is refused at start unless one of the two is set.
+pub fn token_endpoint(config: &crate::config::ServerConfig) -> Option<String> {
+    let smart = config.auth.smart.as_ref()?;
+    smart.token_endpoint.clone().or_else(|| {
+        config.auth.jwt.as_ref().and_then(|j| j.issuer.as_ref()).map(|i| format!("{i}/token"))
+    })
+}
+
 fn algorithms_of_key_type(jwk: &jsonwebtoken::jwk::Jwk) -> Vec<Algorithm> {
     use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve};
     match &jwk.algorithm {
-        AlgorithmParameters::RSA(_) => vec![
-            Algorithm::RS256,
-            Algorithm::RS384,
-            Algorithm::RS512,
-            Algorithm::PS256,
-            Algorithm::PS384,
-            Algorithm::PS512,
-        ],
+        AlgorithmParameters::RSA(_) => RSA_ALGORITHMS.to_vec(),
         AlgorithmParameters::EllipticCurve(ec) => match ec.curve {
-            EllipticCurve::P256 => vec![Algorithm::ES256],
-            EllipticCurve::P384 => vec![Algorithm::ES384],
+            EllipticCurve::P256 => P256_ALGORITHMS.to_vec(),
+            EllipticCurve::P384 => P384_ALGORITHMS.to_vec(),
             _ => vec![],
         },
-        AlgorithmParameters::OctetKeyPair(_) => vec![Algorithm::EdDSA],
+        AlgorithmParameters::OctetKeyPair(_) => ED_ALGORITHMS.to_vec(),
         // Symmetric keys must not appear in a published client JWKS used to
         // verify assertions — refuse rather than enable an HMAC bypass.
         AlgorithmParameters::OctetKey(_) => vec![],
@@ -292,10 +309,7 @@ async fn issue_token(state: Arc<AppState>, req: TokenRequest) -> Response {
     }
     let mut validation = Validation::new(algs[0]);
     validation.algorithms = algs;
-    let token_endpoint = smart
-        .token_endpoint
-        .clone()
-        .or_else(|| jwt_cfg.issuer.as_ref().map(|i| format!("{i}/token")));
+    let token_endpoint = token_endpoint(&state.config);
     // The assertion's `aud` must be this token endpoint; without a known
     // endpoint an assertion made for any other server would be accepted, so
     // refuse instead of skipping the check.
@@ -460,6 +474,24 @@ mod tests {
         assert!(algs.contains(&Algorithm::RS256));
         assert!(!algs.contains(&Algorithm::HS256));
         assert!(!algs.contains(&Algorithm::ES256));
+    }
+
+    /// What discovery advertises is exactly what some key type verifies:
+    /// the union of `allowed_algorithms` over an RSA, a P-256, a P-384 and an
+    /// Ed25519 key (no more, no fewer).
+    #[test]
+    fn advertised_algorithms_are_those_keys_verify() {
+        let keys = [
+            json!({"kty": "RSA", "n": "0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw", "e": "AQAB"}),
+            json!({"kty": "EC", "crv": "P-256", "x": "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU", "y": "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"}),
+            json!({"kty": "EC", "crv": "P-384", "x": "4cdKzcrecWFdm2-rIAdHDpsWu0PDPsBxP_jkfcHOjma49MN81c7HL9RGtMQl7Vwn", "y": "uVAPJyUDf25FW0w30bFpBEXOtwydNe2BQooAHorStkazhD7ihq0LpFuI-ZyZqdpn"}),
+            json!({"kty": "OKP", "crv": "Ed25519", "x": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}),
+        ];
+        let mut verified: Vec<String> = keys.iter().flat_map(|k| allowed_algorithms(&jwk_from(k.clone()))).map(|a| format!("{a:?}")).collect();
+        let mut advertised: Vec<String> = assertion_algorithms().iter().map(|a| format!("{a:?}")).collect();
+        verified.sort();
+        advertised.sort();
+        assert_eq!(advertised, verified);
     }
 
     #[test]

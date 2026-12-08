@@ -500,7 +500,13 @@ fetched) is answered 503, not 401, and isn't counted as a failed login (ten fail
 from one address in a minute lock it out: 429). A string that isn't a JWT is judged without
 the identity provider: 401, counted. `/token` (SMART
 Backend Services, `auth.smart`) signs what it issues with `secret`, so it needs `secret`
-set. CI signs tokens with each kind of key and checks they are read alike, and that tokens
+set, and its URL (`auth.smart.token_endpoint`, or `auth.jwt.issuer` + `/token`), the `aud`
+a client's assertion names. `/.well-known/smart-configuration` says what `/token` does and
+nothing more (`client_credentials` with a signed assertion, the algorithms it verifies,
+the scopes the clients may be granted); without `auth.smart` it is 404, since an identity
+provider's own configuration is its to publish, and the CapabilityStatement names no OAuth
+endpoint but `/token`. CI checks discovery against the exchange and the algorithms
+against what each key type verifies. CI signs tokens with each kind of key and checks they are read alike, and that tokens
 a key didn't sign as written are 401: `alg: none`, an HMAC made with a public key, another
 key type's algorithm, another key of the type or curve, a `kid` naming another key, a key
 in the header, claims changed after signing, `crit`, two or five parts, `exp` or `nbf`

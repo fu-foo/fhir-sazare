@@ -572,6 +572,14 @@ impl ServerConfig {
                         and sazare verifies them with it: set auth.jwt.secret (not public_key_file or jwk_url)"
                 .into());
         }
+        // A client assertion's `aud` must name the token endpoint: with
+        // neither setting giving it, `/token` refused every request (500),
+        // and discovery advertised a URL it guessed from the request.
+        if config.auth.smart.is_some() && crate::smart::token_endpoint(&config).is_none() {
+            return Err("auth.smart needs its token endpoint's URL, the `aud` a client's assertion must name: \
+                        set auth.smart.token_endpoint (or auth.jwt.issuer, which gives <issuer>/token)"
+                .into());
+        }
 
         config.source = file;
 
@@ -1150,6 +1158,18 @@ mod jwt_key_tests {
         assert!(e.contains("holds no RSA, EC or Ed25519 public key in PEM"), "{e}");
         let e = load_in(dir.path(), &with("no-such.pem")).unwrap_err();
         assert!(e.contains("auth.jwt.public_key_file") && e.contains("can't be read"), "{e}");
+    }
+
+    /// auth.smart without a token endpoint (neither auth.smart.token_endpoint
+    /// nor auth.jwt.issuer): `/token` refused every request.
+    #[test]
+    fn the_token_endpoint_is_known() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = load_in(dir.path(), &format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_ttl_secs: 60\n")).unwrap_err();
+        assert!(e.contains("auth.smart needs its token endpoint's URL"), "{e}");
+        let by_issuer = format!("auth:\n  jwt:\n    audience: a\n    issuer: https://fhir.example\n    {SECRET}\n  smart:\n    token_ttl_secs: 60\n");
+        let c = load_in(dir.path(), &by_issuer).unwrap();
+        assert_eq!(crate::smart::token_endpoint(&c).as_deref(), Some("https://fhir.example/token"));
     }
 
     /// `/token` signs with auth.jwt.secret: auth.smart without it answered

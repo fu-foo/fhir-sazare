@@ -26,7 +26,8 @@ case group), the search comparison (`ci/search_compare.py`), and the tests under
 - Endpoints, HTTP methods and the operations they perform (`/{type}`, `/{type}/{id}`,
   `_search`, `_history`, `$validate`, `$everything`, `$export` / `$status`, `$import`,
   `$reindex` (202: rebuilds in the background), Bundle transaction/batch, `/metadata`,
-  `/health`, `/metrics`, `$apps`, SMART `/.well-known/smart-configuration` and `/token`).
+  `/health`, `/metrics`, `$apps`, SMART `/.well-known/smart-configuration` (with
+  `auth.smart`; 404 without) and `/token`).
   *Checked by* the REST comparison's groups create, read, vread, HEAD, update, patch,
   delete, history, search, content negotiation and Bundle, and its `capability` case (the
   CapabilityStatement against the answers); `test_validate_operation`,
