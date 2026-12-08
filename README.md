@@ -501,12 +501,21 @@ from one address in a minute lock it out: 429). A string that isn't a JWT is jud
 the identity provider: 401, counted. `/token` (SMART
 Backend Services, `auth.smart`) signs what it issues with `secret`, so it needs `secret`
 set, and its URL (`auth.smart.token_endpoint`, or `auth.jwt.issuer` + `/token`), the `aud`
-a client's assertion names. `/.well-known/smart-configuration` says what `/token` does and
-nothing more (`client_credentials` with a signed assertion, the algorithms it verifies,
-the scopes the clients may be granted); without `auth.smart` it is 404, since an identity
-provider's own configuration is its to publish, and the CapabilityStatement names no OAuth
-endpoint but `/token`. CI checks discovery against the exchange and the algorithms
-against what each key type verifies. CI signs tokens with each kind of key and checks they are read alike, and that tokens
+a client's assertion names: an absolute http(s) URL, or sazare doesn't start.
+
+`/.well-known/smart-configuration` (read without credentials) says what `/token` does
+and nothing more: `client_credentials` with a signed assertion, the algorithms it
+verifies, the scopes the clients may be granted (so anyone can read that list; left out
+with no client), and `permission-v1`/`permission-v2`, the two scope syntaxes it reads
+(granular scopes, `?category=…`, are not evaluated: above). It leaves out
+`code_challenge_methods_supported`, which SMART App Launch 2.2 lists as required: that is
+PKCE for an authorization flow sazare doesn't have, and listing `S256` would claim one.
+Without `auth.smart` it is 404, and the CapabilityStatement names no OAuth endpoint but
+`/token`. With an external identity provider, SMART clients still look for the
+configuration at this server's base: publish the provider's there yourself, e.g. a
+reverse proxy serving its file at `<base>/.well-known/smart-configuration` (sazare
+answers that path 404, so nothing clashes); what it says is yours to vouch for. CI checks
+discovery against the exchange and the algorithms against what each key type verifies. CI signs tokens with each kind of key and checks they are read alike, and that tokens
 a key didn't sign as written are 401: `alg: none`, an HMAC made with a public key, another
 key type's algorithm, another key of the type or curve, a `kid` naming another key, a key
 in the header, claims changed after signing, `crit`, two or five parts, `exp` or `nbf`

@@ -14,13 +14,19 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `client-confidential-asymmetric`, `permission-v1`, `permission-v2`. It no longer lists an
   authorization endpoint (`<issuer>/authorize`, guessed, or a text that wasn't a URI),
   `launch-standalone`, `client-confidential-symmetric`, `authorization_code`, `code` or
-  PKCE, none of which sazare does. Without `auth.smart` it is **404**: tokens from an
-  identity provider come with what that provider publishes. Found by Opus's review.
+  PKCE, none of which sazare does. It also leaves out `code_challenge_methods_supported`,
+  though SMART App Launch 2.2 lists it as required (PKCE, for an authorization flow
+  sazare doesn't have), and `scopes_supported` when no client is registered. Without
+  `auth.smart` it is **404**: sazare can't vouch for an identity provider's capabilities;
+  an operator who wants SMART clients to find the provider's configuration at this
+  server's base serves it there (a reverse proxy; README). Found by Opus's review.
 - The CapabilityStatement's `oauth-uris` names only `/token`'s URL (with `auth.smart`): no
   `<issuer>/authorize` or `<issuer>/token` guessed. It named `<base>/token` when `/token`
   checked assertions against `<issuer>/token`.
 - **config.yaml:** `auth.smart` needs its token endpoint's URL (`auth.smart.token_endpoint`,
-  or `auth.jwt.issuer`): without either `/token` refused every request.
+  or `auth.jwt.issuer` + `/token`), an absolute http(s) URL: without one `/token` refused
+  every request, and `issuer: sazare` made `sazare/token`. A trailing `/` of the issuer is
+  no longer doubled (`https://fhir.example//token`).
 
 ## 0.31.0 — 2026-12-08
 

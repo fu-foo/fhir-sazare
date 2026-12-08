@@ -734,3 +734,18 @@ async fn no_smart_configuration_without_a_token_endpoint_here() {
         assert!(security.get("extension").is_none(), "{kind:?}: no OAuth URIs guessed: {security}");
     }
 }
+
+/// With `/token` but no client registered, no scope can be granted:
+/// `scopes_supported` is left out, not an empty list (which would say no
+/// scope is supported). Discovery needs no credentials.
+#[tokio::test]
+async fn no_clients_no_scopes_supported() {
+    let key = format!("secret: \"{SECRET}\"\n  smart:\n    token_endpoint: \"https://sazare.test/token\"");
+    let (base, _dir) = start_with(&key).await;
+    let r = reqwest::Client::new().get(format!("{base}/.well-known/smart-configuration")).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let d: Value = r.json().await.unwrap();
+    assert_eq!(d["token_endpoint"], "https://sazare.test/token", "{d}");
+    assert!(d.get("scopes_supported").is_none(), "{d}");
+    assert!(d.get("code_challenge_methods_supported").is_none(), "{d}");
+}

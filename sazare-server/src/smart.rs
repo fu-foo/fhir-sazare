@@ -76,14 +76,46 @@ pub(crate) fn assertion_algorithms() -> Vec<Algorithm> {
 }
 
 /// The URL of this server's token endpoint, the `aud` a client assertion
-/// must name: `auth.smart.token_endpoint`, else `<auth.jwt.issuer>/token`.
-/// `None` without `auth.smart` (no `/token`); with it, the configuration
-/// is refused at start unless one of the two is set.
+/// must name: `auth.smart.token_endpoint`, else `<auth.jwt.issuer>/token`
+/// (a trailing `/` of the issuer dropped). `None` without `auth.smart` (no
+/// `/token`); with it, the configuration is refused at start unless this is
+/// an absolute http(s) URL ([`token_endpoint_problem`]).
 pub fn token_endpoint(config: &crate::config::ServerConfig) -> Option<String> {
     let smart = config.auth.smart.as_ref()?;
     smart.token_endpoint.clone().or_else(|| {
-        config.auth.jwt.as_ref().and_then(|j| j.issuer.as_ref()).map(|i| format!("{i}/token"))
+        config
+            .auth
+            .jwt
+            .as_ref()
+            .and_then(|j| j.issuer.as_ref())
+            .map(|i| format!("{}/token", i.trim_end_matches('/')))
     })
+}
+
+/// Why the token endpoint (with `auth.smart`) can't be used, if it can't:
+/// unknown, or not an absolute http(s) URL (an issuer needn't be a URL:
+/// `issuer: sazare` made `sazare/token`).
+pub fn token_endpoint_problem(config: &crate::config::ServerConfig) -> Option<String> {
+    config.auth.smart.as_ref()?;
+    let Some(url) = token_endpoint(config) else {
+        return Some(
+            "auth.smart needs its token endpoint's URL, the `aud` a client's assertion must name: \
+             set auth.smart.token_endpoint (or auth.jwt.issuer, which gives <issuer>/token)"
+                .to_string(),
+        );
+    };
+    let from = if config.auth.smart.as_ref().is_some_and(|s| s.token_endpoint.is_some()) {
+        "auth.smart.token_endpoint"
+    } else {
+        "auth.jwt.issuer + /token"
+    };
+    match reqwest::Url::parse(&url) {
+        Ok(u) if matches!(u.scheme(), "http" | "https") && u.host().is_some() => None,
+        _ => Some(format!(
+            "the token endpoint ({from}: {url}) is not an absolute http(s) URL: set auth.smart.token_endpoint \
+             to the URL clients reach /token at (e.g. https://fhir.example.org/token)"
+        )),
+    }
 }
 
 fn algorithms_of_key_type(jwk: &jsonwebtoken::jwk::Jwk) -> Vec<Algorithm> {

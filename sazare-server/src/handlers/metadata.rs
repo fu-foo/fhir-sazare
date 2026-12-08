@@ -263,15 +263,22 @@ pub async fn smart_configuration(State(state): State<Arc<AppState>>) -> axum::re
     scopes.sort_unstable();
     scopes.dedup();
     let algorithms: Vec<String> = crate::smart::assertion_algorithms().iter().map(|a| format!("{a:?}")).collect();
-    Json(json!({
+    // No `code_challenge_methods_supported`: SMART 2.2 lists it as required,
+    // but it is PKCE for an authorization flow sazare doesn't have; listing
+    // S256 would claim one (README, SMART).
+    let mut body = json!({
         "token_endpoint": token_endpoint,
         "grant_types_supported": ["client_credentials"],
         "token_endpoint_auth_methods_supported": ["private_key_jwt"],
         "token_endpoint_auth_signing_alg_values_supported": algorithms,
-        "scopes_supported": scopes,
         "capabilities": ["client-confidential-asymmetric", "permission-v1", "permission-v2"],
-    }))
-    .into_response()
+    });
+    // No clients: no scope is granted, and an empty list would say none is
+    // supported; the field is left out (it is RECOMMENDED).
+    if !scopes.is_empty() {
+        body["scopes_supported"] = json!(scopes);
+    }
+    Json(body).into_response()
 }
 
 /// Generate search parameter metadata from the registry
