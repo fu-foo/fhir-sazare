@@ -51,9 +51,10 @@ server.</p>
   <dt>US Core</dt>
   <dd>CI runs the Inferno US Core v7 and v8 FHIR API test suites. Every test passes but
   those listed with an outside cause, matched by their messages: the TLS test, which needs
-  an HTTPS deployment, and since 2026-12-01 four medication tests, because the terminology
-  server the kit's validator asks refuses its requests (<a
-  href="https://github.com/fu-foo/fhir-sazare/issues/136">#136</a>). What the run validated,
+  an HTTPS deployment. (From 2026-12-01 to 2026-12-07 the medication and Patient tests
+  failed too, because the terminology server the kit's validator asks refused its requests
+  (<a href="https://github.com/fu-foo/fhir-sazare/issues/136">#136</a>); they pass again.)
+  What the run validated,
   the seed's other resources, the server's CapabilityStatement and the seed Bundle as sent
   are validated again with the HL7 validator CI pins and no terminology server: no error.
   Without one, the validator doesn't check a CodeableConcept that holds a code of the ten

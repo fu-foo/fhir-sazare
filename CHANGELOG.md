@@ -4,6 +4,16 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Checks
+- Inferno's US Core runs: tx.fhir.org's two refusals ended by 2026-12-07T23:08Z (a request
+  over 10 MB without a client-side cache, #136; the CDC Race & Ethnicity code system sent
+  as a tx-resource). Every test they failed or skipped passed, in v7 and v8, so CI failed
+  on their entries as stale, the release commit of 0.30.1 among the runs. The entries are
+  gone: every test passes but the TLS test (HTTPS). The offline validation of what the run
+  validated stays, as a check apart from any terminology server.
+
 ## 0.30.1 — 2026-12-08
 
 ### Security
