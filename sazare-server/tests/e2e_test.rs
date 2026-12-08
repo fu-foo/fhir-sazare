@@ -521,6 +521,28 @@ async fn test_smart_backend_services_token_flow() {
         .unwrap();
     assert_eq!(resp.status(), 200, "issued bearer token is accepted");
 
+    // An assertion without `aud` (made for no server in particular) is
+    // refused: `aud` is required, not only compared when there.
+    let mut no_aud = assertion_claims.clone();
+    no_aud.as_object_mut().unwrap().remove("aud");
+    no_aud["jti"] = json!("unique-jti-2");
+    let unaddressed = encode(&header, &no_aud, &EncodingKey::from_rsa_pem(SMART_TEST_PRIV_PEM.as_bytes()).unwrap()).unwrap();
+    let resp = client
+        .post(format!("{}/token", base_url))
+        .form(&[
+            ("grant_type", "client_credentials"),
+            ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
+            ("client_assertion", &unaddressed),
+            ("scope", "system/*.read"),
+        ])
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    let body: Value = resp.json().await.unwrap();
+    assert!(status == 400 || status == 401, "an assertion without aud: {status} {body}");
+    assert_eq!(body["error"], "invalid_client", "{body}");
+
     // A bad grant type is rejected.
     let resp = client
         .post(format!("{}/token", base_url))

@@ -74,17 +74,35 @@ async fn get_jwks(
     Ok(jwks)
 }
 
-/// The PEM of `public_key_file`, read once (not on every request).
-fn read_key_file(path: &str) -> std::io::Result<Vec<u8>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>> =
-        std::sync::OnceLock::new();
+/// The key in `public_key_file` and the algorithms it verifies, read once
+/// (not on every request), and at start (`ServerConfig::load`), so a file
+/// that can't be used stops sazare instead of failing every request. An RSA
+/// key verifies RS*/PS*, an EC key ES256/ES384 (the curve decides which
+/// verifies), an Ed25519 key EdDSA: as for a JWK
+/// ([`crate::smart::allowed_algorithms`]), from the key's type, never from a
+/// token's header.
+pub fn public_key(path: &str) -> Result<(DecodingKey, Vec<Algorithm>), String> {
+    type Cache = std::collections::HashMap<String, (DecodingKey, Vec<Algorithm>)>;
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
-    if let Some(pem) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
-        return Ok(pem.clone());
+    if let Some(k) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
+        return Ok(k.clone());
     }
-    let pem = std::fs::read(path)?;
-    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_string(), pem.clone());
-    Ok(pem)
+    let pem = std::fs::read(path).map_err(|e| format!("auth.jwt.public_key_file ({path}) can't be read: {e}"))?;
+    use Algorithm::*;
+    let key = if let Ok(k) = DecodingKey::from_rsa_pem(&pem) {
+        (k, vec![RS256, RS384, RS512, PS256, PS384, PS512])
+    } else if let Ok(k) = DecodingKey::from_ec_pem(&pem) {
+        (k, vec![ES256, ES384])
+    } else if let Ok(k) = DecodingKey::from_ed_pem(&pem) {
+        (k, vec![EdDSA])
+    } else {
+        return Err(format!(
+            "auth.jwt.public_key_file ({path}) holds no RSA, EC or Ed25519 public key in PEM (-----BEGIN PUBLIC KEY-----)"
+        ));
+    };
+    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_string(), key.clone());
+    Ok(key)
 }
 
 /// Minimum time between forced JWKS refreshes.
@@ -208,6 +226,35 @@ fn parse_scope(scope: &str) -> Option<Scope> {
         _ => return None,
     };
     Some(Scope { context, resource_type: rt.to_string(), perms })
+}
+
+/// Why `user` may not use `perm` on `resource_type`: the permission it needs,
+/// and the token's scopes that would have given it but for a query (SMART v2
+/// granular scopes, not evaluated): saying they grant nothing, not leaving
+/// the client to guess why a scope it holds didn't count.
+pub fn insufficient_scope(user: &AuthUser, resource_type: &str, perm: char) -> String {
+    let mut msg = format!("Insufficient scope: {resource_type} needs the '{perm}' permission");
+    let granular: Vec<&str> = user
+        .scopes
+        .iter()
+        .filter(|s| {
+            s.split_once('?').is_some_and(|(base, _)| {
+                parse_scope(base).is_some_and(|b| {
+                    (b.resource_type == "*" || b.resource_type == resource_type) && b.perms.contains(perm)
+                })
+            })
+        })
+        .map(String::as_str)
+        .collect();
+    if !granular.is_empty() {
+        msg.push_str(&format!(
+            "; {} narrow{} access with a query (a SMART v2 granular scope), which sazare doesn't evaluate: \
+             such a scope grants nothing",
+            granular.join(", "),
+            if granular.len() == 1 { "s" } else { "" }
+        ));
+    }
+    msg
 }
 
 fn is_in_order_subset(s: &str, of: &str) -> bool {
@@ -402,9 +449,7 @@ pub async fn auth_middleware(
         let path = request.uri().path().to_string();
         if let Some((resource_type, perm)) = extract_resource_action(&method, &path) {
             if auth_user.grant(&resource_type, perm).is_none() {
-                let outcome = OperationOutcome::forbidden(format!(
-                    "Insufficient scope: {resource_type} needs the '{perm}' permission"
-                ));
+                let outcome = OperationOutcome::forbidden(insufficient_scope(&auth_user, &resource_type, perm));
                 return Err((StatusCode::FORBIDDEN, axum::Json(outcome)).into_response());
             }
             if let Err(msg) = patient_scope_may(&auth_user, &state.compartment_def, &resource_type, perm) {
@@ -461,11 +506,16 @@ async fn authenticate_jwt(
     jwk_cache: &RwLock<JwkCache>,
 ) -> Result<AuthUser, Response> {
     // Determine decoding key and algorithm
-    let (decoding_key, algorithm) = if let Some(ref jwk_url) = jwt_settings.jwk_url {
+    let (decoding_key, algorithms) = if let Some(ref jwk_url) = jwt_settings.jwk_url {
         // JWK URL mode: fetch keys from external IdP
+        // The identity provider can't be reached: the token can't be judged
+        // now, which is neither the token's fault (401) nor sazare's (500).
         let fetch_failed = |e: String| {
-            let outcome = OperationOutcome::storage_error(e);
-            (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(outcome)).into_response()
+            let outcome = OperationOutcome::error(
+                sazare_core::operation_outcome::IssueType::Transient,
+                format!("The token's keys (auth.jwt.jwk_url) can't be had now: {e}"),
+            );
+            (StatusCode::SERVICE_UNAVAILABLE, axum::Json(outcome)).into_response()
         };
         let mut jwks = get_jwks(jwk_url, jwk_cache, false).await.map_err(fetch_failed)?;
 
@@ -498,34 +548,24 @@ async fn authenticate_jwt(
             (StatusCode::UNAUTHORIZED, axum::Json(outcome)).into_response()
         })?;
 
-        let alg = jwk
-            .common
-            .key_algorithm
-            .and_then(|a| match a {
-                jsonwebtoken::jwk::KeyAlgorithm::RS256 => Some(Algorithm::RS256),
-                jsonwebtoken::jwk::KeyAlgorithm::RS384 => Some(Algorithm::RS384),
-                jsonwebtoken::jwk::KeyAlgorithm::RS512 => Some(Algorithm::RS512),
-                jsonwebtoken::jwk::KeyAlgorithm::ES256 => Some(Algorithm::ES256),
-                jsonwebtoken::jwk::KeyAlgorithm::ES384 => Some(Algorithm::ES384),
-                _ => None,
-            })
-            .unwrap_or(Algorithm::RS256);
-
-        (key, alg)
+        // From the key's type (and its `alg`), as for a client's assertion:
+        // an EC key without `alg` verifies ES256, not RS256 as assumed before.
+        let algs = crate::smart::allowed_algorithms(jwk);
+        if algs.is_empty() {
+            let outcome = OperationOutcome::unauthorized(
+                "The JWK for the token's kid verifies no signature algorithm sazare accepts \
+                 (a symmetric key, an unsupported curve, or an `alg` outside the key's type)",
+            );
+            return Err((StatusCode::UNAUTHORIZED, axum::Json(outcome)).into_response());
+        }
+        (key, algs)
     } else if let Some(ref secret) = jwt_settings.secret {
-        (DecodingKey::from_secret(secret.as_bytes()), Algorithm::HS256)
+        (DecodingKey::from_secret(secret.as_bytes()), vec![Algorithm::HS256])
     } else if let Some(ref key_file) = jwt_settings.public_key_file {
-        let pem = read_key_file(key_file).map_err(|e| {
-            let outcome =
-                OperationOutcome::storage_error(format!("Failed to read public key file: {}", e));
+        public_key(key_file).map_err(|e| {
+            let outcome = OperationOutcome::storage_error(e);
             (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(outcome)).into_response()
-        })?;
-        let key = DecodingKey::from_rsa_pem(&pem).map_err(|e| {
-            let outcome =
-                OperationOutcome::storage_error(format!("Invalid public key: {}", e));
-            (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(outcome)).into_response()
-        })?;
-        (key, Algorithm::RS256)
+        })?
     } else {
         let outcome = OperationOutcome::storage_error(
             "JWT is configured but no secret, public_key_file, or jwk_url is set",
@@ -534,19 +574,29 @@ async fn authenticate_jwt(
     };
 
     // Build validation
-    let mut validation = Validation::new(algorithm);
+    // The token's `alg` must be one of these (`decode` refuses others).
+    let mut validation = Validation::new(algorithms[0]);
+    validation.algorithms = algorithms;
     // A token not yet valid (`nbf` in the future) is refused too.
     validation.validate_nbf = true;
 
+    // `iss` and `aud`, when set, are required, not only checked when there:
+    // the library compares a claim a token carries and passes one it
+    // leaves out, so a token without `aud` (issued for no service in
+    // particular, or for another by an IdP that leaves it out) was accepted.
+    let mut required = vec!["exp"];
     if let Some(ref issuer) = jwt_settings.issuer {
         validation.set_issuer(&[issuer]);
+        required.push("iss");
     }
 
     if let Some(ref audience) = jwt_settings.audience {
         validation.set_audience(&[audience]);
+        required.push("aud");
     } else {
         validation.validate_aud = false;
     }
+    validation.set_required_spec_claims(&required);
 
     let token_data: TokenData<JwtClaims> =
         jsonwebtoken::decode(token, &decoding_key, &validation).map_err(|e| {

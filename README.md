@@ -482,9 +482,18 @@ profile is validated against that one only.
 
 With `auth.enabled`, every request needs credentials (401 without), except `/health`,
 `/metadata`, `/.well-known/smart-configuration`, `/token`, `/$apps`, the favicon and
-static apps. A JWT is verified against `auth.jwt` (its signature, `exp` and `nbf`, `iss` when
-`issuer` is set, and `aud`, which must be `auth.jwt.audience`: set it, or sazare doesn't
-start).
+static apps. A JWT is verified against `auth.jwt` (its signature, `exp` and `nbf`, `iss`,
+which must be there and be `issuer` when that is set, and `aud`, which must be there and
+name `auth.jwt.audience`: set it, or sazare doesn't start). One key verifies tokens: `secret`
+(HS256), `public_key_file` (an RSA, EC or Ed25519 public key or certificate, read at start)
+or `jwk_url` (the identity provider's JWKS); setting two is refused. The algorithms a key
+verifies follow from its type (and a JWK's `alg`), never from the token: an RSA key RS*/PS*,
+an EC key ES256/ES384, a secret HS256. When `jwk_url` can't be reached, a token is answered
+503 (it can't be judged now), not 401. `/token` (SMART Backend Services, `auth.smart`)
+signs what it issues with `secret`, so it needs `secret` set. CI signs tokens with each kind
+of key and checks they are read alike, and that tokens a key didn't sign (`alg: none`, an
+HMAC made with a public key, another key type's algorithm, `exp`, `nbf`, `iss` or `aud`
+wrong or missing) are 401 ([`token_kinds_test.rs`](sazare-server/tests/token_kinds_test.rs)).
 
 | Credentials | May |
 |---|---|
@@ -499,7 +508,8 @@ conditional update matching nothing) is a create: it needs `c` as well as `u`, b
 conditional interaction (create with `If-None-Exist` or `ifNoneExist`, update, patch, delete, a
 conditional reference) matches by searching, so it needs `s` too: without it, nothing
 would be found and a duplicate made. A scope with a query (`patient/Observation.rs?category=…`,
-SMART v2 granular) is not evaluated and grants nothing. Some operations need more than a
+SMART v2 granular) is not evaluated and grants nothing; a request it would have allowed is
+refused (403) naming it. Some operations need more than a
 type's scope: `/metrics`, `$reindex` and `$demo` an operator or a `system/*` scope that
 writes; Bulk Data `$export` an operator or a `system/*` scope that reads; `$import` one
 that creates and updates; the dashboard (`/`, `$browse`, `$status`) a Basic user.

@@ -4,6 +4,39 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Security
+- **A JWT without `aud` (or without `iss`, when `auth.jwt.issuer` is set) is refused.** The
+  claim was compared when a token carried it, and a token leaving it out passed: a token
+  issued for no service in particular, or for another by an identity provider that leaves
+  `aud` out, was accepted, though 0.30.0 requires `auth.jwt.audience` so that a token is
+  for this server. The client assertion at `/token` likewise must carry `aud`. Found by
+  the new test of each kind of key.
+
+### Behavior changes
+- **config.yaml: what may stop sazare from starting.**
+  - `auth.jwt` setting two of `secret`, `public_key_file` and `jwk_url`: one was used
+    (`jwk_url`, then `secret`, then `public_key_file`) and the other not read, so tokens
+    `/token` signed with the secret failed beside a `jwk_url`.
+  - `auth.smart` without `auth.jwt.secret`: `/token` signs with it, and answered every
+    request 500 without it.
+  - `auth.jwt.public_key_file` is read at start: a file missing or holding no public key
+    stopped no start and answered every token 500.
+- When `auth.jwt.jwk_url` can't be reached, a token is answered **503** (`transient`,
+  saying the keys can't be had now), not 500 "storage error".
+- A refusal for want of a scope names the token's granular scopes (a query on the scope,
+  `patient/Observation.rs?category=…`) that would have allowed it, and says that sazare
+  doesn't evaluate them, so they grant nothing (it said only which permission was needed).
+
+### Fixed
+- A JWK from `auth.jwt.jwk_url` without `alg` was taken as RS256: an EC key's tokens
+  (ES256) were all refused. The algorithms a key verifies now follow from its type, as for
+  a Backend Services client's key (one rule for both), narrowed to its `alg` when it names
+  one: RS*/PS* for RSA (PS256 was refused), ES256/ES384 for EC, EdDSA for Ed25519.
+  `public_key_file` takes an EC or Ed25519 key too (RSA only before).
+- The authorization matrix checks a Basic user too (an operator, like an API key).
+
 ## 0.30.1 — 2026-12-08
 
 ### Security

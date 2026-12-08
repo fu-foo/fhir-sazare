@@ -542,6 +542,37 @@ impl ServerConfig {
                 .into());
         }
 
+        // A token is verified with one key. With two set, one was used and
+        // the other silently not (jwk_url over secret over public_key_file),
+        // so tokens `/token` signed with the secret failed beside a jwk_url.
+        if let Some(jwt) = &config.auth.jwt {
+            let set: Vec<&str> = [
+                ("secret", jwt.secret.is_some()),
+                ("public_key_file", jwt.public_key_file.is_some()),
+                ("jwk_url", jwt.jwk_url.is_some()),
+            ]
+            .into_iter()
+            .filter_map(|(k, on)| on.then_some(k))
+            .collect();
+            if set.len() > 1 {
+                return Err(format!(
+                    "auth.jwt sets {}: a token is verified with one key, so set one (the others would not be read)",
+                    set.join(" and ")
+                )
+                .into());
+            }
+            if let Some(f) = &jwt.public_key_file {
+                crate::auth::public_key(f)?;
+            }
+        }
+        // `/token` signs the tokens it issues with auth.jwt.secret, and they
+        // are verified with it: without it, every token request failed.
+        if config.auth.smart.is_some() && config.auth.jwt.as_ref().is_none_or(|j| j.secret.is_none()) {
+            return Err("auth.smart (the token endpoint, /token) signs the tokens it issues with auth.jwt.secret, \
+                        and sazare verifies them with it: set auth.jwt.secret (not public_key_file or jwk_url)"
+                .into());
+        }
+
         config.source = file;
 
         // Apps are served without credentials, every file below each
@@ -1062,6 +1093,76 @@ mod jwt_secret_tests {
         assert!(e.contains("auth.jwt.secret is 5 bytes"), "{e}");
         assert!(load(&"x".repeat(31)).is_err());
         assert!(load(&"x".repeat(32)).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod jwt_key_tests {
+    use super::ServerConfig;
+
+    fn load_in(dir: &std::path::Path, yaml: &str) -> Result<ServerConfig, String> {
+        let path = dir.join("config.yaml");
+        std::fs::write(&path, yaml).unwrap();
+        ServerConfig::load(Some(path.to_str().unwrap())).map_err(|e| e.to_string())
+    }
+
+    const SECRET: &str = "secret: 0123456789abcdef0123456789abcdef";
+
+    fn fixture(name: &str) -> String {
+        format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// One key verifies a token: two were taken in an order (jwk_url, secret,
+    /// public_key_file) and the other silently not read.
+    #[test]
+    fn one_key_is_set_not_two() {
+        let dir = tempfile::tempdir().unwrap();
+        let pem = format!("public_key_file: \"{}\"", fixture("test-rsa-pub.pem"));
+        let url = "jwk_url: https://idp.example/certs";
+        for (a, b, names) in [
+            (SECRET, url, "secret and jwk_url"),
+            (SECRET, pem.as_str(), "secret and public_key_file"),
+            (pem.as_str(), url, "public_key_file and jwk_url"),
+        ] {
+            let e = load_in(dir.path(), &format!("auth:\n  jwt:\n    audience: a\n    {a}\n    {b}\n")).unwrap_err();
+            assert!(e.contains(&format!("auth.jwt sets {names}: a token is verified with one key")), "{e}");
+        }
+        for one in [SECRET, url, pem.as_str()] {
+            assert!(load_in(dir.path(), &format!("auth:\n  jwt:\n    audience: a\n    {one}\n")).is_ok(), "{one}");
+        }
+    }
+
+    /// The key file is read at start: RSA, EC and Ed25519 public keys (or a
+    /// certificate) verify; a file
+    /// missing or holding no public key stops sazare, instead of every
+    /// request answering 500.
+    #[test]
+    fn the_public_key_file_is_read_at_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let with = |f: &str| format!("auth:\n  jwt:\n    audience: a\n    public_key_file: \"{f}\"\n");
+        // A certificate holds a public key, and is taken for it.
+        for ok in ["test-rsa-pub.pem", "test-ec-pub.pem", "test-ed25519-pub.pem", "test-cert.pem"] {
+            assert!(load_in(dir.path(), &with(&fixture(ok))).is_ok(), "{ok}");
+        }
+        let junk = dir.path().join("junk.pem");
+        std::fs::write(&junk, "-----BEGIN PUBLIC KEY-----\nbm90IGEga2V5\n-----END PUBLIC KEY-----\n").unwrap();
+        let e = load_in(dir.path(), &with(junk.to_str().unwrap())).unwrap_err();
+        assert!(e.contains("holds no RSA, EC or Ed25519 public key in PEM"), "{e}");
+        let e = load_in(dir.path(), &with("no-such.pem")).unwrap_err();
+        assert!(e.contains("auth.jwt.public_key_file") && e.contains("can't be read"), "{e}");
+    }
+
+    /// `/token` signs with auth.jwt.secret: auth.smart without it answered
+    /// every token request with a 500.
+    #[test]
+    fn the_token_endpoint_needs_the_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        let smart = "  smart:\n    token_endpoint: https://fhir.example/token\n";
+        let e = load_in(dir.path(), &format!("auth:\n{smart}")).unwrap_err();
+        assert!(e.contains("auth.smart (the token endpoint, /token) signs the tokens it issues with auth.jwt.secret"), "{e}");
+        let e = load_in(dir.path(), &format!("auth:\n  jwt:\n    audience: a\n    jwk_url: https://idp.example/certs\n{smart}")).unwrap_err();
+        assert!(e.contains("set auth.jwt.secret"), "{e}");
+        assert!(load_in(dir.path(), &format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n{smart}")).is_ok());
     }
 }
 
