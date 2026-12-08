@@ -244,7 +244,7 @@ fn authorize_scopes(state: &AppState, user: &AuthUser, entries: &[BundleEntry]) 
         if user.grant(rt, perm).is_none() {
             return Err(OperationOutcome::error(
                 IssueType::Forbidden,
-                format!("entry[{i}]: insufficient scope: {rt} needs the '{perm}' permission"),
+                format!("entry[{i}]: {}", crate::auth::insufficient_scope(user, rt, perm)),
             ));
         }
         crate::auth::patient_scope_may(user, &state.compartment_def, rt, perm)
@@ -300,7 +300,7 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEnt
         let rt = e.resource_type.split('?').next().unwrap_or("");
         let perm = entry_permission(e);
         if user.grant(rt, perm).is_none() {
-            return Err(deny(i, format!("insufficient scope: {rt} needs the '{perm}' permission")).into());
+            return Err(deny(i, crate::auth::insufficient_scope(user, rt, perm)).into());
         }
         patient_scope_may(user, &state.compartment_def, rt, perm).map_err(|m| deny(i, m))?;
         let writes = !matches!(perm, 'r' | 's');

@@ -44,6 +44,8 @@ use tokio::sync::Mutex;
 
 const ADMIN_KEY: &str = "admin-key-for-tests";
 const JWT_SECRET: &str = "jwt-secret-for-tests";
+const BASIC_USERNAME: &str = "ops";
+const BASIC_PASSWORD: &str = "ops-password-for-tests";
 
 fn config() -> ServerConfig {
     sazare_server::config::read_yaml(&format!(
@@ -127,6 +129,19 @@ fn jwt(scope: &str, patient: Option<&str>) -> String {
     .unwrap()
 }
 
+/// The Authorization header `tok` sends, if any.
+fn credential(tok: &Token) -> Option<String> {
+    use base64::Engine as _;
+    match tok.scopes? {
+        "" if tok.basic => Some(format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode(format!("{BASIC_USERNAME}:{BASIC_PASSWORD}"))
+        )),
+        "" => Some(format!("Bearer {ADMIN_KEY}")),
+        s => Some(format!("Bearer {}", jwt(s, tok.patient))),
+    }
+}
+
 // ---- the policy -------------------------------------------------------------
 
 /// A token as the policy sees it.
@@ -136,37 +151,41 @@ struct Token {
     /// None: no credentials. Some(""): the operator API key.
     scopes: Option<&'static str>,
     patient: Option<&'static str>,
+    /// With `scopes: Some("")`: the operator is a Basic user, not an API key.
+    basic: bool,
 }
 
-const NO_CREDENTIALS: Token = Token { name: "none", scopes: None, patient: None };
-const OPERATOR: Token = Token { name: "api key", scopes: Some(""), patient: None };
+const NO_CREDENTIALS: Token = Token { name: "none", scopes: None, patient: None, basic: false };
+const OPERATOR: Token = Token { name: "api key", scopes: Some(""), patient: None, basic: false };
+const BASIC_USER: Token = Token { name: "basic user", scopes: Some(""), patient: None, basic: true };
 
 const TOKENS: &[Token] = &[
     NO_CREDENTIALS,
     OPERATOR,
-    Token { name: "system/*.rs", scopes: Some("system/*.rs"), patient: None },
-    Token { name: "system/*.cruds", scopes: Some("system/*.cruds"), patient: None },
-    Token { name: "system/*.read (v1)", scopes: Some("system/*.read"), patient: None },
-    Token { name: "user/Observation.rs", scopes: Some("user/Observation.rs"), patient: None },
-    Token { name: "patient/*.rs p1", scopes: Some("patient/*.rs"), patient: Some("p1") },
-    Token { name: "patient/*.read p1 (v1)", scopes: Some("patient/*.read"), patient: Some("p1") },
-    Token { name: "patient/*.cruds p1", scopes: Some("patient/*.cruds"), patient: Some("p1") },
-    Token { name: "patient/*.read+write p1 (v1)", scopes: Some("patient/*.read patient/*.write"), patient: Some("p1") },
-    Token { name: "patient/Observation.rs p1", scopes: Some("patient/Observation.rs"), patient: Some("p1") },
-    Token { name: "patient/Observation.cruds p1", scopes: Some("patient/Observation.cruds"), patient: Some("p1") },
-    Token { name: "patient/*.cruds, no patient", scopes: Some("patient/*.cruds"), patient: None },
-    Token { name: "patient/Observation.rs?category= p1", scopes: Some("patient/Observation.rs?category=laboratory"), patient: Some("p1") },
-    Token { name: "patient/*.cruds + user/Practitioner.rs p1", scopes: Some("patient/*.cruds user/Practitioner.rs"), patient: Some("p1") },
+    BASIC_USER,
+    Token { name: "system/*.rs", scopes: Some("system/*.rs"), patient: None, basic: false },
+    Token { name: "system/*.cruds", scopes: Some("system/*.cruds"), patient: None, basic: false },
+    Token { name: "system/*.read (v1)", scopes: Some("system/*.read"), patient: None, basic: false },
+    Token { name: "user/Observation.rs", scopes: Some("user/Observation.rs"), patient: None, basic: false },
+    Token { name: "patient/*.rs p1", scopes: Some("patient/*.rs"), patient: Some("p1"), basic: false },
+    Token { name: "patient/*.read p1 (v1)", scopes: Some("patient/*.read"), patient: Some("p1"), basic: false },
+    Token { name: "patient/*.cruds p1", scopes: Some("patient/*.cruds"), patient: Some("p1"), basic: false },
+    Token { name: "patient/*.read+write p1 (v1)", scopes: Some("patient/*.read patient/*.write"), patient: Some("p1"), basic: false },
+    Token { name: "patient/Observation.rs p1", scopes: Some("patient/Observation.rs"), patient: Some("p1"), basic: false },
+    Token { name: "patient/Observation.cruds p1", scopes: Some("patient/Observation.cruds"), patient: Some("p1"), basic: false },
+    Token { name: "patient/*.cruds, no patient", scopes: Some("patient/*.cruds"), patient: None, basic: false },
+    Token { name: "patient/Observation.rs?category= p1", scopes: Some("patient/Observation.rs?category=laboratory"), patient: Some("p1"), basic: false },
+    Token { name: "patient/*.cruds + user/Practitioner.rs p1", scopes: Some("patient/*.cruds user/Practitioner.rs"), patient: Some("p1"), basic: false },
     // One SMART v2 letter each: a permission taken for another shows here.
-    Token { name: "patient/*.c p1", scopes: Some("patient/*.c"), patient: Some("p1") },
-    Token { name: "patient/*.r p1", scopes: Some("patient/*.r"), patient: Some("p1") },
-    Token { name: "patient/*.u p1", scopes: Some("patient/*.u"), patient: Some("p1") },
-    Token { name: "patient/*.d p1", scopes: Some("patient/*.d"), patient: Some("p1") },
-    Token { name: "patient/*.s p1", scopes: Some("patient/*.s"), patient: Some("p1") },
-    Token { name: "system/*.s", scopes: Some("system/*.s"), patient: None },
-    Token { name: "system/*.u", scopes: Some("system/*.u"), patient: None },
+    Token { name: "patient/*.c p1", scopes: Some("patient/*.c"), patient: Some("p1"), basic: false },
+    Token { name: "patient/*.r p1", scopes: Some("patient/*.r"), patient: Some("p1"), basic: false },
+    Token { name: "patient/*.u p1", scopes: Some("patient/*.u"), patient: Some("p1"), basic: false },
+    Token { name: "patient/*.d p1", scopes: Some("patient/*.d"), patient: Some("p1"), basic: false },
+    Token { name: "patient/*.s p1", scopes: Some("patient/*.s"), patient: Some("p1"), basic: false },
+    Token { name: "system/*.s", scopes: Some("system/*.s"), patient: None, basic: false },
+    Token { name: "system/*.u", scopes: Some("system/*.u"), patient: None, basic: false },
     // u reaching everything, c the patient's only: creating by PUT takes both.
-    Token { name: "user/Observation.u + patient/Observation.c p1", scopes: Some("user/Observation.u patient/Observation.c"), patient: Some("p1") },
+    Token { name: "user/Observation.u + patient/Observation.c p1", scopes: Some("user/Observation.u patient/Observation.c"), patient: Some("p1"), basic: false },
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -377,10 +396,8 @@ fn cases() -> Vec<Case> {
 async fn send(base: &str, tok: &Token, case: &Case) -> u16 {
     let c = reqwest::Client::new();
     let mut req = c.request(case.method.clone(), format!("{base}{}", case.path));
-    match tok.scopes {
-        None => {}
-        Some("") => req = req.bearer_auth(ADMIN_KEY),
-        Some(s) => req = req.bearer_auth(jwt(s, tok.patient)),
+    if let Some(a) = credential(tok) {
+        req = req.header("Authorization", a);
     }
     if let Some(b) = &case.body {
         let ct = if case.method == reqwest::Method::PATCH { "application/json-patch+json" } else { "application/fhir+json" };
@@ -511,10 +528,8 @@ fn entries(b: &Value) -> Vec<(String, String)> {
 async fn search(base: &str, tok: &Token, s: &Search) -> (u16, Value) {
     let c = reqwest::Client::new();
     let mut req = c.request(s.method.clone(), format!("{base}{}", s.path));
-    match tok.scopes {
-        None => {}
-        Some("") => req = req.bearer_auth(ADMIN_KEY),
-        Some(sc) => req = req.bearer_auth(jwt(sc, tok.patient)),
+    if let Some(a) = credential(tok) {
+        req = req.header("Authorization", a);
     }
     if s.method == reqwest::Method::POST {
         req = req.header("Content-Type", "application/x-www-form-urlencoded").body(s.body.as_ref().map(|b| b.to_string()).unwrap_or_default());
@@ -533,7 +548,8 @@ async fn every_search_shows_what_the_policy_lets_the_token_see() {
     let all_obs = &searches()[0];
     let keys = |b: &Value| { let mut k: Vec<String> = entries(b).into_iter().map(|(k, _)| k).collect(); k.sort(); k };
     assert_eq!(keys(&search(&server.base, &OPERATOR, all_obs).await.1), ["Observation/o-p1", "Observation/o-p2"]);
-    assert_eq!(keys(&search(&server.base, &TOKENS[6], all_obs).await.1), ["Observation/o-p1"], "{}", TOKENS[6].name);
+    let patient_token = TOKENS.iter().find(|t| t.name == "patient/*.rs p1").unwrap();
+    assert_eq!(keys(&search(&server.base, patient_token, all_obs).await.1), ["Observation/o-p1"], "{}", patient_token.name);
     let mut wrong = Vec::new();
     let mut checked = 0;
     for s in searches() {
@@ -694,7 +710,7 @@ async fn a_path_written_otherwise_is_no_way_around() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let addr = base.trim_start_matches("http://");
         let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
-        let auth = auth.map(|a| format!("Authorization: Bearer {a}\r\n")).unwrap_or_default();
+        let auth = auth.map(|a| format!("Authorization: {a}\r\n")).unwrap_or_default();
         s.write_all(format!("{method} {path} HTTP/1.1\r\nHost: x\r\n{auth}Connection: close\r\n\r\n").as_bytes()).await.unwrap();
         let mut out = Vec::new();
         s.read_to_end(&mut out).await.unwrap();
@@ -704,16 +720,12 @@ async fn a_path_written_otherwise_is_no_way_around() {
     }
     let targets = [("Observation", "o-p2"), ("Observation", "o-p1"), ("Patient", "p2"), ("Practitioner", "pr1")];
     // Control: the raw request reaches the server and reads what it shows.
-    let (s, text) = raw(&base, "GET", "/Observation/o-p2", Some(ADMIN_KEY.to_string())).await;
+    let (s, text) = raw(&base, "GET", "/Observation/o-p2", Some(format!("Bearer {ADMIN_KEY}"))).await;
     assert!(s == 200 && text.contains("\"id\":\"o-p2\""), "{s} {text}");
     let mut wrong = Vec::new();
     let mut checked = 0;
     for tok in TOKENS {
-        let auth = match tok.scopes {
-            None => None,
-            Some("") => Some(ADMIN_KEY.to_string()),
-            Some(s) => Some(jwt(s, tok.patient)),
-        };
+        let auth = credential(tok);
         for (rt, id) in targets {
             let (plain, _) = raw(&base, "GET", &format!("/{rt}/{id}"), auth.clone()).await;
             let enc_type = format!("%{:02X}{}", rt.as_bytes()[0], &rt[1..]);
@@ -785,7 +797,7 @@ async fn operator_and_bulk_operations_take_the_credentials_they_say() {
     async fn raw(base: &str, method: &str, path: &str, auth: Option<String>, body: &str) -> u16 {
         let addr = base.trim_start_matches("http://");
         let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
-        let auth = auth.map(|a| format!("Authorization: Bearer {a}\r\n")).unwrap_or_default();
+        let auth = auth.map(|a| format!("Authorization: {a}\r\n")).unwrap_or_default();
         s.write_all(format!("{method} {path} HTTP/1.1\r\nHost: x\r\n{auth}Content-Type: application/fhir+ndjson\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
         let mut out = Vec::new();
         s.read_to_end(&mut out).await.unwrap();
@@ -809,11 +821,7 @@ async fn operator_and_bulk_operations_take_the_credentials_they_say() {
     let mut wrong = Vec::new();
     let mut checked = 0;
     for tok in TOKENS {
-        let auth = match tok.scopes {
-            None => None,
-            Some("") => Some(ADMIN_KEY.to_string()),
-            Some(s) => Some(jwt(s, tok.patient)),
-        };
+        let auth = credential(tok);
         for &(method, path, needs) in ops {
             let body = if path == "/$import" { "{\"resourceType\":\"Practitioner\",\"active\":true}\n" } else { "" };
             for written in [path.to_string(), path.replace('$', "%24"), format!("{path}/")] {
@@ -1025,12 +1033,10 @@ async fn the_dashboard_takes_a_basic_user_only() {
         if basic != 200 {
             wrong.push(format!("Basic user: {path} got {basic}, want 200"));
         }
-        for tok in TOKENS {
+        for tok in TOKENS.iter().filter(|t| !t.basic) {
             let mut req = c.get(&url);
-            match tok.scopes {
-                None => {}
-                Some("") => req = req.bearer_auth(ADMIN_KEY),
-                Some(s) => req = req.bearer_auth(jwt(s, tok.patient)),
+            if let Some(a) = credential(tok) {
+                req = req.header("Authorization", a);
             }
             let status = req.send().await.unwrap().status().as_u16();
             if status != 401 {
@@ -1053,9 +1059,9 @@ async fn the_dashboard_takes_a_basic_user_only() {
 async fn a_conditional_update_replaces_only_what_its_criteria_match() {
     let tokens = [
         OPERATOR,
-        Token { name: "system/*.cruds", scopes: Some("system/*.cruds"), patient: None },
-        Token { name: "system/*.us (no c)", scopes: Some("system/*.us"), patient: None },
-        Token { name: "system/*.cu (no s)", scopes: Some("system/*.cu"), patient: None },
+        Token { name: "system/*.cruds", scopes: Some("system/*.cruds"), patient: None, basic: false },
+        Token { name: "system/*.us (no c)", scopes: Some("system/*.us"), patient: None, basic: false },
+        Token { name: "system/*.cu (no s)", scopes: Some("system/*.cu"), patient: None, basic: false },
     ];
     // (criteria, what they match)
     let criteria = [("_id=nothing", "none"), ("_id=o-p1", "one"), ("status=final", "several")];
@@ -1146,11 +1152,9 @@ async fn a_conditional_create_never_duplicates_what_exists() {
                 ]}).to_string()),
             };
             req = req.header("Content-Type", "application/fhir+json");
-            req = match tok.scopes {
-                None => req,
-                Some("") => req.bearer_auth(ADMIN_KEY),
-                Some(s) => req.bearer_auth(jwt(s, tok.patient)),
-            };
+            if let Some(a) = credential(tok) {
+                req = req.header("Authorization", a);
+            }
             let r = req.send().await.unwrap();
             let status = r.status().as_u16();
             let b: Value = r.json().await.unwrap_or(Value::Null);

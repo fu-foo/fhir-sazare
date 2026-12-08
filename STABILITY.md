@@ -76,7 +76,8 @@ case group), the search comparison (`ci/search_compare.py`), and the tests under
   token can see (README, [Authorization](README.md#authorization)). Tightening this for
   a security fix is the one exception (see below). *Checked by* `authz_matrix_test.rs`
   (every token kind, interaction and target against a policy written from SMART's rules),
-  `security_test.rs`, `jwks_test.rs`.
+  `security_test.rs`, `jwks_test.rs`, `token_kinds_test.rs` (each kind of key: the tokens
+  it signed read alike, the others refused).
 
 ### Configuration
 

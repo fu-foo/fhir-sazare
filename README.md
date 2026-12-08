@@ -482,9 +482,30 @@ profile is validated against that one only.
 
 With `auth.enabled`, every request needs credentials (401 without), except `/health`,
 `/metadata`, `/.well-known/smart-configuration`, `/token`, `/$apps`, the favicon and
-static apps. A JWT is verified against `auth.jwt` (its signature, `exp` and `nbf`, `iss` when
-`issuer` is set, and `aud`, which must be `auth.jwt.audience`: set it, or sazare doesn't
-start).
+static apps. A JWT is verified against `auth.jwt` (its signature, `exp` and `nbf` with 60
+seconds' leeway for clock skew, `iss`,
+which must be there and be `issuer` when that is set, and `aud`, which must be there and
+name `auth.jwt.audience`: set it, or sazare doesn't start). One key verifies tokens: `secret`
+(HS256), `public_key_file` (an RSA, EC or Ed25519 public key or certificate, read at start)
+or `jwk_url` (the identity provider's JWKS, the key its `kid` names; without a `kid`, only a
+set of one key; a `kid` the keys held don't have makes sazare fetch them again, at most
+once every 30 seconds, so publish a new key before signing with it). Setting two is refused. The algorithms a key verifies follow from its type
+(and a JWK's `alg`), never from the token: an RSA key RS*/PS*, an EC key ES256/ES384, an
+Ed25519 key EdDSA, a secret HS256; a JWK for another `use` than `sig`, or whose `key_ops`
+leave out `verify`, verifies nothing. A token whose header names critical extensions
+(`crit`) is refused (RFC 7515: sazare understands none), and a key the header carries (`jwk`)
+is never used. When `jwk_url` can't be reached, the keys fetched are
+used while younger than a day; a token they can't judge (a `kid` they don't have, or none
+fetched) is answered 503, not 401, and isn't counted as a failed login (ten failed logins
+from one address in a minute lock it out: 429). A string that isn't a JWT is judged without
+the identity provider: 401, counted. `/token` (SMART
+Backend Services, `auth.smart`) signs what it issues with `secret`, so it needs `secret`
+set. CI signs tokens with each kind of key and checks they are read alike, and that tokens
+a key didn't sign as written are 401: `alg: none`, an HMAC made with a public key, another
+key type's algorithm, another key of the type or curve, a `kid` naming another key, a key
+in the header, claims changed after signing, `crit`, two or five parts, `exp` or `nbf`
+past the leeway, `iss` or `aud` wrong or missing
+([`token_kinds_test.rs`](sazare-server/tests/token_kinds_test.rs)).
 
 | Credentials | May |
 |---|---|
@@ -499,7 +520,8 @@ conditional update matching nothing) is a create: it needs `c` as well as `u`, b
 conditional interaction (create with `If-None-Exist` or `ifNoneExist`, update, patch, delete, a
 conditional reference) matches by searching, so it needs `s` too: without it, nothing
 would be found and a duplicate made. A scope with a query (`patient/Observation.rs?category=…`,
-SMART v2 granular) is not evaluated and grants nothing. Some operations need more than a
+SMART v2 granular) is not evaluated and grants nothing; a request it would have allowed is
+refused (403) naming it. Some operations need more than a
 type's scope: `/metrics`, `$reindex` and `$demo` an operator or a `system/*` scope that
 writes; Bulk Data `$export` an operator or a `system/*` scope that reads; `$import` one
 that creates and updates; the dashboard (`/`, `$browse`, `$status`) a Basic user.
@@ -1009,7 +1031,8 @@ changes.
 `GET /metrics` serves Prometheus metrics: requests and latency by method,
 route template and status (`sazare_http_requests_total`,
 `sazare_http_request_duration_seconds`), stored resources by type
-(`sazare_resources`), database file sizes (`sazare_database_size_bytes`),
+(`sazare_resources`), database file sizes (`sazare_database_size_bytes`), with
+`auth.jwt.jwk_url` the age of the keys verifying tokens (`sazare_jwks_age_seconds`),
 version and uptime. With auth enabled it needs operator credentials (an API
 key, a Basic user or a `system/*.write` token), since it reveals data volumes:
 

@@ -156,6 +156,18 @@ pub fn log_auth_attempt(client_ip: &str, user_id: Option<&str>, success: bool) {
     }
 }
 
+/// Credentials that couldn't be judged (`status`, a 5xx: the identity
+/// provider unreachable, the key file unreadable): neither a success nor a
+/// failed login.
+pub fn log_auth_undecided(client_ip: &str, status: u16) {
+    tracing::warn!(
+        client_ip = %client_ip,
+        status = "undecided",
+        http_status = status,
+        "Audit: Authentication could not be decided"
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

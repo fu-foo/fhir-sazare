@@ -19,21 +19,75 @@ use crate::{audit, config::ServerConfig, AppState};
 pub struct JwkCache {
     jwks: Option<JwkSet>,
     fetched_at: Option<std::time::Instant>,
+    /// When a fetch was last tried, and whether it failed.
+    tried_at: Option<std::time::Instant>,
+    failed: bool,
+    /// Held while a fetch runs: one fetch at a time, however many requests
+    /// need keys (an IdP that hangs isn't asked once per request, and tokens
+    /// with made-up `kid`s can't multiply the requests to it).
+    fetching: Arc<tokio::sync::Mutex<()>>,
+    /// Time added to every age measured (tests: [`JwkCache::age`]).
+    skew: std::time::Duration,
 }
 
 /// Cache TTL: 15 minutes
 const JWK_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+/// How long keys are still used when the identity provider can't be reached
+/// to fetch them again (stale-if-error): a short outage leaves tokens with
+/// known `kid`s working. Past it, nothing is used that old.
+const JWK_STALE_LIMIT: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Clock skew allowed on `exp` and `nbf`: a token expired 30 seconds ago
+/// still passes, one expired 90 seconds ago doesn't.
+pub const JWT_LEEWAY_SECS: u64 = 60;
 
 impl JwkCache {
     pub fn new() -> Self {
         Self::default()
     }
 
+    fn since(&self, t: Option<std::time::Instant>) -> Option<std::time::Duration> {
+        t.map(|t| t.elapsed() + self.skew)
+    }
+
     fn is_expired(&self) -> bool {
-        match self.fetched_at {
-            Some(t) => t.elapsed() > JWK_CACHE_TTL,
-            None => true,
+        self.since(self.fetched_at).is_none_or(|d| d > JWK_CACHE_TTL)
+    }
+
+    fn tried_recently(&self) -> bool {
+        self.since(self.tried_at).is_some_and(|d| d < JWK_MIN_REFRESH)
+    }
+
+    /// The keys held, if they may be used without fetching: fresh, and
+    /// (for a forced refresh) fetched just now.
+    fn fresh(&self, refresh: bool) -> Option<JwkSet> {
+        let ok = !self.is_expired() && (!refresh || (self.tried_recently() && !self.failed));
+        self.jwks.clone().filter(|_| ok)
+    }
+
+    /// The keys held when they can't be fetched now: younger than
+    /// [`JWK_STALE_LIMIT`], and not for a forced refresh (a `kid` they don't
+    /// have can't be judged without the IdP).
+    fn stale(&self, refresh: bool, why: String) -> Result<JwkSet, String> {
+        match (&self.jwks, self.since(self.fetched_at)) {
+            (Some(jwks), Some(age)) if !refresh && age < JWK_STALE_LIMIT => Ok(jwks.clone()),
+            _ => Err(why),
         }
+    }
+
+    /// Seconds since keys were last fetched, if ever (`/metrics`): how old
+    /// the keys in use are while the IdP can't be reached.
+    pub fn age_secs(&self) -> Option<u64> {
+        self.since(self.fetched_at).map(|d| d.as_secs())
+    }
+
+    /// Tests: make everything held `by` older, as time passing would. A skew
+    /// on the ages measured, not `Instant` arithmetic, which can't go back
+    /// past the system's start on macOS and Windows.
+    #[cfg(feature = "test-hooks")]
+    pub fn age(&mut self, by: std::time::Duration) {
+        self.skew += by;
     }
 }
 
@@ -42,49 +96,129 @@ impl JwkCache {
 /// the IdP rotated keys), at most once per [`JWK_MIN_REFRESH`] so tokens with
 /// made-up `kid`s can't make the server hammer the IdP.
 ///
-/// The fetch runs without holding the cache lock, with the shared client's
-/// timeouts: a slow IdP delays only the requests that need fresh keys.
+/// One fetch runs at a time (`fetching`); a request arriving meanwhile uses
+/// the keys held (unless it forces a refresh) or waits for that fetch and
+/// reads its result. The fetch runs without holding the cache lock, with the
+/// shared client's timeouts.
+///
+/// When a fetch fails (or one failed less than [`JWK_MIN_REFRESH`] ago, so
+/// an IdP that is down isn't asked on every request), the keys held are
+/// used while younger than [`JWK_STALE_LIMIT`]. A set with no key that
+/// verifies signatures (`{"keys": []}`, as some IdPs answer in maintenance)
+/// is a failed fetch: it doesn't replace the keys held. The log says when
+/// fetching starts failing and when it works again, not on every request.
 async fn get_jwks(
     jwk_url: &str,
     cache: &RwLock<JwkCache>,
     refresh: bool,
 ) -> Result<JwkSet, String> {
-    {
+    let lock = {
         let c = cache.read().await;
-        let recently = c.fetched_at.is_some_and(|t| t.elapsed() < JWK_MIN_REFRESH);
-        if let Some(ref jwks) = c.jwks
-            && (!c.is_expired() && (!refresh || recently))
-        {
-            return Ok(jwks.clone());
+        if let Some(jwks) = c.fresh(refresh) {
+            return Ok(jwks);
+        }
+        c.fetching.clone()
+    };
+    let _fetching = match lock.try_lock() {
+        Ok(g) => g,
+        Err(_) => {
+            // Another request is fetching.
+            if !refresh
+                && let Ok(jwks) = cache.read().await.stale(false, String::new())
+            {
+                return Ok(jwks);
+            }
+            lock.lock().await
+        }
+    };
+    {
+        // What the fetch that ran meanwhile (if any) left.
+        let c = cache.read().await;
+        if let Some(jwks) = c.fresh(refresh) {
+            return Ok(jwks);
+        }
+        if c.tried_recently() && c.failed {
+            return c.stale(refresh, format!("fetching {jwk_url} failed less than {}s ago", JWK_MIN_REFRESH.as_secs()));
         }
     }
 
-    let jwks: JwkSet = crate::http_client()
-        .get(jwk_url)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to fetch JWK from {}: {}", jwk_url, e))?
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse JWK response: {}", e))?;
+    let fetched: Result<JwkSet, String> = async {
+        let jwks: JwkSet = crate::http_client()
+            .get(jwk_url)
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| format!("Failed to fetch JWK from {}: {}", jwk_url, e))?
+            .json()
+            .await
+            .map_err(|e| format!("Failed to parse JWK response: {}", e))?;
+        if !jwks.keys.iter().any(|k| !crate::smart::allowed_algorithms(k).is_empty()) {
+            return Err(format!("{jwk_url} answered a key set with no key that verifies signatures"));
+        }
+        Ok(jwks)
+    }
+    .await;
 
     let mut c = cache.write().await;
-    c.jwks = Some(jwks.clone());
-    c.fetched_at = Some(std::time::Instant::now());
-    Ok(jwks)
+    let now = std::time::Instant::now();
+    c.tried_at = Some(now);
+    match fetched {
+        Ok(jwks) => {
+            if c.failed {
+                tracing::warn!("JWKS from {jwk_url} fetched again");
+            }
+            c.failed = false;
+            c.jwks = Some(jwks.clone());
+            c.fetched_at = Some(now);
+            c.skew = std::time::Duration::ZERO;
+            Ok(jwks)
+        }
+        Err(e) => {
+            if !c.failed {
+                match c.age_secs() {
+                    Some(age) => tracing::warn!(
+                        "JWKS from {jwk_url} can't be fetched ({e}); using the keys fetched {age}s ago \
+                         until they are a day old (sazare_jwks_age_seconds)"
+                    ),
+                    None => tracing::warn!("JWKS from {jwk_url} can't be fetched ({e}); no keys held"),
+                }
+            }
+            c.failed = true;
+            c.stale(refresh, e)
+        }
+    }
 }
 
-/// The PEM of `public_key_file`, read once (not on every request).
-fn read_key_file(path: &str) -> std::io::Result<Vec<u8>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>> =
-        std::sync::OnceLock::new();
+/// The key in `public_key_file` and the algorithms it verifies, read once
+/// (not on every request), and at start (`ServerConfig::load`), so a file
+/// that can't be used stops sazare instead of failing every request. An RSA
+/// key verifies RS*/PS*, an EC key ES256/ES384 (the curve decides which
+/// verifies), an Ed25519 key EdDSA; a certificate is taken for its key: as for a JWK
+/// ([`crate::smart::allowed_algorithms`]), from the key's type, never from a
+/// token's header.
+pub fn public_key(path: &str) -> Result<(DecodingKey, Vec<Algorithm>), String> {
+    type Cache = std::collections::HashMap<String, (DecodingKey, Vec<Algorithm>)>;
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
-    if let Some(pem) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
-        return Ok(pem.clone());
+    if let Some(k) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
+        return Ok(k.clone());
     }
-    let pem = std::fs::read(path)?;
-    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_string(), pem.clone());
-    Ok(pem)
+    let pem = std::fs::read(path).map_err(|e| format!("auth.jwt.public_key_file ({path}) can't be read: {e}"))?;
+    use Algorithm::*;
+    let key = if let Ok(k) = DecodingKey::from_rsa_pem(&pem) {
+        (k, vec![RS256, RS384, RS512, PS256, PS384, PS512])
+    } else if let Ok(k) = DecodingKey::from_ec_pem(&pem) {
+        (k, vec![ES256, ES384])
+    } else if let Ok(k) = DecodingKey::from_ed_pem(&pem) {
+        (k, vec![EdDSA])
+    } else {
+        return Err(format!(
+            "auth.jwt.public_key_file ({path}) holds no RSA, EC or Ed25519 public key in PEM \
+             (-----BEGIN PUBLIC KEY----- or -----BEGIN CERTIFICATE-----)"
+        ));
+    };
+    cache.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_string(), key.clone());
+    Ok(key)
 }
 
 /// Minimum time between forced JWKS refreshes.
@@ -210,6 +344,35 @@ fn parse_scope(scope: &str) -> Option<Scope> {
     Some(Scope { context, resource_type: rt.to_string(), perms })
 }
 
+/// Why `user` may not use `perm` on `resource_type`: the permission it needs,
+/// and the token's scopes that would have given it but for a query (SMART v2
+/// granular scopes, not evaluated): saying they grant nothing, not leaving
+/// the client to guess why a scope it holds didn't count.
+pub fn insufficient_scope(user: &AuthUser, resource_type: &str, perm: char) -> String {
+    let mut msg = format!("Insufficient scope: {resource_type} needs the '{perm}' permission");
+    let granular: Vec<&str> = user
+        .scopes
+        .iter()
+        .filter(|s| {
+            s.split_once('?').is_some_and(|(base, _)| {
+                parse_scope(base).is_some_and(|b| {
+                    (b.resource_type == "*" || b.resource_type == resource_type) && b.perms.contains(perm)
+                })
+            })
+        })
+        .map(String::as_str)
+        .collect();
+    if !granular.is_empty() {
+        msg.push_str(&format!(
+            "; {} narrow{} access with a query (a SMART v2 granular scope), which sazare doesn't evaluate: \
+             such a scope grants nothing",
+            granular.join(", "),
+            if granular.len() == 1 { "s" } else { "" }
+        ));
+    }
+    msg
+}
+
 fn is_in_order_subset(s: &str, of: &str) -> bool {
     let mut rest = of.chars();
     s.chars().all(|c| rest.by_ref().any(|o| o == c))
@@ -304,7 +467,16 @@ pub async fn auth_middleware(
         return Err((StatusCode::TOO_MANY_REQUESTS, axum::Json(outcome)).into_response());
     }
     let ip_str = client_ip.map(|ip| ip.to_string()).unwrap_or_else(|| "unknown".to_string());
+    // A credential refused counts toward the lockout. One that couldn't be
+    // judged (5xx: the identity provider unreachable, the key file
+    // unreadable) doesn't, and isn't logged as a failed login: it is no
+    // sign of guessing, and counting it locked out every user behind one
+    // proxy address, valid tokens and all, while the IdP was down.
     let fail = |resp: Response| -> Response {
+        if resp.status().is_server_error() {
+            audit::log_auth_undecided(&ip_str, resp.status().as_u16());
+            return resp;
+        }
         audit::log_auth_attempt(&ip_str, None, false);
         if let Some(ip) = client_ip {
             failed_logins::record(ip);
@@ -402,9 +574,7 @@ pub async fn auth_middleware(
         let path = request.uri().path().to_string();
         if let Some((resource_type, perm)) = extract_resource_action(&method, &path) {
             if auth_user.grant(&resource_type, perm).is_none() {
-                let outcome = OperationOutcome::forbidden(format!(
-                    "Insufficient scope: {resource_type} needs the '{perm}' permission"
-                ));
+                let outcome = OperationOutcome::forbidden(insufficient_scope(&auth_user, &resource_type, perm));
                 return Err((StatusCode::FORBIDDEN, axum::Json(outcome)).into_response());
             }
             if let Err(msg) = patient_scope_may(&auth_user, &state.compartment_def, &resource_type, perm) {
@@ -460,20 +630,24 @@ async fn authenticate_jwt(
     token: &str,
     jwk_cache: &RwLock<JwkCache>,
 ) -> Result<AuthUser, Response> {
+    // What the token is, before any key is fetched: a string that isn't a
+    // JWT (an API key guessed, say) is refused (401, counted toward the
+    // lockout) whether or not the identity provider can be reached.
+    let header = jwt_header(token)?;
+
     // Determine decoding key and algorithm
-    let (decoding_key, algorithm) = if let Some(ref jwk_url) = jwt_settings.jwk_url {
+    let (decoding_key, algorithms) = if let Some(ref jwk_url) = jwt_settings.jwk_url {
         // JWK URL mode: fetch keys from external IdP
+        // The identity provider can't be reached: the token can't be judged
+        // now, which is neither the token's fault (401) nor sazare's (500).
         let fetch_failed = |e: String| {
-            let outcome = OperationOutcome::storage_error(e);
-            (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(outcome)).into_response()
+            let outcome = OperationOutcome::error(
+                sazare_core::operation_outcome::IssueType::Transient,
+                format!("The token's keys (auth.jwt.jwk_url) can't be had now: {e}"),
+            );
+            (StatusCode::SERVICE_UNAVAILABLE, axum::Json(outcome)).into_response()
         };
         let mut jwks = get_jwks(jwk_url, jwk_cache, false).await.map_err(fetch_failed)?;
-
-        // Decode JWT header to get kid
-        let header = jsonwebtoken::decode_header(token).map_err(|e| {
-            let outcome = OperationOutcome::unauthorized(format!("Invalid JWT header: {}", e));
-            (StatusCode::UNAUTHORIZED, axum::Json(outcome)).into_response()
-        })?;
 
         // A token naming a kid gets exactly that key — refetching once if the
         // cache predates a key rotation. Only a token without a kid may use
@@ -498,34 +672,24 @@ async fn authenticate_jwt(
             (StatusCode::UNAUTHORIZED, axum::Json(outcome)).into_response()
         })?;
 
-        let alg = jwk
-            .common
-            .key_algorithm
-            .and_then(|a| match a {
-                jsonwebtoken::jwk::KeyAlgorithm::RS256 => Some(Algorithm::RS256),
-                jsonwebtoken::jwk::KeyAlgorithm::RS384 => Some(Algorithm::RS384),
-                jsonwebtoken::jwk::KeyAlgorithm::RS512 => Some(Algorithm::RS512),
-                jsonwebtoken::jwk::KeyAlgorithm::ES256 => Some(Algorithm::ES256),
-                jsonwebtoken::jwk::KeyAlgorithm::ES384 => Some(Algorithm::ES384),
-                _ => None,
-            })
-            .unwrap_or(Algorithm::RS256);
-
-        (key, alg)
+        // From the key's type (and its `alg`), as for a client's assertion:
+        // an EC key without `alg` verifies ES256, not RS256 as assumed before.
+        let algs = crate::smart::allowed_algorithms(jwk);
+        if algs.is_empty() {
+            let outcome = OperationOutcome::unauthorized(
+                "The JWK for the token's kid verifies no signature algorithm sazare accepts \
+                 (a symmetric key, an unsupported curve, or an `alg` outside the key's type)",
+            );
+            return Err((StatusCode::UNAUTHORIZED, axum::Json(outcome)).into_response());
+        }
+        (key, algs)
     } else if let Some(ref secret) = jwt_settings.secret {
-        (DecodingKey::from_secret(secret.as_bytes()), Algorithm::HS256)
+        (DecodingKey::from_secret(secret.as_bytes()), vec![Algorithm::HS256])
     } else if let Some(ref key_file) = jwt_settings.public_key_file {
-        let pem = read_key_file(key_file).map_err(|e| {
-            let outcome =
-                OperationOutcome::storage_error(format!("Failed to read public key file: {}", e));
+        public_key(key_file).map_err(|e| {
+            let outcome = OperationOutcome::storage_error(e);
             (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(outcome)).into_response()
-        })?;
-        let key = DecodingKey::from_rsa_pem(&pem).map_err(|e| {
-            let outcome =
-                OperationOutcome::storage_error(format!("Invalid public key: {}", e));
-            (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(outcome)).into_response()
-        })?;
-        (key, Algorithm::RS256)
+        })?
     } else {
         let outcome = OperationOutcome::storage_error(
             "JWT is configured but no secret, public_key_file, or jwk_url is set",
@@ -534,19 +698,31 @@ async fn authenticate_jwt(
     };
 
     // Build validation
-    let mut validation = Validation::new(algorithm);
-    // A token not yet valid (`nbf` in the future) is refused too.
+    // The token's `alg` must be one of these (`decode` refuses others).
+    let mut validation = Validation::new(algorithms[0]);
+    validation.algorithms = algorithms;
+    // A token not yet valid (`nbf` in the future) is refused too; both with
+    // the leeway stated, not the library's default left implicit.
     validation.validate_nbf = true;
+    validation.leeway = JWT_LEEWAY_SECS;
 
+    // `iss` and `aud`, when set, are required, not only checked when there:
+    // the library compares a claim a token carries and passes one it
+    // leaves out, so a token without `aud` (issued for no service in
+    // particular, or for another by an IdP that leaves it out) was accepted.
+    let mut required = vec!["exp"];
     if let Some(ref issuer) = jwt_settings.issuer {
         validation.set_issuer(&[issuer]);
+        required.push("iss");
     }
 
     if let Some(ref audience) = jwt_settings.audience {
         validation.set_audience(&[audience]);
+        required.push("aud");
     } else {
         validation.validate_aud = false;
     }
+    validation.set_required_spec_claims(&required);
 
     let token_data: TokenData<JwtClaims> =
         jsonwebtoken::decode(token, &decoding_key, &validation).map_err(|e| {
@@ -569,6 +745,36 @@ async fn authenticate_jwt(
     let mut auth_user = AuthUser::with_scopes(user_id, AuthType::Jwt, scopes);
     auth_user.patient_id = token_data.claims.patient;
     Ok(auth_user)
+}
+
+/// The header of a signed JWT (three parts: a JWE's five, or anything else,
+/// is not one), read once. A header naming critical extensions (`crit`) is
+/// refused: RFC 7515 §4.1.11 says a recipient that doesn't understand one
+/// MUST refuse the token, and sazare understands none (the library ignores
+/// the header). Keys a header carries (`jwk`, `jku`, `x5u`, `x5c`) are never
+/// used: the key is the configured one.
+#[allow(clippy::result_large_err)]
+fn jwt_header(token: &str) -> Result<jsonwebtoken::Header, Response> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let refuse = |why: String| {
+        let outcome = OperationOutcome::unauthorized(why);
+        (StatusCode::UNAUTHORIZED, axum::Json(outcome)).into_response()
+    };
+    if token.split('.').count() != 3 {
+        return Err(refuse("Not a signed JWT (three parts separated by '.')".to_string()));
+    }
+    let raw: Option<serde_json::Value> = token
+        .split('.')
+        .next()
+        .and_then(|h| URL_SAFE_NO_PAD.decode(h).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    if raw.as_ref().is_some_and(|h| h.get("crit").is_some()) {
+        return Err(refuse(
+            "The token's header names critical extensions (crit), which sazare doesn't understand (RFC 7515 §4.1.11)"
+                .to_string(),
+        ));
+    }
+    jsonwebtoken::decode_header(token).map_err(|e| refuse(format!("Invalid JWT header: {e}")))
 }
 
 /// Whether a request carrying Basic credentials may be another page's doing,

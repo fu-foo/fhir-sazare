@@ -30,12 +30,39 @@ const JWT_BEARER: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer
 /// would widen the replay window, so we reject it.
 const ASSERTION_MAX_LIFETIME_SECS: u64 = 300;
 
-/// Signature algorithms acceptable for a given JWK, derived from the *key type*
-/// — never from the attacker-controlled JWT header. This is the defense against
+/// Signature algorithms a JWK may verify, derived from the *key type* — never
+/// from the attacker-controlled JWT header — and narrowed to the key's `alg`
+/// when it names one (RFC 7517 §4.4); nothing for a key not meant to verify. This is the defense against
 /// algorithm-confusion: an asymmetric key can only ever verify with its own
-/// asymmetric algorithm family, so a forged `alg=HS256` assertion (HMAC'd with
-/// the public key bytes) is rejected because HS* is never in this set.
-fn allowed_algorithms(jwk: &jsonwebtoken::jwk::Jwk) -> Vec<Algorithm> {
+/// asymmetric algorithm family, so a forged `alg=HS256` token (HMAC'd with the
+/// public key bytes) is rejected because HS* is never in this set. One rule
+/// for every key sazare verifies with: a client's assertion here, an access
+/// token from `auth.jwt.jwk_url` in `auth`.
+pub(crate) fn allowed_algorithms(jwk: &jsonwebtoken::jwk::Jwk) -> Vec<Algorithm> {
+    use jsonwebtoken::jwk::{KeyOperations, PublicKeyUse};
+    // A key published for another use (`use: enc`), or whose `key_ops`
+    // leave out `verify`, verifies nothing (RFC 7517 §4.2, §4.3).
+    if jwk.common.public_key_use.as_ref().is_some_and(|u| *u != PublicKeyUse::Signature)
+        || jwk.common.key_operations.as_ref().is_some_and(|ops| !ops.contains(&KeyOperations::Verify))
+    {
+        return Vec::new();
+    }
+    let by_type = algorithms_of_key_type(jwk);
+    match jwk.common.key_algorithm {
+        None => by_type,
+        // `alg` names one algorithm; one outside the key's family (HS256 on an
+        // RSA key, an encryption algorithm) leaves nothing.
+        Some(named) => named
+            .to_string()
+            .parse::<Algorithm>()
+            .ok()
+            .filter(|a| by_type.contains(a))
+            .into_iter()
+            .collect(),
+    }
+}
+
+fn algorithms_of_key_type(jwk: &jsonwebtoken::jwk::Jwk) -> Vec<Algorithm> {
     use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve};
     match &jwk.algorithm {
         AlgorithmParameters::RSA(_) => vec![
@@ -280,7 +307,9 @@ async fn issue_token(state: Arc<AppState>, req: TokenRequest) -> Response {
         );
     };
     validation.set_audience(&[aud]);
-    validation.set_required_spec_claims(&["exp"]);
+    // Required, not only compared when there: an assertion without `aud`
+    // (made for no server in particular) was accepted.
+    validation.set_required_spec_claims(&["exp", "aud"]);
     validation.validate_nbf = true;
     let assertion_claims = match jsonwebtoken::decode::<Value>(assertion, &decoding_key, &validation) {
         Ok(data) => data.claims,

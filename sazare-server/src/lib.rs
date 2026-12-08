@@ -322,7 +322,8 @@ pub fn visible_upto(
         && user.grant(resource_type, 's').is_none()
     {
         return Err(MatchError::NoSearch(format!(
-            "Insufficient scope: a conditional interaction searches {resource_type}, which needs the 's' permission"
+            "A conditional interaction searches {resource_type}. {}",
+            auth::insufficient_scope(user, resource_type, 's')
         )));
     }
     // A match needs a criterion: a query of result parameters only (`_count`,

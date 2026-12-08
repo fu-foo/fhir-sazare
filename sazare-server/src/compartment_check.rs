@@ -207,7 +207,8 @@ pub fn check_put_creates(
         return Err((
             StatusCode::FORBIDDEN,
             Json(json!(OperationOutcome::forbidden(format!(
-                "Insufficient scope: this PUT would create a {resource_type}, which needs the 'c' permission"
+                "This PUT would create a {resource_type}. {}",
+                crate::auth::insufficient_scope(user, resource_type, 'c')
             )))),
         ));
     }
