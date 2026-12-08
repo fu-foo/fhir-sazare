@@ -203,7 +203,7 @@ docker run -p 8080:8080 -v sazare-data:/data --log-opt max-size=50m --log-opt ma
 `-e TZ=Asia/Tokyo` (your zone) so that `meta.lastUpdated` is written in local time: a
 container's zone is UTC otherwise (see Dates and time zones, below).
 
-Tags: `latest` is the newest release, `0.31` the newest 0.31.x, `0.31.0` exactly that
+Tags: `latest` is the newest release, `0.32` the newest 0.32.x, `0.32.0` exactly that
 release, and `edge` the newest `main` (unreleased).
 
 `start` runs the server in the background and returns once it is up;
@@ -460,7 +460,7 @@ random key, shows it once and prints the `key_sha256` line; `sazare-server auth
 hash-password <user>` asks for a password and prints an Argon2id `password_hash` (piped,
 it reads the first line of stdin); `sazare-server auth hash-key <name>` does the same for
 a key you already have, printing its `key_sha256`. With Docker: `docker run --rm -i --entrypoint
-sazare-server ghcr.io/fu-foo/fhir-sazare:0.31 auth hash-password <user>` (the image of
+sazare-server ghcr.io/fu-foo/fhir-sazare:0.32 auth hash-password <user>` (the image of
 your version; CI runs these commands in the image). A plain `key:` or
 `password:` is refused at startup, with how to write it hashed.
 

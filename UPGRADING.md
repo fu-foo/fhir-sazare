@@ -48,6 +48,23 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.32.0
+
+- **Nothing on disk changes from 0.31.0.** What is stored is served as it was.
+- **config.yaml: what may stop sazare from starting.** With `auth.smart`, its token
+  endpoint must be an absolute http(s) URL: `auth.smart.token_endpoint`, or
+  `auth.jwt.issuer` + `/token` (an issuer that isn't a URL, such as `sazare`, no longer
+  does; set `auth.smart.token_endpoint` to the URL clients reach `/token` at). Without
+  either, `/token` refused every request.
+- **Answers that change:**
+  - `/.well-known/smart-configuration` lists only what `/token` does (no authorization
+    endpoint, `launch-standalone` or PKCE), and is **404 without `auth.smart`**. With an
+    external identity provider, serve its configuration at that path yourself (a reverse
+    proxy; README) if SMART clients should find it there.
+  - The CapabilityStatement's `oauth-uris` names only `/token`'s URL.
+  - With Basic credentials, a link followed from another site opens only the dashboard's
+    pages (`/`, `$browse`, `/ui/…`); one to the API is 403.
+
 ### To 0.31.0
 
 - **Nothing on disk changes from 0.30.1.** What is stored is served as it was.

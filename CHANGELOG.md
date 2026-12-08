@@ -4,7 +4,7 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
-## Unreleased
+## 0.32.0 — 2026-12-08
 
 ### Behavior changes
 - **`/.well-known/smart-configuration` says what sazare does, nothing guessed.** With
