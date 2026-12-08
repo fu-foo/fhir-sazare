@@ -77,24 +77,29 @@ pub(crate) fn assertion_algorithms() -> Vec<Algorithm> {
 
 /// The URL of this server's token endpoint, the `aud` a client assertion
 /// must name: `auth.smart.token_endpoint`, else `<auth.jwt.issuer>/token`
-/// (a trailing `/` of the issuer dropped). `None` without `auth.smart` (no
-/// `/token`); with it, the configuration is refused at start unless this is
-/// an absolute http(s) URL ([`token_endpoint_problem`]).
+/// (a trailing `/` of the issuer dropped), in the URL's normal form
+/// (`HTTPS://Fhir.Example:443/token` is `https://fhir.example/token`), the one
+/// published and compared. `None` without `auth.smart` (no `/token`); with it,
+/// the configuration is refused at start unless this is an absolute http(s)
+/// URL with no query, fragment or credentials ([`token_endpoint_problem`]).
 pub fn token_endpoint(config: &crate::config::ServerConfig) -> Option<String> {
     let smart = config.auth.smart.as_ref()?;
-    smart.token_endpoint.clone().or_else(|| {
+    let url = smart.token_endpoint.clone().or_else(|| {
         config
             .auth
             .jwt
             .as_ref()
             .and_then(|j| j.issuer.as_ref())
             .map(|i| format!("{}/token", i.trim_end_matches('/')))
-    })
+    })?;
+    Some(reqwest::Url::parse(&url).map(String::from).unwrap_or(url))
 }
 
 /// Why the token endpoint (with `auth.smart`) can't be used, if it can't:
-/// unknown, or not an absolute http(s) URL (an issuer needn't be a URL:
-/// `issuer: sazare` made `sazare/token`).
+/// unknown, not an absolute http(s) URL (an issuer needn't be a URL:
+/// `issuer: sazare` made `sazare/token`), or one with a query or fragment
+/// (`/token` added to `https://fhir.example/?a=b` lands in the query) or
+/// credentials (discovery, read without any, would show them).
 pub fn token_endpoint_problem(config: &crate::config::ServerConfig) -> Option<String> {
     config.auth.smart.as_ref()?;
     let Some(url) = token_endpoint(config) else {
@@ -109,13 +114,21 @@ pub fn token_endpoint_problem(config: &crate::config::ServerConfig) -> Option<St
     } else {
         "auth.jwt.issuer + /token"
     };
+    let fix = "set auth.smart.token_endpoint to the URL clients reach /token at (e.g. https://fhir.example.org/token)";
     match reqwest::Url::parse(&url) {
-        Ok(u) if matches!(u.scheme(), "http" | "https") && u.host().is_some() => None,
-        _ => Some(format!(
-            "the token endpoint ({from}: {url}) is not an absolute http(s) URL: set auth.smart.token_endpoint \
-             to the URL clients reach /token at (e.g. https://fhir.example.org/token)"
-        )),
+        Ok(u) if !matches!(u.scheme(), "http" | "https") || u.host().is_none() => {}
+        Err(_) => {}
+        Ok(u) if u.query().is_some() || u.fragment().is_some() => {
+            return Some(format!("the token endpoint ({from}: {url}) has a query or fragment: {fix}"))
+        }
+        Ok(u) if !u.username().is_empty() || u.password().is_some() => {
+            return Some(format!(
+                "the token endpoint ({from}) holds credentials, which discovery would show anyone: {fix}"
+            ))
+        }
+        Ok(_) => return None,
     }
+    Some(format!("the token endpoint ({from}: {url}) is not an absolute http(s) URL: {fix}"))
 }
 
 fn algorithms_of_key_type(jwk: &jsonwebtoken::jwk::Jwk) -> Vec<Algorithm> {

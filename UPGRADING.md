@@ -48,6 +48,17 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Next
+
+- **Nothing on disk changes from 0.32.0.**
+- **config.yaml: what may stop sazare from starting.** A token endpoint
+  (`auth.smart.token_endpoint`, or `auth.jwt.issuer` + `/token`) with a query, a fragment
+  or credentials (`user:pass@`). Set `auth.smart.token_endpoint` to the plain URL.
+- **Answers that change:** the token endpoint is written in the URL's normal form
+  (lower-case scheme and host, no default port). A client that names it in its
+  assertion's `aud` as written in an unusual form must use that normal form, which
+  discovery shows.
+
 ### To 0.32.0
 
 - **Nothing on disk changes from 0.31.0.** What is stored is served as it was.

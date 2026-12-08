@@ -1179,6 +1179,18 @@ mod jwt_key_tests {
             let e = load_in(dir.path(), &yaml).unwrap_err();
             assert!(e.contains("(auth.smart.token_endpoint: ") && e.contains("is not an absolute http(s) URL"), "{bad}: {e}");
         }
+        // `/token` added to an issuer with a query or fragment landed in it,
+        // and passed as a URL.
+        for (issuer, said) in [("https://fhir.example/?a=b", "?a=b/token"), ("https://fhir.example#f", "#f/token")] {
+            let e = load_in(dir.path(), &by_issuer.replace("https://fhir.example", issuer)).unwrap_err();
+            assert!(e.contains(said) && e.contains("has a query or fragment"), "{issuer}: {e}");
+        }
+        let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"https://u:p@fhir.example/token\"\n");
+        let e = load_in(dir.path(), &yaml).unwrap_err();
+        assert!(e.contains("holds credentials") && !e.contains("u:p"), "{e}");
+        // Published and compared in the URL's normal form.
+        let c = load_in(dir.path(), &by_issuer.replace("https://fhir.example", "HTTPS://Fhir.Example:443/")).unwrap();
+        assert_eq!(crate::smart::token_endpoint(&c).as_deref(), Some("https://fhir.example/token"));
     }
 
     /// `/token` signs with auth.jwt.secret: auth.smart without it answered
