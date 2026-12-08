@@ -5,10 +5,11 @@ with no terminology server.
   ci/inferno_offline.py collect INFERNO_OUTPUT KIT_GENERATED_DIR SEED OUT_DIR
   ci/inferno_offline.py check VALIDATOR_OUTPUT OUT_DIR
 
-The kit's validator asks tx.fhir.org, so while that server refuses it (issue
-#136) the kit can't say whether the medication resources conform. This asks the
-validator CI pins (-tx n/a, the US Core package of the suite) instead, on the
-same resources against the same profiles, and on the server's CapabilityStatement:
+The kit's validator asks tx.fhir.org, and while that server refused it (issue
+#136, 2026-12-01 to 2026-12-07) the kit couldn't say whether the medication
+resources conform. This asks the validator CI pins (-tx n/a, the US Core package
+of the suite) too, apart from any terminology server, on the same resources
+against the same profiles, and on the server's CapabilityStatement:
 
 `collect`: INFERNO_OUTPUT is what `inferno execute --verbose` printed, run
 against the server still up; KIT_GENERATED_DIR is the kit's generated suite
