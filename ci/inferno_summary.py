@@ -34,45 +34,12 @@ LINE = re.compile(r"^(\d+(?:\.\d+)*) (.*): \S+ (pass|fail|skip|omit|error|cancel
 BAR = "=" * 80
 
 V7, V8 = "us_core_v700", "us_core_v800"
-TX = ("tx.fhir.org, the terminology server the kit's validator asks, refuses a request over 10 MB "
-      "that has no client-side cache (X-Cache-Id), and the kit's validator sends 11-12 MB without one "
-      "when it checks the seed's medication codes, so the check errs (issue #136; the same answers "
-      "passed before 2026-12-01)")
-# What TX's failures say: every error message of such a test must be one of these.
-TX_MESSAGES = [
-    r"[A-Za-z]+/[\w.-]+: [\w.()\[\]]+: Error from https://tx\.fhir\.org/r4: Error: This request sends "
-    r"[\d.]+ MB with no client side cache \(no X-Cache-Id header\): without one, a request may send at most "
-    r"10 MB \(uncachedMaxBodyMB\)\. Start a cache with \$cache-control, and send each resource once "
-    r"\(a current FHIR validator or IG Publisher does this\)",
-]
-
-
-RACE = ("tx.fhir.org refuses a request that sends the CDC Race & Ethnicity code system "
-        "(urn:oid:2.16.840.1.113883.6.238) as a tx-resource, a code system it holds itself, and the kit's "
-        "validator sends it when it checks the seed Patient's race and ethnicity codes, so the check fails "
-        "(the same answers passed at 2026-12-06T01:19Z and failed from 07:47Z; asked directly, tx.fhir.org "
-        "finds the codes in their value sets)")
-RACE_MESSAGES = [
-    r"Patient/patient-example: Patient\.extension\[\d+\]\.extension\[0\]\.value\.ofType\(Coding\): "
-    r"The Coding provided \(urn:oid:2\.16\.840\.1\.113883\.6\.238#[\w-]+\) was not found in the value set "
-    r"'[^']+' \([^)]+\), and a code is required from this value set\.  \(error message = Error from "
-    r"https://tx\.fhir\.org/r4: Error: This server supports the code system urn:oid:2\.16\.840\.1\.113883\.6\.238"
-    r"\|[\d.]+ itself, so it is not to be sent \(as a tx-resource\): leave it out, and the server uses its own\. "
-    r"Only a user who is logged in, with the role 'upload-special-code-systems', may send it\. If you believe "
-    r"you really need to, consult the server's administrator \([^)]*\)\)",
-]
-# The kit counts a reference as resolved only when what it points to is valid
-# against the target profile: with the Patient invalid for RACE, no reference to
-# it resolves, and each type's "MustSupport references … are valid" test skips
-# (Observation's, one per Observation profile, many times).
-PATIENT_REFERENCE = (r"Could not resolve and validate any Must Support references for "
-                     r"(subject|patient|beneficiary) element: "
-                     r"Reference\(http://hl7\.org/fhir/us/core/StructureDefinition/us-core-patient\)")
-REFERRING_TO_THE_PATIENT = [
-    "AllergyIntolerance", "CarePlan", "CareTeam", "Condition", "Coverage", "Device", "DiagnosticReport",
-    "DocumentReference", "Encounter", "Goal", "Immunization", "MedicationRequest", "Observation",
-    "Procedure", "QuestionnaireResponse", "RelatedPerson", "ServiceRequest", "Specimen",
-]
+# tx.fhir.org's two refusals (a request over 10 MB without a client-side cache,
+# issue #136, from 2026-12-01; the CDC Race & Ethnicity code system sent as a
+# tx-resource, from 2026-12-06) failed the medication and Patient profile tests
+# and skipped the MustSupport reference tests that follow from them. Both ended
+# by 2026-12-07T23:08Z (every one of those tests passed, in v7 and v8), and their
+# entries went with them, as a stale entry fails.
 
 
 class Known:
@@ -108,44 +75,7 @@ class Known:
 KNOWN = {
     "FHIR server secured by transport layer security":
         Known("omit", {V7, V8}, "needs an HTTPS deployment; CI serves plain HTTP (INFERNO_DISABLE_TLS_TEST)"),
-    "MedicationDispense resources returned during previous tests conform to the US Core MedicationDispense Profile":
-        Known("fail", {V7, V8}, TX, messages=TX_MESSAGES),
-    # The seed's MedicationRequest with a contained Medication: that Medication
-    # matches no profile because its own check erred, for TX alone (the Medication
-    # test, below, requires that of it). It is the seed's only Medication (none
-    # stands alone, in v7 or v8), so the Medication test checks it and no other.
-    # Without a terminology server, the validator CI pins finds no error in any
-    # of these resources (ci/inferno_offline.py, the same job).
-    "MedicationRequest resources returned during previous tests conform to the US Core MedicationRequest Profile":
-        Known("fail", {V7, V8}, TX, messages=TX_MESSAGES + [
-            r"MedicationRequest/medreq-contained-example: MedicationRequest\.medication\.ofType\(Reference\): "
-            r"Unable to find a profile match for #med-contained-example among choices: "
-            r"http://hl7\.org/fhir/us/core/StructureDefinition/us-core-medication"]),
-    "Medication resources returned during previous tests conform to the US Core Medication Profile":
-        Known("fail", {V7, V8}, TX, messages=TX_MESSAGES),
-    # The kit counts a reference as resolved only when what it points to is valid
-    # against the target profile. Its summary names the reference, not why: that
-    # the MedicationRequest is invalid for TX alone is the MedicationRequest
-    # test's check, above, in the same run.
-    # Its subject, the Patient, for RACE too.
-    "MustSupport references within MedicationDispense resources are valid":
-        Known("skip", {V7, V8}, "the kit counts a reference as resolved only when what it points to is valid "
-                                "against the target profile, and the MedicationRequest the dispense's "
-                                "authorizingPrescription points to isn't, for the reason above (#136); "
-                                "nor is its subject, the Patient (" + RACE + ")",
-              summary=r"Could not resolve and validate any Must Support references for "
-                      r"(subject element: Reference\(http://hl7\.org/fhir/us/core/StructureDefinition/"
-                      r"us-core-patient\), )?authorizingPrescription "
-                      r"element: Reference\(http://hl7\.org/fhir/us/core/StructureDefinition/"
-                      r"us-core-medicationrequest\)"),
-    "Patient resources returned during previous tests conform to the US Core Patient Profile":
-        Known("fail", {V7, V8}, RACE, messages=RACE_MESSAGES),
 }
-for _type in REFERRING_TO_THE_PATIENT:
-    KNOWN[f"MustSupport references within {_type} resources are valid"] = Known(
-        "skip", {V7, V8}, "the kit counts a reference as resolved only when what it points to is valid against "
-                          "the target profile, and the Patient isn't (" + RACE + ")",
-        summary=PATIENT_REFERENCE, many=True)
 
 
 def results_of(path):

@@ -60,6 +60,14 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `public_key_file` takes an EC or Ed25519 key, or a certificate, too (RSA only before).
 - The authorization matrix checks a Basic user too (an operator, like an API key).
 
+### Checks
+- Inferno's US Core runs: tx.fhir.org's two refusals ended by 2026-12-07T23:08Z (a request
+  over 10 MB without a client-side cache, #136; the CDC Race & Ethnicity code system sent
+  as a tx-resource). Every test they failed or skipped passed, in v7 and v8, so CI failed
+  on their entries as stale, the release commit of 0.30.1 among the runs. The entries are
+  gone: every test passes but the TLS test (HTTPS). The offline validation of what the run
+  validated stays, as a check apart from any terminology server.
+
 ## 0.30.1 — 2026-12-08
 
 ### Security
