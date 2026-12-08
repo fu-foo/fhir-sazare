@@ -784,8 +784,10 @@ fn jwt_header(token: &str) -> Result<jsonwebtoken::Header, Response> {
 /// - any other `Sec-Fetch-Site` (`cross-site`, `same-site` — another port of
 ///   the host, another subdomain): it is, except a top-level navigation (a
 ///   link to the dashboard from elsewhere: `GET`, `Sec-Fetch-Mode: navigate`,
-///   `Sec-Fetch-Dest: document`), which shows the answer to the user, not to
-///   the page. A WebSocket is `Sec-Fetch-Mode: websocket`, a form or
+///   `Sec-Fetch-Dest: document`) to a page a link opens (`/`, `/ui/…`,
+///   `$browse`), which shows the answer to the user, not to the page. Not to
+///   the API: a page could send the browser to `/$export` again and again,
+///   each a synchronous export of everything (nothing leaks, but the load). A WebSocket is `Sec-Fetch-Mode: websocket`, a form or
 ///   `no-cors` fetch `navigate` into a frame or `no-cors`: all refused.
 /// - no `Sec-Fetch-Site` (no browser, or one too old to send it): an
 ///   `Origin`, which a browser sends on a WebSocket and on every
@@ -796,7 +798,10 @@ fn basic_auth_from_another_page(request: &Request) -> bool {
     match get("sec-fetch-site") {
         Some("same-origin") | Some("none") => false,
         Some(_) => {
+            let path = request.uri().path();
+            let link_target = path == "/" || path == "/ui" || path.starts_with("/ui/") || path.starts_with("/$browse/");
             !(*request.method() == Method::GET
+                && link_target
                 && get("sec-fetch-mode") == Some("navigate")
                 && get("sec-fetch-dest") == Some("document"))
         }
@@ -1180,6 +1185,29 @@ fn ct_eq(a: &str, b: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// A link followed from another site opens the dashboard's pages (`/`,
+    /// `/ui/…` when served, `$browse`), and nothing else: the API answers it
+    /// 403 (the integration test checks `/` and `$browse` on a server; `/ui`
+    /// is served only with SAZARE_UI_DIR, so it is checked here).
+    #[test]
+    fn a_link_from_another_site_opens_only_the_dashboards_pages() {
+        let nav = |path: &str| {
+            let req = axum::http::Request::get(path)
+                .header("sec-fetch-site", "cross-site")
+                .header("sec-fetch-mode", "navigate")
+                .header("sec-fetch-dest", "document")
+                .body(Body::empty())
+                .unwrap();
+            basic_auth_from_another_page(&req)
+        };
+        for page in ["/", "/ui", "/ui/", "/ui/index.html", "/$browse/Patient"] {
+            assert!(!nav(page), "{page}");
+        }
+        for api in ["/Patient", "/$export", "/$status", "/metrics", "/uix", "/$browse", "/ws"] {
+            assert!(nav(api), "{api}");
+        }
+    }
+
     #[test]
     fn origin_is_host_with_or_without_the_default_port() {
         use super::origin_is_host as same;

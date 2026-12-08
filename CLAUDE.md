@@ -90,3 +90,10 @@ store schema change is a minor version. Before a release, the comparison with th
 HL7 validator (`validator-latest.yml`, also monthly) passes, or what differs is decided:
 the agreement is with the version CI pins, and the validator's rules change. A behaviour change is listed under
 **Behavior changes** in the CHANGELOG. Docs and release notes are in English.
+
+A release is tagged once CI, Inferno, Docker and `validator-latest` pass on its commit.
+The one exception: a check that failed only because an expectation it holds went stale
+(an outside cause listed in a `KNOWN` that ended, so a test listed as failing passes),
+with no test failing or erring. Then the tag goes on, the release notes say what failed
+and why, and the stale entry is removed in the next change (v0.30.1: tx.fhir.org's
+refusals ended, #190).
