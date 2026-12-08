@@ -43,8 +43,10 @@ enum Kind {
     RsaFile,
     EcFile,
     EdFile,
-    /// `public_key_file` a certificate (of the EC key): taken for its key.
+    /// `public_key_file` a certificate of the EC key: taken for its key.
     CertFile,
+    RsaCertFile,
+    EdCertFile,
     /// `jwk_url` serving the RSA key, `alg: RS256`.
     JwksRsa,
     /// `jwk_url` serving the EC key, `alg: ES256`.
@@ -53,7 +55,15 @@ enum Kind {
     JwksEcNoAlg,
 }
 
-const KINDS: [Kind; 8] = [Kind::Secret, Kind::RsaFile, Kind::EcFile, Kind::EdFile, Kind::CertFile, Kind::JwksRsa, Kind::JwksEc, Kind::JwksEcNoAlg];
+const KINDS: [Kind; 10] = [
+    Kind::Secret,
+    Kind::RsaFile,
+    Kind::EcFile,
+    Kind::EdFile,
+    Kind::CertFile,
+    Kind::RsaCertFile,
+    Kind::EdCertFile,
+    Kind::JwksRsa, Kind::JwksEc, Kind::JwksEcNoAlg];
 
 /// How a token is signed.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,18 +84,18 @@ impl Kind {
     fn signs(self) -> &'static [Sign] {
         match self {
             Kind::Secret => &[Sign::Hs256],
-            Kind::RsaFile => &[Sign::Rs256, Sign::Ps256],
+            Kind::RsaFile | Kind::RsaCertFile => &[Sign::Rs256, Sign::Ps256],
             Kind::JwksRsa => &[Sign::Rs256],
             Kind::EcFile | Kind::CertFile | Kind::JwksEc | Kind::JwksEcNoAlg => &[Sign::Es256],
-            Kind::EdFile => &[Sign::EdDsa],
+            Kind::EdFile | Kind::EdCertFile => &[Sign::EdDsa],
         }
     }
 
     fn public_pem(self) -> Vec<u8> {
         match self {
             Kind::Secret => SECRET.as_bytes().to_vec(),
-            Kind::RsaFile | Kind::JwksRsa => read("test-rsa-pub.pem"),
-            Kind::EdFile => read("test-ed25519-pub.pem"),
+            Kind::RsaFile | Kind::RsaCertFile | Kind::JwksRsa => read("test-rsa-pub.pem"),
+            Kind::EdFile | Kind::EdCertFile => read("test-ed25519-pub.pem"),
             _ => read("test-ec-pub.pem"),
         }
     }
@@ -112,6 +122,8 @@ async fn key_setting(kind: Kind) -> String {
         Kind::EcFile => return format!("public_key_file: \"{}\"", fixture("test-ec-pub.pem")),
         Kind::EdFile => return format!("public_key_file: \"{}\"", fixture("test-ed25519-pub.pem")),
         Kind::CertFile => return format!("public_key_file: \"{}\"", fixture("test-cert.pem")),
+        Kind::RsaCertFile => return format!("public_key_file: \"{}\"", fixture("test-rsa-cert.pem")),
+        Kind::EdCertFile => return format!("public_key_file: \"{}\"", fixture("test-ed25519-cert.pem")),
         Kind::JwksRsa => serve_jwks(json!({"kty": "RSA", "n": rsa_n.trim(), "e": "AQAB", "kid": "k1", "alg": "RS256", "use": "sig"})).await,
         Kind::JwksEc => serve_jwks(json!({"kty": "EC", "crv": "P-256", "x": EC_X, "y": EC_Y, "kid": "k1", "alg": "ES256", "use": "sig"})).await,
         Kind::JwksEcNoAlg => serve_jwks(json!({"kty": "EC", "crv": "P-256", "x": EC_X, "y": EC_Y, "kid": "k1"})).await,
@@ -121,6 +133,11 @@ async fn key_setting(kind: Kind) -> String {
 
 async fn start_with(key: &str) -> (String, TempDir) {
     let (state, dir) = state_with(key).await;
+    (serve(state).await, dir)
+}
+
+/// Serve `state` and seed it; its base URL.
+async fn serve(state: Arc<AppState>) -> String {
     let app = build_router(state);
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
@@ -129,7 +146,7 @@ async fn start_with(key: &str) -> (String, TempDir) {
     });
     let base = format!("http://{addr}");
     seed(&base).await;
-    (base, dir)
+    base
 }
 
 async fn state_with(key: &str) -> (Arc<AppState>, TempDir) {
@@ -301,6 +318,15 @@ async fn every_key_kind_reads_the_token_it_signed_as_the_matrix_does_and_nothing
             if s != 200 || ids(&b) != ["o-p1"] {
                 wrong.push(format!("{tag} patient search: {s} {:?}, want only o-p1", ids(&b)));
             }
+            // Within the leeway (60s) on `exp` and `nbf`: passes.
+            for (what, k, v) in [("expired 30s ago", "exp", now() - 30), ("valid in 30s", "nbf", now() + 30)] {
+                let mut c = claims("system/*.rs", None);
+                c[k] = json!(v);
+                let (s, b) = get(&base, "/Observation/o-p2", &sign(how, kind, &c)).await;
+                if s != 200 {
+                    wrong.push(format!("{tag} {what} (within the leeway): got {s}, want 200: {b}"));
+                }
+            }
             // `aud` a list naming this server among others: for it.
             let mut listed = claims("system/*.rs", None);
             listed["aud"] = json!(["https://other-server.test", AUDIENCE]);
@@ -343,6 +369,17 @@ async fn every_key_kind_reads_the_token_it_signed_as_the_matrix_does_and_nothing
         let mut critical = head.clone();
         critical["crit"] = json!(["exp"]);
         forged.push(("crit in the header".into(), raw_token(critical, &c, good, false)));
+        // Not a signed JWT: two parts, five (a JWE).
+        let three: Vec<&str> = signed.split('.').collect();
+        forged.push(("two parts".into(), format!("{}.{}", three[0], three[1])));
+        forged.push(("five parts (a JWE's shape)".into(), format!("{signed}.{}.{}", three[1], three[2])));
+        // A key carried in the header (`jwk`), the token signed with it: the
+        // key is the configured one, never the token's.
+        if good == Sign::Es256 {
+            let mut embedded = head.clone();
+            embedded["jwk"] = json!({"kty": "EC", "crv": "P-256", "x": EC_OTHER_X, "y": EC_OTHER_Y});
+            forged.push(("its own key in the header (jwk)".into(), raw_token(embedded, &c, good, true)));
+        }
         // No `typ: at+jwt` is asked (RFC 9068; most IdPs don't send it): an
         // ID token is kept out by `aud` (its `aud` is the client's id).
         let with = |k: &str, v: Value| {
@@ -355,8 +392,8 @@ async fn every_key_kind_reads_the_token_it_signed_as_the_matrix_does_and_nothing
             c
         };
         for (what, cl) in [
-            ("expired", with("exp", json!(now() - 3600))),
-            ("not yet valid (nbf)", with("nbf", json!(now() + 3600))),
+            ("expired 90s ago (past the leeway)", with("exp", json!(now() - 90))),
+            ("valid in 90s (nbf, past the leeway)", with("nbf", json!(now() + 90))),
             ("another issuer", with("iss", json!("https://other-idp.test"))),
             ("without an issuer", with("iss", Value::Null)),
             ("for another audience", with("aud", json!("https://other-server.test"))),
@@ -537,6 +574,14 @@ async fn keys_that_cant_be_had_lock_nobody_out() {
         got.push(send(build_router(unreachable.clone()), "203.0.113.7:4000", token.clone()).await);
     }
     assert!(got.iter().all(|&s| s == 503), "the IdP unreachable, 12 times: {got:?}");
+    // But a string that isn't a JWT (an API key guessed) is judged without
+    // the IdP: refused, counted, and locked out as ever, the IdP down or not.
+    let mut got = Vec::new();
+    for i in 0..12 {
+        got.push(send(build_router(unreachable.clone()), "203.0.113.9:4000", format!("guessed-api-key-{i}")).await);
+    }
+    assert_eq!(&got[..10], &[401; 10], "a guessed key, the IdP unreachable: {got:?}");
+    assert_eq!(got.last(), Some(&429), "a guessed key, the IdP unreachable: {got:?}");
     // The control: tokens refused do lock an address out.
     let forged = sign(Sign::Hs256, Kind::Secret, &json!({"sub": "x", "exp": now() + 600}));
     let mut got = Vec::new();
@@ -544,4 +589,58 @@ async fn keys_that_cant_be_had_lock_nobody_out() {
         got.push(send(build_router(secret.clone()), "203.0.113.8:4000", forged.clone()).await);
     }
     assert_eq!(got.last(), Some(&429), "refused 12 times: {got:?}");
+}
+
+/// When the identity provider can't be reached, the keys fetched are used
+/// while younger than a day (stale-if-error): a token whose `kid` they have
+/// passes, one whose `kid` they don't is 503 (it can't be judged), and past
+/// a day nothing is used that old.
+#[tokio::test]
+async fn keys_held_are_used_while_the_idp_is_down() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let up = Arc::new(AtomicBool::new(true));
+    let jwks = json!({"keys": [{"kty": "EC", "crv": "P-256", "x": EC_X, "y": EC_Y, "kid": "k1", "use": "sig"}]});
+    let flag = up.clone();
+    let idp = axum::Router::new().route(
+        "/jwks",
+        axum::routing::get(move || {
+            let (up, jwks) = (flag.clone(), jwks.clone());
+            async move {
+                if up.load(Ordering::SeqCst) {
+                    axum::Json(jwks).into_response()
+                } else {
+                    axum::http::StatusCode::BAD_GATEWAY.into_response()
+                }
+            }
+        }),
+    );
+    use axum::response::IntoResponse as _;
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/jwks", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, idp).await.unwrap() });
+
+    let (state, _dir) = state_with(&format!("jwk_url: \"{url}\"")).await;
+    let base = serve(state.clone()).await;
+    let c = claims("system/*.rs", None);
+    let known = raw_token(json!({"alg": "ES256", "kid": "k1"}), &c, Sign::Es256, false);
+    let unknown = raw_token(json!({"alg": "ES256", "kid": "k9"}), &c, Sign::Es256, true);
+    assert_eq!(get(&base, "/Observation/o-p1", &known).await.0, 200, "the IdP up");
+
+    up.store(false, Ordering::SeqCst);
+    // Past the cache's 15 minutes: the keys are fetched again, and can't be.
+    state.jwk_cache.write().await.age(std::time::Duration::from_secs(16 * 60));
+    let (s, body) = get(&base, "/Observation/o-p1", &known).await;
+    assert_eq!(s, 200, "a known kid, the IdP down, keys 16 minutes old: {body}");
+    let (s, body) = get(&base, "/Observation/o-p1", &unknown).await;
+    assert_eq!(s, 503, "an unknown kid, the IdP down: {body}");
+
+    // A day on: nothing that old is used.
+    state.jwk_cache.write().await.age(std::time::Duration::from_secs(24 * 60 * 60));
+    let (s, body) = get(&base, "/Observation/o-p1", &known).await;
+    assert_eq!(s, 503, "a known kid, the IdP down, keys a day old: {body}");
+
+    // The IdP back: fetched again (after the wait between tries).
+    up.store(true, Ordering::SeqCst);
+    state.jwk_cache.write().await.age(std::time::Duration::from_secs(60));
+    assert_eq!(get(&base, "/Observation/o-p1", &known).await.0, 200, "the IdP back");
 }

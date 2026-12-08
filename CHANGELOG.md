@@ -33,7 +33,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   login any more (nor is an unreadable key file's 500): while the identity provider was
   down, ten requests from one address in a minute locked it out (429), valid tokens and
   all, and behind a proxy every user shares its address. The log says the credentials
-  couldn't be decided, not that they failed. Found by Opus's review.
+  couldn't be decided, not that they failed. Found by Opus's review. A string that isn't a
+  JWT is judged before any key is fetched (401, counted), so a guessed API key is counted
+  whether or not the identity provider answers.
+- When `jwk_url` can't be reached, the keys fetched are used while younger than a day
+  (they were dropped once 15 minutes old): only a token whose `kid` they don't have is
+  503. A failed fetch isn't tried again for 30 seconds.
+- `exp` and `nbf` have 60 seconds' leeway, stated (the library's default, left implicit).
 - A refusal for want of a scope names the token's granular scopes (a query on the scope,
   `patient/Observation.rs?category=…`) that would have allowed it, and says that sazare
   doesn't evaluate them, so they grant nothing (it said only which permission was needed):

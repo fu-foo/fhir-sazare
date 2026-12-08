@@ -62,8 +62,9 @@ into `data_dir`, delete every `search_index*` file — the index generations
   `auth.jwt.issuer` is set (have the identity provider put them in); with `crit` in the
   header; verified by a JWK with `use: enc` or `key_ops` without `verify`. A JWK without
   `alg` for an EC key now verifies its ES256 tokens (they were all refused).
-- **Answers that change:** `jwk_url` unreachable is a 503 (was 500), and doesn't count
-  toward the lockout for failed logins.
+- **Answers that change:** `jwk_url` unreachable is a 503 (was 500) for a token the keys
+  held can't judge, and doesn't count toward the lockout for failed logins; keys fetched
+  less than a day before are used meanwhile.
 
 ### To 0.30.1
 
