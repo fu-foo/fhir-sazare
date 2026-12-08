@@ -518,7 +518,9 @@ Without `auth.smart` it is 404, and the CapabilityStatement names no OAuth endpo
 configuration at this server's base: publish the provider's there yourself, e.g. a
 reverse proxy serving its file at `<base>/.well-known/smart-configuration` (sazare
 answers that path 404, so nothing clashes); what it says is yours to vouch for. CI checks
-discovery against the exchange and the algorithms against what each key type verifies. CI signs tokens with each kind of key and checks they are read alike, and that tokens
+discovery against the exchange and the algorithms against what each key type verifies.
+
+CI signs tokens with each kind of key and checks they are read alike, and that tokens
 a key didn't sign as written are 401: `alg: none`, an HMAC made with a public key, another
 key type's algorithm, another key of the type or curve, a `kid` naming another key, a key
 in the header, claims changed after signing, `crit`, two or five parts, `exp` or `nbf`

@@ -4,6 +4,17 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Behavior changes
+- **A token endpoint with a query, fragment or credentials stops sazare from starting.**
+  `/token` added to an issuer such as `https://fhir.example/?a=b` landed in the query
+  (`https://fhir.example/?a=b/token`) and was published as a valid URL; credentials
+  (`https://user:pass@…`) would be shown by discovery, which anyone may read.
+- **The token endpoint is published and compared in the URL's normal form.**
+  `HTTPS://Fhir.Example:443/token` is `https://fhir.example/token`, in discovery, the
+  CapabilityStatement and the `aud` a client's assertion must name.
+
 ## 0.32.0 — 2026-12-08
 
 ### Behavior changes
