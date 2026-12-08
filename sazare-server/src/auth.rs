@@ -78,7 +78,7 @@ async fn get_jwks(
 /// (not on every request), and at start (`ServerConfig::load`), so a file
 /// that can't be used stops sazare instead of failing every request. An RSA
 /// key verifies RS*/PS*, an EC key ES256/ES384 (the curve decides which
-/// verifies), an Ed25519 key EdDSA: as for a JWK
+/// verifies), an Ed25519 key EdDSA; a certificate is taken for its key: as for a JWK
 /// ([`crate::smart::allowed_algorithms`]), from the key's type, never from a
 /// token's header.
 pub fn public_key(path: &str) -> Result<(DecodingKey, Vec<Algorithm>), String> {
@@ -98,7 +98,8 @@ pub fn public_key(path: &str) -> Result<(DecodingKey, Vec<Algorithm>), String> {
         (k, vec![EdDSA])
     } else {
         return Err(format!(
-            "auth.jwt.public_key_file ({path}) holds no RSA, EC or Ed25519 public key in PEM (-----BEGIN PUBLIC KEY-----)"
+            "auth.jwt.public_key_file ({path}) holds no RSA, EC or Ed25519 public key in PEM \
+             (-----BEGIN PUBLIC KEY----- or -----BEGIN CERTIFICATE-----)"
         ));
     };
     cache.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_string(), key.clone());
@@ -351,7 +352,16 @@ pub async fn auth_middleware(
         return Err((StatusCode::TOO_MANY_REQUESTS, axum::Json(outcome)).into_response());
     }
     let ip_str = client_ip.map(|ip| ip.to_string()).unwrap_or_else(|| "unknown".to_string());
+    // A credential refused counts toward the lockout. One that couldn't be
+    // judged (5xx: the identity provider unreachable, the key file
+    // unreadable) doesn't, and isn't logged as a failed login: it is no
+    // sign of guessing, and counting it locked out every user behind one
+    // proxy address, valid tokens and all, while the IdP was down.
     let fail = |resp: Response| -> Response {
+        if resp.status().is_server_error() {
+            audit::log_auth_undecided(&ip_str, resp.status().as_u16());
+            return resp;
+        }
         audit::log_auth_attempt(&ip_str, None, false);
         if let Some(ip) = client_ip {
             failed_logins::record(ip);
@@ -505,6 +515,8 @@ async fn authenticate_jwt(
     token: &str,
     jwk_cache: &RwLock<JwkCache>,
 ) -> Result<AuthUser, Response> {
+    refuse_critical_extensions(token)?;
+
     // Determine decoding key and algorithm
     let (decoding_key, algorithms) = if let Some(ref jwk_url) = jwt_settings.jwk_url {
         // JWK URL mode: fetch keys from external IdP
@@ -619,6 +631,26 @@ async fn authenticate_jwt(
     let mut auth_user = AuthUser::with_scopes(user_id, AuthType::Jwt, scopes);
     auth_user.patient_id = token_data.claims.patient;
     Ok(auth_user)
+}
+
+/// A token whose header names critical extensions (`crit`) is refused: RFC
+/// 7515 §4.1.11 says a recipient that doesn't understand one MUST refuse the
+/// token, and sazare understands none (the library ignores the header).
+#[allow(clippy::result_large_err)]
+fn refuse_critical_extensions(token: &str) -> Result<(), Response> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let header: Option<serde_json::Value> = token
+        .split('.')
+        .next()
+        .and_then(|h| URL_SAFE_NO_PAD.decode(h).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok());
+    if header.as_ref().is_some_and(|h| h.get("crit").is_some()) {
+        let outcome = OperationOutcome::unauthorized(
+            "The token's header names critical extensions (crit), which sazare doesn't understand (RFC 7515 §4.1.11)",
+        );
+        return Err((StatusCode::UNAUTHORIZED, axum::Json(outcome)).into_response());
+    }
+    Ok(())
 }
 
 /// Whether a request carrying Basic credentials may be another page's doing,

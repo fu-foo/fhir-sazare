@@ -4,8 +4,9 @@
 //! a token it signed is read as the same user (scopes, patient) the
 //! authorization matrix (`authz_matrix_test.rs`, HS256) is checked with, and
 //! every token it didn't sign as written is refused (401) — `alg: none`, an
-//! HMAC made with the public key, another key type's algorithm, `exp`, `nbf`,
-//! `iss`, `aud`.
+//! HMAC made with the public key, another key type's algorithm, another key
+//! of the type, claims changed after signing, `crit`, `exp`, `nbf`, `iss`,
+//! `aud`.
 
 use sazare_core::{
     compartment::CompartmentDef,
@@ -42,6 +43,8 @@ enum Kind {
     RsaFile,
     EcFile,
     EdFile,
+    /// `public_key_file` a certificate (of the EC key): taken for its key.
+    CertFile,
     /// `jwk_url` serving the RSA key, `alg: RS256`.
     JwksRsa,
     /// `jwk_url` serving the EC key, `alg: ES256`.
@@ -50,7 +53,7 @@ enum Kind {
     JwksEcNoAlg,
 }
 
-const KINDS: [Kind; 7] = [Kind::Secret, Kind::RsaFile, Kind::EcFile, Kind::EdFile, Kind::JwksRsa, Kind::JwksEc, Kind::JwksEcNoAlg];
+const KINDS: [Kind; 8] = [Kind::Secret, Kind::RsaFile, Kind::EcFile, Kind::EdFile, Kind::CertFile, Kind::JwksRsa, Kind::JwksEc, Kind::JwksEcNoAlg];
 
 /// How a token is signed.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,7 +76,7 @@ impl Kind {
             Kind::Secret => &[Sign::Hs256],
             Kind::RsaFile => &[Sign::Rs256, Sign::Ps256],
             Kind::JwksRsa => &[Sign::Rs256],
-            Kind::EcFile | Kind::JwksEc | Kind::JwksEcNoAlg => &[Sign::Es256],
+            Kind::EcFile | Kind::CertFile | Kind::JwksEc | Kind::JwksEcNoAlg => &[Sign::Es256],
             Kind::EdFile => &[Sign::EdDsa],
         }
     }
@@ -89,7 +92,11 @@ impl Kind {
 }
 
 async fn serve_jwks(jwk: Value) -> String {
-    let jwks = json!({"keys": [jwk]});
+    serve_jwk_set(vec![jwk]).await
+}
+
+async fn serve_jwk_set(keys: Vec<Value>) -> String {
+    let jwks = json!({"keys": keys});
     let app = axum::Router::new().route("/jwks", axum::routing::get(move || async move { axum::Json(jwks) }));
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap();
@@ -104,6 +111,7 @@ async fn key_setting(kind: Kind) -> String {
         Kind::RsaFile => return format!("public_key_file: \"{}\"", fixture("test-rsa-pub.pem")),
         Kind::EcFile => return format!("public_key_file: \"{}\"", fixture("test-ec-pub.pem")),
         Kind::EdFile => return format!("public_key_file: \"{}\"", fixture("test-ed25519-pub.pem")),
+        Kind::CertFile => return format!("public_key_file: \"{}\"", fixture("test-cert.pem")),
         Kind::JwksRsa => serve_jwks(json!({"kty": "RSA", "n": rsa_n.trim(), "e": "AQAB", "kid": "k1", "alg": "RS256", "use": "sig"})).await,
         Kind::JwksEc => serve_jwks(json!({"kty": "EC", "crv": "P-256", "x": EC_X, "y": EC_Y, "kid": "k1", "alg": "ES256", "use": "sig"})).await,
         Kind::JwksEcNoAlg => serve_jwks(json!({"kty": "EC", "crv": "P-256", "x": EC_X, "y": EC_Y, "kid": "k1"})).await,
@@ -112,6 +120,19 @@ async fn key_setting(kind: Kind) -> String {
 }
 
 async fn start_with(key: &str) -> (String, TempDir) {
+    let (state, dir) = state_with(key).await;
+    let app = build_router(state);
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(l, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.unwrap();
+    });
+    let base = format!("http://{addr}");
+    seed(&base).await;
+    (base, dir)
+}
+
+async fn state_with(key: &str) -> (Arc<AppState>, TempDir) {
     let dir = TempDir::new().unwrap();
     let config: ServerConfig = sazare_server::config::read_yaml(&format!(
         "auth:\n  enabled: true\n  api_keys:\n    - name: admin\n      key: {ADMIN_KEY}\n  jwt:\n    issuer: \"{ISSUER}\"\n    audience: \"{AUDIENCE}\"\n    {key}\n"
@@ -139,15 +160,7 @@ async fn start_with(key: &str) -> (String, TempDir) {
         seen_jti: std::sync::Mutex::new(std::collections::HashMap::new()),
         resource_locks: Default::default(),
     });
-    let app = build_router(state);
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = l.local_addr().unwrap();
-    tokio::spawn(async move {
-        axum::serve(l, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.unwrap();
-    });
-    let base = format!("http://{addr}");
-    seed(&base).await;
-    (base, dir)
+    (state, dir)
 }
 
 async fn seed(base: &str) {
@@ -206,6 +219,49 @@ fn sign(how: Sign, kind: Kind, claims: &Value) -> String {
     }
 }
 
+/// The key and algorithm a way of signing uses (`other`: another key of the
+/// same type, not the one the server verifies with).
+fn key_for(how: Sign, other: bool) -> (jsonwebtoken::Algorithm, jsonwebtoken::EncodingKey) {
+    use jsonwebtoken::{Algorithm, EncodingKey};
+    let pick = |one: &str, two: &str| read(if other { two } else { one });
+    match how {
+        Sign::Hs256 => (
+            Algorithm::HS256,
+            EncodingKey::from_secret(if other { b"another-secret-of-thirty-two-bytes!!" } else { SECRET.as_bytes() }),
+        ),
+        Sign::Rs256 => (Algorithm::RS256, EncodingKey::from_rsa_pem(&pick("test-rsa-key.pem", "test-rsa-other-key.pem")).unwrap()),
+        Sign::Ps256 => (Algorithm::PS256, EncodingKey::from_rsa_pem(&pick("test-rsa-key.pem", "test-rsa-other-key.pem")).unwrap()),
+        Sign::Es256 => (Algorithm::ES256, EncodingKey::from_ec_pem(&pick("test-key.pem", "test-ec-other-key.pem")).unwrap()),
+        Sign::EdDsa => (Algorithm::EdDSA, EncodingKey::from_ed_pem(&pick("test-ed25519-key.pem", "test-ed25519-other-key.pem")).unwrap()),
+        _ => unreachable!("{how:?}"),
+    }
+}
+
+fn b64(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// A token signed as written: `header` as given (whatever jsonwebtoken's
+/// `Header` can't say, `crit` among it), signed with `how`'s key.
+fn raw_token(header: Value, claims: &Value, how: Sign, other: bool) -> String {
+    let (alg, key) = key_for(how, other);
+    let msg = format!("{}.{}", b64(header.to_string().as_bytes()), b64(claims.to_string().as_bytes()));
+    let sig = jsonwebtoken::crypto::sign(msg.as_bytes(), &key, alg).unwrap();
+    format!("{msg}.{sig}")
+}
+
+fn alg_name(how: Sign) -> &'static str {
+    match how {
+        Sign::Hs256 => "HS256",
+        Sign::Rs256 => "RS256",
+        Sign::Ps256 => "PS256",
+        Sign::Es256 => "ES256",
+        Sign::EdDsa => "EdDSA",
+        _ => unreachable!(),
+    }
+}
+
 async fn get(base: &str, path: &str, token: &str) -> (u16, Value) {
     let r = reqwest::Client::new().get(format!("{base}{path}")).bearer_auth(token).send().await.unwrap();
     let s = r.status().as_u16();
@@ -245,6 +301,20 @@ async fn every_key_kind_reads_the_token_it_signed_as_the_matrix_does_and_nothing
             if s != 200 || ids(&b) != ["o-p1"] {
                 wrong.push(format!("{tag} patient search: {s} {:?}, want only o-p1", ids(&b)));
             }
+            // `aud` a list naming this server among others: for it.
+            let mut listed = claims("system/*.rs", None);
+            listed["aud"] = json!(["https://other-server.test", AUDIENCE]);
+            let (s, b) = get(&base, "/Observation/o-p2", &sign(how, kind, &listed)).await;
+            if s != 200 {
+                wrong.push(format!("{tag} aud a list naming this server: got {s}, want 200: {b}"));
+            }
+            // The control for the tokens written by hand below (`crit`): one
+            // written so without it passes.
+            let by_hand = raw_token(json!({"alg": alg_name(how), "typ": "JWT", "kid": "k1"}), &claims("system/*.rs", None), how, false);
+            let (s, b) = get(&base, "/Observation/o-p2", &by_hand).await;
+            if s != 200 {
+                wrong.push(format!("{tag} written by hand, no crit: got {s}, want 200: {b}"));
+            }
             let (s, b) = get(&base, "/Observation", &system).await;
             if s != 200 || ids(&b) != ["o-p1", "o-p2"] {
                 wrong.push(format!("{tag} system search: {s} {:?}, want both", ids(&b)));
@@ -261,16 +331,20 @@ async fn every_key_kind_reads_the_token_it_signed_as_the_matrix_does_and_nothing
                 forged.push((format!("signed {how:?}"), sign(how, kind, &c)));
             }
         }
-        if matches!(kind, Kind::Secret) {
-            // The right algorithm, another secret.
-            let other = jsonwebtoken::encode(
-                &jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
-                &c,
-                &jsonwebtoken::EncodingKey::from_secret(b"another-secret-of-thirty-two-bytes!!"),
-            )
-            .unwrap();
-            forged.push(("another secret".into(), other));
-        }
+        let head = json!({"alg": alg_name(good), "typ": "JWT", "kid": "k1"});
+        // The right algorithm, another key of the type: the signature is
+        // checked with the key, not only its algorithm.
+        forged.push(("the right algorithm, another key".into(), raw_token(head.clone(), &c, good, true)));
+        // Signed, then the claims changed (wider scope), the signature kept.
+        let signed = sign(good, kind, &claims("patient/Observation.rs", Some("p1")));
+        let parts: Vec<&str> = signed.split('.').collect();
+        forged.push(("claims changed after signing".into(), format!("{}.{}.{}", parts[0], b64(c.to_string().as_bytes()), parts[2])));
+        // A critical extension sazare doesn't understand (RFC 7515 §4.1.11).
+        let mut critical = head.clone();
+        critical["crit"] = json!(["exp"]);
+        forged.push(("crit in the header".into(), raw_token(critical, &c, good, false)));
+        // No `typ: at+jwt` is asked (RFC 9068; most IdPs don't send it): an
+        // ID token is kept out by `aud` (its `aud` is the client's id).
         let with = |k: &str, v: Value| {
             let mut c = c.clone();
             if v.is_null() {
@@ -286,6 +360,7 @@ async fn every_key_kind_reads_the_token_it_signed_as_the_matrix_does_and_nothing
             ("another issuer", with("iss", json!("https://other-idp.test"))),
             ("without an issuer", with("iss", Value::Null)),
             ("for another audience", with("aud", json!("https://other-server.test"))),
+            ("for a list of other audiences", with("aud", json!(["https://other-server.test", "https://third.test"]))),
             ("without an audience", with("aud", Value::Null)),
         ] {
             forged.push((what.into(), sign(good, kind, &cl)));
@@ -341,9 +416,132 @@ async fn a_granular_scope_is_refused_saying_why() {
     assert_eq!(s, 403, "{body}");
     assert!(says(&body).contains("entry[0]: ") && says(&body).contains("grants nothing"), "{body}");
 
+    // The refusals made past the first check say it too: a conditional
+    // interaction that would search, a PUT that would create.
+    let obs = json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": {"reference": "Patient/p1"}});
+    let c = reqwest::Client::new();
+    let conditional = sign(Sign::Hs256, Kind::Secret, &claims("user/Observation.c user/Observation.s?category=laboratory", None));
+    let r = c.post(format!("{base}/Observation")).bearer_auth(&conditional).header("Content-Type", "application/fhir+json")
+        .header("If-None-Exist", "status=final").body(obs.to_string()).send().await.unwrap();
+    let (s, body) = (r.status().as_u16(), r.json::<Value>().await.unwrap());
+    assert_eq!(s, 403, "{body}");
+    assert!(says(&body).contains("A conditional interaction searches Observation") && says(&body).contains("user/Observation.s?category=laboratory narrows"), "{body}");
+    let put = sign(Sign::Hs256, Kind::Secret, &claims("user/Observation.u user/Observation.c?category=laboratory", None));
+    let mut created = obs.clone();
+    created["id"] = json!("fresh");
+    let r = c.put(format!("{base}/Observation/fresh")).bearer_auth(&put).header("Content-Type", "application/fhir+json")
+        .body(created.to_string()).send().await.unwrap();
+    let (s, body) = (r.status().as_u16(), r.json::<Value>().await.unwrap());
+    assert_eq!(s, 403, "{body}");
+    assert!(says(&body).contains("This PUT would create a Observation") && says(&body).contains("user/Observation.c?category=laboratory narrows"), "{body}");
+
     // A scope for another type or permission isn't named: it isn't why.
     let other = sign(Sign::Hs256, Kind::Secret, &claims("patient/Condition.rs?category=problem-list-item", Some("p1")));
     let (s, body) = get(&base, "/Observation/o-p1", &other).await;
     assert_eq!(s, 403, "{body}");
     assert!(!says(&body).contains("query"), "{body}");
+}
+
+const EC_OTHER_X: &str = "aCJc9mPTZjLWOb8InyGABR5MA5IojwY9Z_3UmrthNUQ";
+const EC_OTHER_Y: &str = "HHQPsKN_8POgdNHAXZs15Xbp3MPaUtIpYmOLrKDue-0";
+
+/// With several keys, a token is verified with the one its `kid` names:
+/// signed by one key and naming another, it is refused; without a `kid` it
+/// is refused too (none to choose); a key of another curve (P-384, ES384)
+/// naming a P-256 key is refused.
+#[tokio::test]
+async fn the_kid_chooses_the_key() {
+    let url = serve_jwk_set(vec![
+        json!({"kty": "EC", "crv": "P-256", "x": EC_X, "y": EC_Y, "kid": "k1", "use": "sig"}),
+        json!({"kty": "EC", "crv": "P-256", "x": EC_OTHER_X, "y": EC_OTHER_Y, "kid": "k2", "use": "sig"}),
+    ])
+    .await;
+    let (base, _dir) = start_with(&format!("jwk_url: \"{url}\"")).await;
+    let c = claims("system/*.rs", None);
+    let es384 = {
+        let key = jsonwebtoken::EncodingKey::from_ec_pem(&read("test-ec384-key.pem")).unwrap();
+        let msg = format!("{}.{}", b64(json!({"alg": "ES384", "kid": "k1"}).to_string().as_bytes()), b64(c.to_string().as_bytes()));
+        format!("{msg}.{}", jsonwebtoken::crypto::sign(msg.as_bytes(), &key, jsonwebtoken::Algorithm::ES384).unwrap())
+    };
+    for (what, token, want) in [
+        ("key 1, kid k1", raw_token(json!({"alg": "ES256", "kid": "k1"}), &c, Sign::Es256, false), 200),
+        ("key 2, kid k2", raw_token(json!({"alg": "ES256", "kid": "k2"}), &c, Sign::Es256, true), 200),
+        ("key 2, kid k1", raw_token(json!({"alg": "ES256", "kid": "k1"}), &c, Sign::Es256, true), 401),
+        ("key 1, kid k2", raw_token(json!({"alg": "ES256", "kid": "k2"}), &c, Sign::Es256, false), 401),
+        ("key 1, no kid (two keys)", raw_token(json!({"alg": "ES256"}), &c, Sign::Es256, false), 401),
+        ("a P-384 key, ES384, kid k1", es384, 401),
+    ] {
+        let (s, body) = get(&base, "/Observation/o-p1", &token).await;
+        assert_eq!(s, want, "{what}: {body}");
+    }
+}
+
+/// A JWK verifies only what its type and its `alg`, `use` and `key_ops`
+/// allow: an `alg` outside the key's type, a key for encryption (`use:
+/// enc`), `key_ops` without `verify` — each verifies nothing, and a token
+/// its key really signed is refused, saying why.
+#[tokio::test]
+async fn a_jwk_not_meant_to_verify_verifies_nothing() {
+    let rsa_n = std::fs::read_to_string(fixture("test-rsa-n.txt")).unwrap();
+    let ec = |extra: Value| {
+        let mut k = json!({"kty": "EC", "crv": "P-256", "x": EC_X, "y": EC_Y, "kid": "k1"});
+        k.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        k
+    };
+    let c = claims("system/*.rs", None);
+    for (what, jwk, how) in [
+        ("RSA, alg HS256", json!({"kty": "RSA", "n": rsa_n.trim(), "e": "AQAB", "kid": "k1", "alg": "HS256"}), Sign::Rs256),
+        ("RSA, alg HS256, a token HMAC'd with the key", json!({"kty": "RSA", "n": rsa_n.trim(), "e": "AQAB", "kid": "k1", "alg": "HS256"}), Sign::Hs256WithPublicKey),
+        ("EC, alg RS256", ec(json!({"alg": "RS256"})), Sign::Es256),
+        ("EC, use enc", ec(json!({"use": "enc"})), Sign::Es256),
+        ("EC, key_ops without verify", ec(json!({"key_ops": ["encrypt"]})), Sign::Es256),
+    ] {
+        let (base, _dir) = start_with(&format!("jwk_url: \"{}\"", serve_jwks(jwk).await)).await;
+        let token = sign(how, Kind::JwksRsa, &c);
+        let (s, body) = get(&base, "/Observation/o-p1", &token).await;
+        assert_eq!(s, 401, "{what}: {body}");
+        if how != Sign::Hs256WithPublicKey {
+            assert!(body["issue"][0]["diagnostics"].as_str().unwrap().contains("verifies no signature algorithm"), "{what}: {body}");
+        }
+    }
+    // The control: the same EC key meant to verify (`use: sig`, `key_ops: [verify]`).
+    let (base, _dir) = start_with(&format!("jwk_url: \"{}\"", serve_jwks(ec(json!({"use": "sig", "key_ops": ["verify"]}))).await)).await;
+    assert_eq!(get(&base, "/Observation/o-p1", &sign(Sign::Es256, Kind::JwksEc, &c)).await.0, 200);
+}
+
+/// Tokens that couldn't be judged (the identity provider unreachable: 503)
+/// are not failed logins: an address sending them is never locked out, as
+/// a proxy's address, which all its users share, was while the IdP was down.
+/// Tokens refused (401) still count, and lock the address out (429).
+#[tokio::test]
+async fn keys_that_cant_be_had_lock_nobody_out() {
+    use tower::ServiceExt as _;
+    let closed = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap()
+    };
+    let (unreachable, _d1) = state_with(&format!("jwk_url: \"http://{closed}/jwks\"")).await;
+    let (secret, _d2) = state_with(&key_setting(Kind::Secret).await).await;
+    // Not loopback (which is never locked out): a proxy's address.
+    let send = |app: axum::Router, from: &'static str, token: String| async move {
+        let mut req = axum::http::Request::get("/Observation/o-p1")
+            .header("Authorization", format!("Bearer {token}"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        req.extensions_mut().insert(axum::extract::ConnectInfo(from.parse::<std::net::SocketAddr>().unwrap()));
+        app.oneshot(req).await.unwrap().status().as_u16()
+    };
+    let token = sign(Sign::Es256, Kind::JwksEc, &claims("system/*.rs", None));
+    let mut got = Vec::new();
+    for _ in 0..12 {
+        got.push(send(build_router(unreachable.clone()), "203.0.113.7:4000", token.clone()).await);
+    }
+    assert!(got.iter().all(|&s| s == 503), "the IdP unreachable, 12 times: {got:?}");
+    // The control: tokens refused do lock an address out.
+    let forged = sign(Sign::Hs256, Kind::Secret, &json!({"sub": "x", "exp": now() + 600}));
+    let mut got = Vec::new();
+    for _ in 0..12 {
+        got.push(send(build_router(secret.clone()), "203.0.113.8:4000", forged.clone()).await);
+    }
+    assert_eq!(got.last(), Some(&429), "refused 12 times: {got:?}");
 }

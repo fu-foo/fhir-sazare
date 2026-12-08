@@ -48,6 +48,23 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Unreleased
+
+- **Nothing on disk changes.**
+- **config.yaml: what may stop sazare from starting.** Run `sazare-server check` first.
+  - `auth.jwt` setting two of `secret`, `public_key_file` and `jwk_url`: one was used and
+    the other not read. Remove the one not in use (with `jwk_url` set, it was `jwk_url`;
+    else `secret`).
+  - `auth.smart` without `auth.jwt.secret`: `/token` never worked without it. Set
+    `secret` (and not `jwk_url` or `public_key_file`), or remove `auth.smart`.
+  - `auth.jwt.public_key_file` that can't be read or holds no public key.
+- **Tokens that may now be refused (401):** without `aud`, or without `iss` when
+  `auth.jwt.issuer` is set (have the identity provider put them in); with `crit` in the
+  header; verified by a JWK with `use: enc` or `key_ops` without `verify`. A JWK without
+  `alg` for an EC key now verifies its ES256 tokens (they were all refused).
+- **Answers that change:** `jwk_url` unreachable is a 503 (was 500), and doesn't count
+  toward the lockout for failed logins.
+
 ### To 0.30.1
 
 - **Nothing on disk changes from 0.30.0.** What is stored is served as it was.

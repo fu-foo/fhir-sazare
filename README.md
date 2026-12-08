@@ -486,14 +486,20 @@ static apps. A JWT is verified against `auth.jwt` (its signature, `exp` and `nbf
 which must be there and be `issuer` when that is set, and `aud`, which must be there and
 name `auth.jwt.audience`: set it, or sazare doesn't start). One key verifies tokens: `secret`
 (HS256), `public_key_file` (an RSA, EC or Ed25519 public key or certificate, read at start)
-or `jwk_url` (the identity provider's JWKS); setting two is refused. The algorithms a key
-verifies follow from its type (and a JWK's `alg`), never from the token: an RSA key RS*/PS*,
-an EC key ES256/ES384, a secret HS256. When `jwk_url` can't be reached, a token is answered
-503 (it can't be judged now), not 401. `/token` (SMART Backend Services, `auth.smart`)
-signs what it issues with `secret`, so it needs `secret` set. CI signs tokens with each kind
-of key and checks they are read alike, and that tokens a key didn't sign (`alg: none`, an
-HMAC made with a public key, another key type's algorithm, `exp`, `nbf`, `iss` or `aud`
-wrong or missing) are 401 ([`token_kinds_test.rs`](sazare-server/tests/token_kinds_test.rs)).
+or `jwk_url` (the identity provider's JWKS, the key its `kid` names; without a `kid`, only a
+set of one key). Setting two is refused. The algorithms a key verifies follow from its type
+(and a JWK's `alg`), never from the token: an RSA key RS*/PS*, an EC key ES256/ES384, an
+Ed25519 key EdDSA, a secret HS256; a JWK for another `use` than `sig`, or whose `key_ops`
+leave out `verify`, verifies nothing. A token whose header names critical extensions
+(`crit`) is refused (RFC 7515: sazare understands none). When `jwk_url` can't be reached, a
+token is answered 503 (it can't be judged now), not 401, and isn't counted as a failed
+login (ten of those from one address in a minute lock it out: 429). `/token` (SMART
+Backend Services, `auth.smart`) signs what it issues with `secret`, so it needs `secret`
+set. CI signs tokens with each kind of key and checks they are read alike, and that tokens
+a key didn't sign as written are 401: `alg: none`, an HMAC made with a public key, another
+key type's algorithm, another key of the type or curve, a `kid` naming another key, claims
+changed after signing, `crit`, `exp`, `nbf`, `iss` or `aud` wrong or missing
+([`token_kinds_test.rs`](sazare-server/tests/token_kinds_test.rs)).
 
 | Credentials | May |
 |---|---|

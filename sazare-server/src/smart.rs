@@ -32,13 +32,21 @@ const ASSERTION_MAX_LIFETIME_SECS: u64 = 300;
 
 /// Signature algorithms a JWK may verify, derived from the *key type* — never
 /// from the attacker-controlled JWT header — and narrowed to the key's `alg`
-/// when it names one (RFC 7517 §4.4). This is the defense against
+/// when it names one (RFC 7517 §4.4); nothing for a key not meant to verify. This is the defense against
 /// algorithm-confusion: an asymmetric key can only ever verify with its own
 /// asymmetric algorithm family, so a forged `alg=HS256` token (HMAC'd with the
 /// public key bytes) is rejected because HS* is never in this set. One rule
 /// for every key sazare verifies with: a client's assertion here, an access
 /// token from `auth.jwt.jwk_url` in `auth`.
 pub(crate) fn allowed_algorithms(jwk: &jsonwebtoken::jwk::Jwk) -> Vec<Algorithm> {
+    use jsonwebtoken::jwk::{KeyOperations, PublicKeyUse};
+    // A key published for another use (`use: enc`), or whose `key_ops`
+    // leave out `verify`, verifies nothing (RFC 7517 §4.2, §4.3).
+    if jwk.common.public_key_use.as_ref().is_some_and(|u| *u != PublicKeyUse::Signature)
+        || jwk.common.key_operations.as_ref().is_some_and(|ops| !ops.contains(&KeyOperations::Verify))
+    {
+        return Vec::new();
+    }
     let by_type = algorithms_of_key_type(jwk);
     match jwk.common.key_algorithm {
         None => by_type,
