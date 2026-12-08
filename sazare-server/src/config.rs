@@ -1185,9 +1185,20 @@ mod jwt_key_tests {
             let e = load_in(dir.path(), &by_issuer.replace("https://fhir.example", issuer)).unwrap_err();
             assert!(e.contains(said) && e.contains("has a query or fragment"), "{issuer}: {e}");
         }
-        let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"https://u:p@fhir.example/token\"\n");
-        let e = load_in(dir.path(), &yaml).unwrap_err();
-        assert!(e.contains("holds credentials") && !e.contains("u:p"), "{e}");
+        // Credentials are refused and never shown, whatever else is wrong
+        // with the URL (a query, another scheme, one that doesn't parse).
+        for bad in ["https://u:secretpw@fhir.example/token", "https://u:secretpw@fhir.example/token?a=1",
+            "https://u:secretpw@fhir.example/token#f", "ftp://u:secretpw@fhir.example/token",
+            "https://u:secretpw@fhir example/token", "sazare:secretpw@fhir.example", "https://:secretpw@fhir.example/token"] {
+            let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{bad}\"\n");
+            let e = load_in(dir.path(), &yaml).unwrap_err();
+            assert!(e.contains("(auth.smart.token_endpoint)") && !e.contains("secretpw"), "{bad}: {e}");
+        }
+        let e = load_in(dir.path(), &by_issuer.replace("https://fhir.example", "https://u:secretpw@fhir.example")).unwrap_err();
+        assert!(e.contains("(auth.jwt.issuer + /token) holds credentials") && !e.contains("secretpw"), "{e}");
+        // The message names the URL as written, not its normal form.
+        let e = load_in(dir.path(), &by_issuer.replace("https://fhir.example", "HTTPS://Fhir.Example?")).unwrap_err();
+        assert!(e.contains("HTTPS://Fhir.Example?/token) has a query or fragment"), "{e}");
         // Published and compared in the URL's normal form.
         let c = load_in(dir.path(), &by_issuer.replace("https://fhir.example", "HTTPS://Fhir.Example:443/")).unwrap();
         assert_eq!(crate::smart::token_endpoint(&c).as_deref(), Some("https://fhir.example/token"));

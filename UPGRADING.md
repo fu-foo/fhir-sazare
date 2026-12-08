@@ -48,16 +48,27 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Next
+
+- **Nothing on disk changes from 0.32.1.**
+- **Answers that change:** an assertion's `aud` may again be the token endpoint as
+  configured, besides its normal form (0.32.1 accepted only the normal form, stopping
+  clients that kept the value 0.32.0's discovery showed). The form configured is accepted
+  **until 0.33.0**; discovery shows the normal form, the one to keep.
+
 ### To 0.32.1
 
 - **Nothing on disk changes from 0.32.0.**
 - **config.yaml: what may stop sazare from starting.** A token endpoint
   (`auth.smart.token_endpoint`, or `auth.jwt.issuer` + `/token`) with a query, a fragment
   or credentials (`user:pass@`). Set `auth.smart.token_endpoint` to the plain URL.
-- **Answers that change:** the token endpoint is written in the URL's normal form
-  (lower-case scheme and host, no default port). A client that names it in its
-  assertion's `aud` as written in an unusual form must use that normal form, which
-  discovery shows.
+- **Answers that change:** the token endpoint is written in the WHATWG URL's normal form:
+  for example the scheme and host lower-cased, a default port dropped, `.` and `..`
+  segments resolved, an IDN host in punycode, a path percent-encoded, an IP address
+  written out, spaces and control characters dropped. Discovery's `token_endpoint` is
+  the one to use. A client naming the token endpoint as configured in its assertion's
+  `aud`, by hand or as kept from 0.32.0's discovery (which showed it as configured), is
+  refused when the two differ; 0.32.2 accepts that form again until 0.33.0.
 
 ### To 0.32.0
 

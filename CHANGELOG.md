@@ -4,6 +4,24 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Security
+- **A token endpoint with credentials is refused without showing them.** 0.32.1 refused
+  `https://user:pass@…` but, when the URL also had a query or fragment, another scheme
+  or didn't parse, said why with the URL in full, credentials included, on stderr. A
+  URL with an `@` is now never written in the message, and credentials are checked
+  first.
+
+### Fixed
+- **A client keeping the token endpoint as configured goes on working.** 0.32.1 compared
+  an assertion's `aud` with the endpoint's normal form only, which refused clients that
+  kept the value 0.32.0's discovery showed (the form configured). Both are accepted until
+  0.33.0; discovery and the CapabilityStatement show the normal form.
+- The message refusing a token endpoint names it as configured, not in its normal form
+  (`HTTPS://Fhir.Example?/token`, not `https://fhir.example/?/token`), so it can be found
+  in the configuration.
+
 ## 0.32.1 — 2026-12-08
 
 ### Behavior changes
@@ -13,7 +31,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   (`https://user:pass@…`) would be shown by discovery, which anyone may read.
 - **The token endpoint is published and compared in the URL's normal form.**
   `HTTPS://Fhir.Example:443/token` is `https://fhir.example/token`, in discovery, the
-  CapabilityStatement and the `aud` a client's assertion must name.
+  CapabilityStatement and the `aud` a client's assertion must name. The normal form is the
+  WHATWG URL's, wider than case and port (UPGRADING lists it).
 
 ## 0.32.0 — 2026-12-08
 
