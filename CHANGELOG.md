@@ -38,7 +38,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   whether or not the identity provider answers.
 - When `jwk_url` can't be reached, the keys fetched are used while younger than a day
   (they were dropped once 15 minutes old): only a token whose `kid` they don't have is
-  503. A failed fetch isn't tried again for 30 seconds.
+  503. A failed fetch isn't tried again for 30 seconds. One fetch runs at a time: requests
+  arriving meanwhile use the keys held or wait for it (each fetched for itself, so a slow
+  IdP was asked once per request, and tokens with made-up `kid`s multiplied the requests).
+  A key set with no key that verifies signatures (`{"keys": []}`) is a failed fetch, not
+  a replacement of the keys held. The log says when fetching starts failing and when it
+  works again (not on every request), and `/metrics` has `sazare_jwks_age_seconds`, the
+  age of the keys in use. Found by Opus's review.
 - `exp` and `nbf` have 60 seconds' leeway, stated (the library's default, left implicit).
 - A refusal for want of a scope names the token's granular scopes (a query on the scope,
   `patient/Observation.rs?category=…`) that would have allowed it, and says that sazare

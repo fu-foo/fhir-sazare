@@ -1030,7 +1030,8 @@ changes.
 `GET /metrics` serves Prometheus metrics: requests and latency by method,
 route template and status (`sazare_http_requests_total`,
 `sazare_http_request_duration_seconds`), stored resources by type
-(`sazare_resources`), database file sizes (`sazare_database_size_bytes`),
+(`sazare_resources`), database file sizes (`sazare_database_size_bytes`), with
+`auth.jwt.jwk_url` the age of the keys verifying tokens (`sazare_jwks_age_seconds`),
 version and uptime. With auth enabled it needs operator credentials (an API
 key, a Basic user or a `system/*.write` token), since it reveals data volumes:
 

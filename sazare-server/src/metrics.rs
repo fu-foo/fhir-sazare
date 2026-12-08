@@ -138,6 +138,16 @@ pub async fn metrics(State(state): State<Arc<AppState>>) -> Response {
     let _ = writeln!(out, "# TYPE sazare_index_rebuild_active gauge");
     let _ = writeln!(out, "sazare_index_rebuild_active {}", u8::from(state.rebuild.is_running()));
 
+    // With auth.jwt.jwk_url: how old the keys verifying tokens are. While
+    // the identity provider can't be reached they are used up to a day old.
+    if state.config.auth.jwt.as_ref().is_some_and(|j| j.jwk_url.is_some())
+        && let Some(age) = state.jwk_cache.read().await.age_secs()
+    {
+        let _ = writeln!(out, "# HELP sazare_jwks_age_seconds Seconds since the keys from auth.jwt.jwk_url were last fetched (used up to a day old while it can't be reached).");
+        let _ = writeln!(out, "# TYPE sazare_jwks_age_seconds gauge");
+        let _ = writeln!(out, "sazare_jwks_age_seconds {age}");
+    }
+
     let _ = writeln!(out, "# HELP sazare_database_size_bytes On-disk size of each database file (with its WAL).");
     let _ = writeln!(out, "# TYPE sazare_database_size_bytes gauge");
     let index = state.index_path();

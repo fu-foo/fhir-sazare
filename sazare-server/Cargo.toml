@@ -43,7 +43,13 @@ serde_urlencoded = "0.7.1"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[features]
+# Hooks only tests use (JwkCache::age); never in a release build.
+test-hooks = []
+
 [dev-dependencies]
+# The integration tests get the hooks: the package itself with `test-hooks`.
+sazare-server = { path = ".", features = ["test-hooks"] }
 tempfile = "3"
 tokio-tungstenite = "0.24"
 rusqlite = { version = "0.43", features = ["bundled"] }

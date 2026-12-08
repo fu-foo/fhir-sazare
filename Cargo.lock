@@ -1534,6 +1534,7 @@ dependencies = [
  "rusqlite",
  "same-file",
  "sazare-core",
+ "sazare-server",
  "sazare-store",
  "serde",
  "serde-saphyr",

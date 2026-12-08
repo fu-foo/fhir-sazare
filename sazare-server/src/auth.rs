@@ -22,6 +22,12 @@ pub struct JwkCache {
     /// When a fetch was last tried, and whether it failed.
     tried_at: Option<std::time::Instant>,
     failed: bool,
+    /// Held while a fetch runs: one fetch at a time, however many requests
+    /// need keys (an IdP that hangs isn't asked once per request, and tokens
+    /// with made-up `kid`s can't multiply the requests to it).
+    fetching: Arc<tokio::sync::Mutex<()>>,
+    /// Time added to every age measured (tests: [`JwkCache::age`]).
+    skew: std::time::Duration,
 }
 
 /// Cache TTL: 15 minutes
@@ -41,20 +47,47 @@ impl JwkCache {
         Self::default()
     }
 
+    fn since(&self, t: Option<std::time::Instant>) -> Option<std::time::Duration> {
+        t.map(|t| t.elapsed() + self.skew)
+    }
+
     fn is_expired(&self) -> bool {
-        match self.fetched_at {
-            Some(t) => t.elapsed() > JWK_CACHE_TTL,
-            None => true,
+        self.since(self.fetched_at).is_none_or(|d| d > JWK_CACHE_TTL)
+    }
+
+    fn tried_recently(&self) -> bool {
+        self.since(self.tried_at).is_some_and(|d| d < JWK_MIN_REFRESH)
+    }
+
+    /// The keys held, if they may be used without fetching: fresh, and
+    /// (for a forced refresh) fetched just now.
+    fn fresh(&self, refresh: bool) -> Option<JwkSet> {
+        let ok = !self.is_expired() && (!refresh || (self.tried_recently() && !self.failed));
+        self.jwks.clone().filter(|_| ok)
+    }
+
+    /// The keys held when they can't be fetched now: younger than
+    /// [`JWK_STALE_LIMIT`], and not for a forced refresh (a `kid` they don't
+    /// have can't be judged without the IdP).
+    fn stale(&self, refresh: bool, why: String) -> Result<JwkSet, String> {
+        match (&self.jwks, self.since(self.fetched_at)) {
+            (Some(jwks), Some(age)) if !refresh && age < JWK_STALE_LIMIT => Ok(jwks.clone()),
+            _ => Err(why),
         }
     }
 
-    /// Tests: make what was fetched (and tried) `by` older, as time passing
-    /// would, without waiting for the TTL.
-    #[doc(hidden)]
+    /// Seconds since keys were last fetched, if ever (`/metrics`): how old
+    /// the keys in use are while the IdP can't be reached.
+    pub fn age_secs(&self) -> Option<u64> {
+        self.since(self.fetched_at).map(|d| d.as_secs())
+    }
+
+    /// Tests: make everything held `by` older, as time passing would. A skew
+    /// on the ages measured, not `Instant` arithmetic, which can't go back
+    /// past the system's start on macOS and Windows.
+    #[cfg(feature = "test-hooks")]
     pub fn age(&mut self, by: std::time::Duration) {
-        for t in [&mut self.fetched_at, &mut self.tried_at].into_iter().flatten() {
-            *t = t.checked_sub(by).unwrap_or(*t);
-        }
+        self.skew += by;
     }
 }
 
@@ -63,43 +96,54 @@ impl JwkCache {
 /// the IdP rotated keys), at most once per [`JWK_MIN_REFRESH`] so tokens with
 /// made-up `kid`s can't make the server hammer the IdP.
 ///
-/// The fetch runs without holding the cache lock, with the shared client's
-/// timeouts: a slow IdP delays only the requests that need fresh keys.
+/// One fetch runs at a time (`fetching`); a request arriving meanwhile uses
+/// the keys held (unless it forces a refresh) or waits for that fetch and
+/// reads its result. The fetch runs without holding the cache lock, with the
+/// shared client's timeouts.
 ///
 /// When a fetch fails (or one failed less than [`JWK_MIN_REFRESH`] ago, so
 /// an IdP that is down isn't asked on every request), the keys held are
-/// used if younger than [`JWK_STALE_LIMIT`] — except for a forced refresh:
-/// a `kid` they don't have can't be judged without the IdP (an error, 503).
+/// used while younger than [`JWK_STALE_LIMIT`]. A set with no key that
+/// verifies signatures (`{"keys": []}`, as some IdPs answer in maintenance)
+/// is a failed fetch: it doesn't replace the keys held. The log says when
+/// fetching starts failing and when it works again, not on every request.
 async fn get_jwks(
     jwk_url: &str,
     cache: &RwLock<JwkCache>,
     refresh: bool,
 ) -> Result<JwkSet, String> {
-    let stale = |c: &JwkCache, why: String| -> Result<JwkSet, String> {
-        match (&c.jwks, c.fetched_at) {
-            (Some(jwks), Some(at)) if !refresh && at.elapsed() < JWK_STALE_LIMIT => {
-                tracing::warn!("JWKS from {jwk_url} can't be fetched ({why}); using the keys fetched {}s ago", at.elapsed().as_secs());
-                Ok(jwks.clone())
+    let lock = {
+        let c = cache.read().await;
+        if let Some(jwks) = c.fresh(refresh) {
+            return Ok(jwks);
+        }
+        c.fetching.clone()
+    };
+    let _fetching = match lock.try_lock() {
+        Ok(g) => g,
+        Err(_) => {
+            // Another request is fetching.
+            if !refresh
+                && let Ok(jwks) = cache.read().await.stale(false, String::new())
+            {
+                return Ok(jwks);
             }
-            _ => Err(why),
+            lock.lock().await
         }
     };
     {
+        // What the fetch that ran meanwhile (if any) left.
         let c = cache.read().await;
-        let recently = c.tried_at.is_some_and(|t| t.elapsed() < JWK_MIN_REFRESH);
-        if let Some(ref jwks) = c.jwks
-            && (!c.is_expired() && (!refresh || recently))
-            && !(refresh && c.failed)
-        {
-            return Ok(jwks.clone());
+        if let Some(jwks) = c.fresh(refresh) {
+            return Ok(jwks);
         }
-        if recently && c.failed {
-            return stale(&c, format!("fetching {jwk_url} failed less than {}s ago", JWK_MIN_REFRESH.as_secs()));
+        if c.tried_recently() && c.failed {
+            return c.stale(refresh, format!("fetching {jwk_url} failed less than {}s ago", JWK_MIN_REFRESH.as_secs()));
         }
     }
 
     let fetched: Result<JwkSet, String> = async {
-        crate::http_client()
+        let jwks: JwkSet = crate::http_client()
             .get(jwk_url)
             .send()
             .await
@@ -107,7 +151,11 @@ async fn get_jwks(
             .map_err(|e| format!("Failed to fetch JWK from {}: {}", jwk_url, e))?
             .json()
             .await
-            .map_err(|e| format!("Failed to parse JWK response: {}", e))
+            .map_err(|e| format!("Failed to parse JWK response: {}", e))?;
+        if !jwks.keys.iter().any(|k| !crate::smart::allowed_algorithms(k).is_empty()) {
+            return Err(format!("{jwk_url} answered a key set with no key that verifies signatures"));
+        }
+        Ok(jwks)
     }
     .await;
 
@@ -116,14 +164,27 @@ async fn get_jwks(
     c.tried_at = Some(now);
     match fetched {
         Ok(jwks) => {
+            if c.failed {
+                tracing::warn!("JWKS from {jwk_url} fetched again");
+            }
             c.failed = false;
             c.jwks = Some(jwks.clone());
             c.fetched_at = Some(now);
+            c.skew = std::time::Duration::ZERO;
             Ok(jwks)
         }
         Err(e) => {
+            if !c.failed {
+                match c.age_secs() {
+                    Some(age) => tracing::warn!(
+                        "JWKS from {jwk_url} can't be fetched ({e}); using the keys fetched {age}s ago \
+                         until they are a day old (sazare_jwks_age_seconds)"
+                    ),
+                    None => tracing::warn!("JWKS from {jwk_url} can't be fetched ({e}); no keys held"),
+                }
+            }
             c.failed = true;
-            stale(&c, e)
+            c.stale(refresh, e)
         }
     }
 }

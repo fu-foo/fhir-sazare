@@ -533,7 +533,9 @@ async fn a_jwk_not_meant_to_verify_verifies_nothing() {
         ("EC, use enc", ec(json!({"use": "enc"})), Sign::Es256),
         ("EC, key_ops without verify", ec(json!({"key_ops": ["encrypt"]})), Sign::Es256),
     ] {
-        let (base, _dir) = start_with(&format!("jwk_url: \"{}\"", serve_jwks(jwk).await)).await;
+        // Beside a key that verifies (k2): a set with none is a failed fetch.
+        let usable = json!({"kty": "EC", "crv": "P-256", "x": EC_OTHER_X, "y": EC_OTHER_Y, "kid": "k2"});
+        let (base, _dir) = start_with(&format!("jwk_url: \"{}\"", serve_jwk_set(vec![jwk, usable]).await)).await;
         let token = sign(how, Kind::JwksRsa, &c);
         let (s, body) = get(&base, "/Observation/o-p1", &token).await;
         assert_eq!(s, 401, "{what}: {body}");
@@ -599,15 +601,21 @@ async fn keys_that_cant_be_had_lock_nobody_out() {
 async fn keys_held_are_used_while_the_idp_is_down() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let up = Arc::new(AtomicBool::new(true));
+    // Down, it answers 502, or (`empty`) 200 with no keys, as some IdPs do
+    // in maintenance: either way the keys held stay.
+    let empty = Arc::new(AtomicBool::new(false));
+    let empty_flag = empty.clone();
     let jwks = json!({"keys": [{"kty": "EC", "crv": "P-256", "x": EC_X, "y": EC_Y, "kid": "k1", "use": "sig"}]});
     let flag = up.clone();
     let idp = axum::Router::new().route(
         "/jwks",
         axum::routing::get(move || {
-            let (up, jwks) = (flag.clone(), jwks.clone());
+            let (up, jwks, empty) = (flag.clone(), jwks.clone(), empty_flag.clone());
             async move {
                 if up.load(Ordering::SeqCst) {
                     axum::Json(jwks).into_response()
+                } else if empty.load(Ordering::SeqCst) {
+                    axum::Json(json!({"keys": []})).into_response()
                 } else {
                     axum::http::StatusCode::BAD_GATEWAY.into_response()
                 }
@@ -643,4 +651,59 @@ async fn keys_held_are_used_while_the_idp_is_down() {
     up.store(true, Ordering::SeqCst);
     state.jwk_cache.write().await.age(std::time::Duration::from_secs(60));
     assert_eq!(get(&base, "/Observation/o-p1", &known).await.0, 200, "the IdP back");
+
+    // An empty key set is a failed fetch: the keys held stay in use.
+    up.store(false, Ordering::SeqCst);
+    empty.store(true, Ordering::SeqCst);
+    state.jwk_cache.write().await.age(std::time::Duration::from_secs(16 * 60));
+    let (s, body) = get(&base, "/Observation/o-p1", &known).await;
+    assert_eq!(s, 200, "a known kid, the IdP answering no keys: {body}");
+    assert!(state.jwk_cache.read().await.age_secs().is_some_and(|a| a >= 16 * 60), "the keys held are the old ones");
+    // The operator sees how old they are.
+    let metrics = reqwest::Client::new().get(format!("{base}/metrics")).bearer_auth(ADMIN_KEY).send().await.unwrap().text().await.unwrap();
+    let age: u64 = metrics.lines().find_map(|l| l.strip_prefix("sazare_jwks_age_seconds ")).and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| panic!("no sazare_jwks_age_seconds in:\n{metrics}"));
+    assert!(age >= 16 * 60, "sazare_jwks_age_seconds {age}");
+}
+
+/// One fetch at a time: twenty requests needing keys while the IdP is slow
+/// make one request to it, not twenty (and tokens with made-up `kid`s,
+/// forcing refreshes, don't multiply them either).
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn one_fetch_however_many_requests_need_keys() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let asked = Arc::new(AtomicUsize::new(0));
+    let jwks = json!({"keys": [{"kty": "EC", "crv": "P-256", "x": EC_X, "y": EC_Y, "kid": "k1", "use": "sig"}]});
+    let count = asked.clone();
+    let idp = axum::Router::new().route(
+        "/jwks",
+        axum::routing::get(move || {
+            let (count, jwks) = (count.clone(), jwks.clone());
+            async move {
+                count.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                axum::Json(jwks)
+            }
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/jwks", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, idp).await.unwrap() });
+    let (base, _dir) = start_with(&format!("jwk_url: \"{url}\"")).await;
+    let c = claims("system/*.rs", None);
+    let known = raw_token(json!({"alg": "ES256", "kid": "k1"}), &c, Sign::Es256, false);
+    let made_up = raw_token(json!({"alg": "ES256", "kid": "made-up"}), &c, Sign::Es256, true);
+
+    let mut tasks = Vec::new();
+    for i in 0..20 {
+        let (base, token) = (base.clone(), if i % 2 == 0 { known.clone() } else { made_up.clone() });
+        tasks.push(tokio::spawn(async move { get(&base, "/Observation/o-p1", &token).await.0 }));
+    }
+    let mut got = Vec::new();
+    for t in tasks {
+        got.push(t.await.unwrap());
+    }
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "requests to the IdP for 20 at once: {got:?}");
+    assert!(got.iter().step_by(2).all(|&s| s == 200), "known kid: {got:?}");
+    assert!(got.iter().skip(1).step_by(2).all(|&s| s == 401), "made-up kid: {got:?}");
 }
