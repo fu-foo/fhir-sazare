@@ -488,7 +488,8 @@ which must be there and be `issuer` when that is set, and `aud`, which must be t
 name `auth.jwt.audience`: set it, or sazare doesn't start). One key verifies tokens: `secret`
 (HS256), `public_key_file` (an RSA, EC or Ed25519 public key or certificate, read at start)
 or `jwk_url` (the identity provider's JWKS, the key its `kid` names; without a `kid`, only a
-set of one key). Setting two is refused. The algorithms a key verifies follow from its type
+set of one key; a `kid` the keys held don't have makes sazare fetch them again, at most
+once every 30 seconds, so publish a new key before signing with it). Setting two is refused. The algorithms a key verifies follow from its type
 (and a JWK's `alg`), never from the token: an RSA key RS*/PS*, an EC key ES256/ES384, an
 Ed25519 key EdDSA, a secret HS256; a JWK for another `use` than `sig`, or whose `key_ops`
 leave out `verify`, verifies nothing. A token whose header names critical extensions

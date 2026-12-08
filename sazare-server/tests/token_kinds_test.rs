@@ -429,6 +429,16 @@ async fn keys_that_cant_be_had_answer_503() {
     assert_eq!(s, 503, "{body}");
     assert_eq!(body["issue"][0]["code"], "transient", "{body}");
     assert!(body["issue"][0]["diagnostics"].as_str().unwrap().contains("auth.jwt.jwk_url"), "{body}");
+    // No keys ever fetched: no age to show.
+    assert!(!metrics(&base).await.contains("sazare_jwks_age_seconds"), "jwk_url never fetched");
+    // Without jwk_url there are none.
+    let (base, _dir) = start_with(&key_setting(Kind::Secret).await).await;
+    let m = metrics(&base).await;
+    assert!(m.contains("sazare_uptime_seconds") && !m.contains("sazare_jwks_age_seconds"), "without jwk_url:\n{m}");
+}
+
+async fn metrics(base: &str) -> String {
+    reqwest::Client::new().get(format!("{base}/metrics")).bearer_auth(ADMIN_KEY).send().await.unwrap().text().await.unwrap()
 }
 
 /// A granular scope (a query on the scope) grants nothing, and the refusal
@@ -660,7 +670,7 @@ async fn keys_held_are_used_while_the_idp_is_down() {
     assert_eq!(s, 200, "a known kid, the IdP answering no keys: {body}");
     assert!(state.jwk_cache.read().await.age_secs().is_some_and(|a| a >= 16 * 60), "the keys held are the old ones");
     // The operator sees how old they are.
-    let metrics = reqwest::Client::new().get(format!("{base}/metrics")).bearer_auth(ADMIN_KEY).send().await.unwrap().text().await.unwrap();
+    let metrics = metrics(&base).await;
     let age: u64 = metrics.lines().find_map(|l| l.strip_prefix("sazare_jwks_age_seconds ")).and_then(|v| v.parse().ok())
         .unwrap_or_else(|| panic!("no sazare_jwks_age_seconds in:\n{metrics}"));
     assert!(age >= 16 * 60, "sazare_jwks_age_seconds {age}");
