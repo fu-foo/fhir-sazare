@@ -48,9 +48,9 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
-### Unreleased
+### To 0.31.0
 
-- **Nothing on disk changes.**
+- **Nothing on disk changes from 0.30.1.** What is stored is served as it was.
 - **config.yaml: what may stop sazare from starting.** Run `sazare-server check` first.
   - `auth.jwt` setting two of `secret`, `public_key_file` and `jwk_url`: one was used and
     the other not read. Remove the one not in use (with `jwk_url` set, it was `jwk_url`;
