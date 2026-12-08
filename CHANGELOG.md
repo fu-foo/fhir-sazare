@@ -15,8 +15,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ### Docs
 - UPGRADING (To 0.31.0): a Backend Services client's assertion must carry `aud`.
-- README: `/ws` takes credentials in the header only, so a browser page with a bearer
-  token can't open it.
+- README: a current limit, `/ws` reads credentials only from the `Authorization` header
+  for now, so a browser page with a bearer token can't open it (not a promise: another
+  way may be added).
 - CLAUDE.md: when a release may be tagged with a check failing (an expectation gone
   stale, no test failing), as v0.30.1 was.
 

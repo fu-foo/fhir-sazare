@@ -137,9 +137,10 @@ Know these before you rely on sazare:
   matches takes seconds (`_total=none` skips it). Measure your own data with
   `bench/run.sh <patients> <obs-per-patient>` before relying on it.
 - **Subscriptions:** R4 rest-hook and websocket, best-effort delivery (a few retries,
-  no persistent queue). `/ws` takes credentials in the `Authorization` header only, which
-  a browser's WebSocket API can't set: from a browser page, only the dashboard's own
-  origin with Basic credentials can open it, not a SMART app with a bearer token.
+  no persistent queue). A current limit, not a promise: `/ws` reads credentials only from
+  the `Authorization` header for now, which a browser's WebSocket API can't set, so from
+  a browser page only the dashboard's own origin with Basic credentials can open it, not
+  a SMART app with a bearer token. Another way may be added.
 - **Auth:** API keys, Basic, JWT (HS256/RS256/JWKS) with SMART v1 and v2 scopes, SMART
   Backend Services. No built-in OAuth authorization server for user login (use an
   external IdP). SMART v2 granular scopes (`?category=...`) are not evaluated and grant
