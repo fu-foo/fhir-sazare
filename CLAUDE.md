@@ -91,6 +91,12 @@ HL7 validator (`validator-latest.yml`, also monthly) passes, or what differs is 
 the agreement is with the version CI pins, and the validator's rules change. A behaviour change is listed under
 **Behavior changes** in the CHANGELOG. Docs and release notes are in English.
 
+A release changes the version in one place, `[workspace.package] version` in
+`Cargo.toml`, and `cargo update -w` brings `Cargo.lock` along (the workspace's crates
+only); `Cargo.lock` is not edited by hand (edits by line number missed a crate once a
+dependency was added, v0.32.5). CI builds and tests with `--locked`, so a `Cargo.lock`
+left behind fails it instead of being rewritten silently.
+
 A release is tagged once CI, Inferno, Docker and `validator-latest` pass on its commit.
 The one exception: a check that failed only because an expectation it holds went stale
 (an outside cause listed in a `KNOWN` that ended, so a test listed as failing passes),

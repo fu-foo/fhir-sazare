@@ -57,7 +57,8 @@ into `data_dir`, delete every `search_index*` file — the index generations
   `token`. That includes `https:///fhir.example/token`, which reached `fhir.example`
   (sazare can't tell a `/` too many from a host left out). Write it `https://host/…`.
 - **Warned at start, refused from 0.33.0:** a token endpoint the URL parser fixes up to
-  the host meant: `https:/h`, `https:h`, or a `\` anywhere. Write it `https://host/…`
+  the host meant: `https:/h`, `https:h`, or a `\` anywhere else (in place of a `/`; three
+  or more `/` and `\` after the `:` are refused, above). Write it `https://host/…`
   before 0.33.0. `sazare-server check` now prints this and the other warnings `start`
   gives about the configuration, on stderr; its exit code and stdout are unchanged.
 - **What a refused token endpoint's message shows:** a URL that doesn't parse is shown

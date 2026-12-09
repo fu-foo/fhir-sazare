@@ -30,7 +30,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - run: cargo build --release
+      - run: cargo build --locked --release
       - name: Corpus
         run: |
           for f in examples-json.zip profiles-resources.json profiles-types.json extension-definitions.json v3-codesystems.json; do
@@ -106,7 +106,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - run: cargo build --release
+      - run: cargo build --locked --release
       - name: HL7 validator, and the packages it loads
         # As in `compare`: the packages, asked of a run without an IG (it
         # validates sazare.dev's definitions), must be the listed ones.

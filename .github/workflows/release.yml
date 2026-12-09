@@ -56,11 +56,11 @@ jobs:
 
       - name: Build
         if: ${{ !matrix.glibc }}
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --locked --release --target ${{ matrix.target }}
 
       - name: Build (against glibc ${{ matrix.glibc }})
         if: matrix.glibc
-        run: cargo zigbuild --release --target ${{ matrix.target }}.${{ matrix.glibc }}
+        run: cargo zigbuild --locked --release --target ${{ matrix.target }}.${{ matrix.glibc }}
 
       - name: Check the glibc it needs
         if: matrix.glibc
