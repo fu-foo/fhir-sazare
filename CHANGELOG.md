@@ -7,11 +7,11 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Changed
-- **CI (the MSRV check too), the release and the Docker image build with `--locked`.** A `Cargo.lock` not
-  brought along with a version change (v0.32.5's release commit missed one crate, found
-  by hand) was rewritten silently and passed; it now fails the build. CHANGELOG 0.32.5
-  and UPGRADING's "To 0.32.5" now say "a `\` anywhere else": three or more `/` and `\`
-  after the `:` are refused, not noted (reworded after 0.32.5).
+- **CI (the MSRV check too), the release and the Docker image build with `--locked`.** A
+  `Cargo.lock` not brought along with a version change (v0.32.5's release commit missed
+  one crate, found by hand) was rewritten silently and passed; it now fails the build.
+  CHANGELOG 0.32.5 and UPGRADING's "To 0.32.5" now say "a `\` anywhere else": three or
+  more `/` and `\` after the `:` are refused, not noted (reworded after 0.32.5).
 
 ## 0.32.5 — 2026-12-09
 
