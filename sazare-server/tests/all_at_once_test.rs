@@ -11,8 +11,9 @@
 //! - the search index agrees with the store, resource by resource, and the
 //!   stop was clean (nothing indexed again at the restart);
 //! - the backup, taken mid-storm, starts as a data directory of its own and
-//!   holds, for each resource, a state some write gave it, its index (rebuilt
-//!   from it) agreeing with it, and `sazare-server check` passes on it.
+//!   holds every write answered before it began, each writer's writes up to
+//!   one point (one moment's copy), its index (rebuilt from it) agreeing with
+//!   it, and `sazare-server check` passes on it.
 
 use std::collections::HashMap;
 use std::process::{Command, Stdio};
@@ -123,32 +124,57 @@ fn id(writer: usize, k: usize) -> String {
     format!("w{writer}-{k}")
 }
 
-/// One writer: round its resources, each write a PUT with a family name of
-/// its own or (every fourth) a DELETE, and create new ones, until the stop
-/// is sent and a write fails. Before the stop, every write must be answered
-/// 2xx.
-async fn writer(
-    base: String,
-    w: usize,
-    ledger: Arc<Mutex<HashMap<String, Writes>>>,
-    stop_sent: Arc<std::sync::atomic::AtomicBool>,
-) {
+/// What the writers did that the checks rely on having happened.
+#[derive(Default)]
+struct Done {
+    /// Deletes of a resource that existed, answered 2xx.
+    deletes: std::sync::atomic::AtomicUsize,
+    /// PUTs of a resource deleted before, answered 2xx.
+    recreations: std::sync::atomic::AtomicUsize,
+}
+
+/// Every write sent, in the order sent: (writer, resource, state). A
+/// writer's own writes are in its order.
+type Order = Arc<Mutex<Vec<(usize, String, State)>>>;
+
+/// How many write-once resources later one is deleted: 101, so that it is
+/// one made (101 ≡ 1 mod 4, and a slot ≡ 3 deletes).
+const LAG: usize = 101;
+
+/// One writer, until the stop is sent and a write fails; before the stop,
+/// every write must be answered 2xx. Its own resources are written again and
+/// again, each fourth write to one a DELETE (so each is made, deleted, made
+/// again); every third write goes to a new resource instead, written once
+/// (a write lost from the index, say made during a rebuild and missing from
+/// the new generation, stays lost there, not repaired by the next write), and
+/// one in four of those deletes one made a while before (read by a rebuild,
+/// then gone: it must not stay in the new generation).
+async fn writer(base: String, w: usize, ledger: Arc<Mutex<HashMap<String, Writes>>>, order: Order, done: Arc<Done>, stop_sent: Arc<std::sync::atomic::AtomicBool>) {
     let client = reqwest::Client::builder().timeout(Duration::from_secs(90)).build().unwrap();
     for n in 0.. {
-        // Mostly the writer's own resources, written again and again; every
-        // third write a new one, written once: a write lost from the index
-        // (say, made during a rebuild and missing from the new generation)
-        // stays lost there, not repaired by the next write.
-        let (rid, state): (String, State) = if n % 3 == 2 {
-            (format!("w{w}-once{n}"), Some(format!("F{w}x{n}")))
-        } else {
-            (id(w, n % PER_WRITER), (n % 4 != 3).then(|| format!("F{w}x{n}")))
-        };
-        let at = {
+        let family = format!("F{w}x{n}");
+        let (rid, state, at, existed) = {
             let mut ledger = ledger.lock().unwrap();
+            let (rid, state): (String, State) = if n % 3 == 2 {
+                // One in four of these deletes the one made 101 of them
+                // before (about a second: a rebuild reads it, then it is gone
+                // before the switch).
+                if (n / 3) % 4 == 3 && n >= 3 * LAG {
+                    (format!("w{w}-once{}", n - 3 * LAG), None)
+                } else {
+                    (format!("w{w}-once{n}"), Some(family))
+                }
+            } else {
+                let rid = id(w, n % PER_WRITER);
+                let c = ledger.get(&rid).map_or(0, |w| w.sent.len());
+                (rid, (c % 4 != 3).then_some(family))
+            };
             let writes = ledger.entry(rid.clone()).or_default();
+            let existed = writes.acked.is_some();
+            let ever = !writes.sent.is_empty();
             writes.sent.push(state.clone());
-            writes.sent.len() - 1
+            order.lock().unwrap().push((w, rid.clone(), state.clone()));
+            (rid, state, writes.sent.len() - 1, (existed, ever))
         };
         let url = format!("{base}/Patient/{rid}");
         let sent = match &state {
@@ -162,12 +188,16 @@ async fn writer(
         };
         let stopping = stop_sent.load(std::sync::atomic::Ordering::SeqCst);
         match sent.map(|r| r.status().as_u16()) {
-            // (A 404 only for a DELETE of one deleted already.)
-            Ok(code) if (200..300).contains(&code) || (code == 404 && state.is_none()) => {
+            Ok(code) if (200..300).contains(&code) => {
                 let mut ledger = ledger.lock().unwrap();
                 let writes = ledger.get_mut(&rid).unwrap();
-                writes.acked = state;
+                writes.acked = state.clone();
                 writes.acked_at = Some(at);
+                match (&state, existed) {
+                    (None, (true, _)) => done.deletes.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+                    (Some(_), (false, true)) => done.recreations.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
+                    _ => 0,
+                };
             }
             other => {
                 assert!(stopping, "{rid}: write {state:?} answered {other:?} before the stop");
@@ -232,8 +262,10 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     // The storm: writers, and rebuilds asked for again and again.
     let ledger: Arc<Mutex<HashMap<String, Writes>>> = Arc::default();
     let stop_sent = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let order: Order = Arc::default();
+    let done: Arc<Done> = Arc::default();
     let writers: Vec<_> = (0..WRITERS)
-        .map(|w| tokio::spawn(writer(base.clone(), w, ledger.clone(), stop_sent.clone())))
+        .map(|w| tokio::spawn(writer(base.clone(), w, ledger.clone(), order.clone(), done.clone(), stop_sent.clone())))
         .collect();
     let rebuilds = tokio::spawn({
         let (base, stop_sent) = (base.clone(), stop_sent.clone());
@@ -258,6 +290,8 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     tokio::time::sleep(Duration::from_secs(2)).await;
     let before_backup: HashMap<String, Option<usize>> =
         ledger.lock().unwrap().iter().map(|(rid, w)| (rid.clone(), w.acked_at)).collect();
+    let health: Value = client.get(format!("{base}/health")).send().await.unwrap().json().await.unwrap();
+    eprintln!("at the backup: index {}", health["index"]);
     let backup_dir = dir.path().join("backup");
     let backup = tokio::task::spawn_blocking({
         let (cfg, backup_dir) = (cfg.clone(), backup_dir.clone());
@@ -269,18 +303,20 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     .unwrap();
     assert!(backup.status.success(), "backup: {}", String::from_utf8_lossy(&backup.stderr));
 
-    // The stop, writes still running and a rebuild under way (less than half
-    // done: a new one starts within 300 ms of the last one's end), after one
-    // has switched (the writes made while it was built caught up).
+    // The stop, writes still running and a rebuild under way (begun, less
+    // than half done: a new one starts within 300 ms of the last one's end),
+    // after one has switched (the writes made while it was built caught up).
     let waited = Instant::now();
     while !logs(dir.path()).contains("Switched to search index generation") {
         assert!(waited.elapsed() < Duration::from_secs(120), "no rebuild finished:\n{}", logs(dir.path()));
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    let waited = Instant::now();
     loop {
         let health: Value = client.get(format!("{base}/health")).send().await.unwrap().json().await.unwrap();
         let index = &health["index"];
-        if index["state"] == "rebuilding" && index["done"].as_u64().unwrap() * 2 < index["total"].as_u64().unwrap() {
+        let (built, total) = (index["done"].as_u64().unwrap_or(0), index["total"].as_u64().unwrap_or(0));
+        if index["state"] == "rebuilding" && built > 0 && built * 2 < total {
             eprintln!("at the stop: index {index}");
             break;
         }
@@ -314,7 +350,13 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
 
     // The rebuild was stopped, not finished, and left no partial generation.
     let log = logs(dir.path());
-    assert!(log.contains("Index rebuild stopped"), "the rebuild was not stopped:\n{log}");
+    let stopped_after: u64 = log
+        .lines()
+        .find_map(|l| l.split("Index rebuild stopped after ").nth(1))
+        .and_then(|t| t.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("the rebuild was not stopped:\n{log}"));
+    assert!(stopped_after > 0, "the rebuild was stopped before it had built anything");
     // (One generation is left: the one in use, from a rebuild that finished.)
     let generations: std::collections::BTreeSet<String> = std::fs::read_dir(dir.path().join("data"))
         .unwrap()
@@ -328,7 +370,11 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     let ledger = std::mem::take(&mut *ledger.lock().unwrap());
     let writes: usize = ledger.values().map(|w| w.sent.len()).sum();
     assert!(writes > WRITERS * PER_WRITER, "too few writes to tell anything ({writes})");
-    eprintln!("{writes} writes, {rebuilt} rebuilds started");
+    let (deletes, recreations) =
+        (done.deletes.load(std::sync::atomic::Ordering::SeqCst), done.recreations.load(std::sync::atomic::Ordering::SeqCst));
+    eprintln!("{writes} writes ({deletes} deletes, {recreations} made again), {rebuilt} rebuilds started");
+    assert!(deletes > 0 && recreations > 0, "no resource was deleted, or none made again: the writes test less than they say");
+    let order = std::mem::take(&mut *order.lock().unwrap());
 
     // Restarted: every answered write is there, the index agrees, and the stop
     // was clean.
@@ -362,8 +408,10 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     }
     let (server, base, restored_cfg) = start(&restored).await;
     let mut present = 0;
+    let mut in_backup: HashMap<String, State> = HashMap::new();
     for (rid, w) in &ledger {
         let state = held(&client, &base, rid).await;
+        in_backup.insert(rid.clone(), state.clone());
         let since = match before_backup.get(rid).copied().flatten() {
             Some(at) => &w.sent[at..],
             None => &w.sent[..],
@@ -376,6 +424,28 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
         present += state.is_some() as u64;
     }
     assert_eq!(total(&client, &base).await, SEED as u64 + present, "the backup holds a resource no write made");
+    // One moment's copy: for each writer, whose writes are one at a time in
+    // order, the backup holds its writes up to some point and none after.
+    for w in 0..WRITERS {
+        let mine: Vec<&(usize, String, State)> = order.iter().filter(|(ww, _, _)| *ww == w).collect();
+        let mut expected: HashMap<&str, &State> = HashMap::new();
+        let none: State = None;
+        let differs = |rid: &str, expected: &HashMap<&str, &State>| in_backup[rid] != **expected.get(rid).unwrap_or(&&none);
+        let rids: std::collections::HashSet<&str> = mine.iter().map(|(_, rid, _)| rid.as_str()).collect();
+        let mut mismatched = rids.iter().filter(|rid| differs(rid, &expected)).count();
+        let mut cut = (mismatched == 0).then_some(0);
+        for (i, (_, rid, state)) in mine.iter().enumerate() {
+            let was = differs(rid, &expected);
+            expected.insert(rid.as_str(), state);
+            let is = differs(rid, &expected);
+            mismatched = mismatched + is as usize - was as usize;
+            if mismatched == 0 {
+                cut = Some(i + 1);
+                break;
+            }
+        }
+        assert!(cut.is_some(), "writer {w}: the backup holds no single point of its writes (some later write without an earlier one)");
+    }
     drop(server);
     let check = Command::new(BIN).args(["check", "--config", restored_cfg.to_str().unwrap()]).output().unwrap();
     assert!(check.status.success(), "check on the backup: {}", String::from_utf8_lossy(&check.stderr));
