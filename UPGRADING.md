@@ -48,6 +48,12 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.32.6
+
+- **Nothing on disk changes from 0.32.5.** What is stored is served as it was, and
+  nothing in the configuration or the answers changes: this release changes how
+  sazare is built and checked (`--locked`) and its notes.
+
 ### To 0.32.5
 
 - **Nothing on disk changes from 0.32.4.**
@@ -59,7 +65,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 - **Warned at start, refused from 0.33.0:** a token endpoint the URL parser fixes up to
   the host meant: `https:/h`, `https:h`, or a `\` anywhere else (in place of a `/`;
   three or more `/` and `\` after the `:` are refused, above;
-  reworded in NEXT; 0.32.5 said "a `\` anywhere"). Write it `https://host/…` before
+  reworded in 0.32.6; 0.32.5 said "a `\` anywhere"). Write it `https://host/…` before
   0.33.0. `sazare-server check` now prints this and the other warnings `start` gives
   about the configuration, on stderr; its exit code and stdout are unchanged.
 - **What a refused token endpoint's message shows:** a URL that doesn't parse is shown

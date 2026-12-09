@@ -1500,7 +1500,7 @@ dependencies = [
 
 [[package]]
 name = "sazare-core"
-version = "0.32.5"
+version = "0.32.6"
 dependencies = [
  "caseless",
  "chrono",
@@ -1518,7 +1518,7 @@ dependencies = [
 
 [[package]]
 name = "sazare-server"
-version = "0.32.5"
+version = "0.32.6"
 dependencies = [
  "argon2",
  "axum",
@@ -1555,7 +1555,7 @@ dependencies = [
 
 [[package]]
 name = "sazare-store"
-version = "0.32.5"
+version = "0.32.6"
 dependencies = [
  "caseless",
  "chrono",

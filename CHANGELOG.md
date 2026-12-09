@@ -4,14 +4,14 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
-## Unreleased
+## 0.32.6 — 2026-12-09
 
 ### Changed
 - **CI (the MSRV check too), the release and the Docker image build with `--locked`.** A
   `Cargo.lock` not brought along with a version change (v0.32.5's release commit missed
   one crate, found by hand) was rewritten silently and passed; it now fails the build.
   CHANGELOG 0.32.5 and UPGRADING's "To 0.32.5" now say "a `\` anywhere else": three or
-  more `/` and `\` after the `:` are refused, not noted (reworded in NEXT).
+  more `/` and `\` after the `:` are refused, not noted (reworded in 0.32.6).
 - **The README's `docker run` example names `0.32`**: it said `0.27`, left behind by every
   minor release since. CLAUDE.md lists what a release commit changes, this included, and
   a test fails a commit whose README names another version than `Cargo.toml`.
@@ -41,7 +41,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 - **A token endpoint fixed up to the host meant is noted at start.** `https:/h`,
   `https:h` and a `\` anywhere else (for a `/`; three or more `/` and `\` after the `:`
   are refused, above) are read by the URL parser as the host and path meant
-  (reworded in NEXT; 0.32.5 said "a `\` anywhere"), and have worked since 0.32.1; 0.32.x
+  (reworded in 0.32.6; 0.32.5 said "a `\` anywhere"), and have worked since 0.32.1; 0.32.x
   goes on starting with them, with a warning that 0.33.0 will refuse them.
 - **`sazare-server check` prints the warnings `start` gives about the configuration**
   (on stderr, before its result): this one, and the others, such as data found in its
