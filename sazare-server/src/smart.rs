@@ -130,8 +130,8 @@ fn accepted_only_as_configured<'a>(audiences: &'a [String], aud: Option<&Value>)
 /// Why the token endpoint (with `auth.smart`) can't be used, if it can't:
 /// unknown, holding credentials (discovery, read without any, would show
 /// them), not an absolute http(s) URL (an issuer needn't be a URL: `issuer:
-/// sazare` made `sazare/token`), not written `scheme://host` (`http:///token`
-/// read as host `token`), or with a query or fragment (`/token` added to
+/// sazare` made `sazare/token`), written with no host (`http:///token`, read
+/// as host `token`), or with a query or fragment (`/token` added to
 /// `https://fhir.example/?a=b` lands in the query).
 ///
 /// What the message shows of the URL is allowed, by character, not cleaned
@@ -183,20 +183,49 @@ pub fn token_endpoint_problem(config: &crate::config::ServerConfig) -> Option<St
         // Not reached: the parser refuses an http(s) URL without a host
         // (`empty host`); kept so that none is ever accepted.
         Ok(u) if u.host().is_none() => not_a_url(", with no host".to_string()),
-        Ok(u) if !read[u.scheme().len()..].starts_with("://") || read[u.scheme().len() + 3..].starts_with(['/', '\\']) => {
-            Some(format!(
-                "the token endpoint ({from}) is not written `{}://host/…`: the parser reads it as host `{}`, \
-                 which may not be meant: {fix}",
-                u.scheme(),
-                u.host_str().unwrap_or_default()
-            ))
-        }
+        Ok(u) if has_no_authority(&read, u.scheme()) => Some(format!(
+            "the token endpoint ({from}) is written `{}:///…`, with no host: the URL parser reads the path's \
+             first part as the host, which is not meant: {fix}",
+            u.scheme()
+        )),
         Ok(u) if u.query().is_some() || u.fragment().is_some() => {
             let cut = read.find(['?', '#']).map_or(read.len(), |i| i + 1);
             Some(format!("the token endpoint ({from}: {}…) has a query or fragment: {fix}", &read[..cut]))
         }
         Ok(_) => None,
     }
+}
+
+/// `scheme:///…` or `scheme://\…`: nothing between `//` and the path, which
+/// the URL parser then reads as the host.
+fn has_no_authority(read: &str, scheme: &str) -> bool {
+    read.get(scheme.len()..).is_some_and(|rest| {
+        rest.strip_prefix("://").is_some_and(|after| after.starts_with(['/', '\\']))
+    })
+}
+
+/// A token endpoint sazare starts with but will refuse from 0.33.0: an
+/// http(s) URL not written `scheme://host/…` (`https:/h`, `https:h`, a `\`
+/// anywhere), which the URL parser fixes up to the host meant. Refusing it in
+/// 0.32.x would stop a configuration that works; a test fails at 0.33 to
+/// make that change.
+pub fn token_endpoint_note(config: &crate::config::ServerConfig) -> Option<String> {
+    let url = configured_token_endpoint(config)?;
+    let u = reqwest::Url::parse(&url).ok()?;
+    let read: String = url
+        .trim_matches(|c: char| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    let fixed_up = !read.get(u.scheme().len()..).is_some_and(|rest| rest.starts_with("://")) || read.contains('\\');
+    (matches!(u.scheme(), "http" | "https") && fixed_up).then(|| {
+        format!(
+            "the token endpoint is not written `{}://host/…` (a `:/`, a missing `//` or a `\\`); \
+             sazare uses it as the URL parser reads it, {}, and 0.33.0 will refuse it: write it so",
+            u.scheme(),
+            u.as_str()
+        )
+    })
 }
 
 /// A URL parse error in words of our own: the parser's own text doesn't

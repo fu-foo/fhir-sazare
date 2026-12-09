@@ -578,6 +578,9 @@ impl ServerConfig {
         if let Some(problem) = crate::smart::token_endpoint_problem(&config) {
             return Err(problem.into());
         }
+        if let Some(note) = crate::smart::token_endpoint_note(&config) {
+            config.notes.push(note);
+        }
 
         config.source = file;
 
@@ -1203,8 +1206,8 @@ mod jwt_key_tests {
         for (bad, reason) in [("https://u:secretpw@fhir example/token", "a host that isn't a valid domain name"),
             ("https://u:SE/CRETpw@h/token", "a port that isn't a number up to 65535"), ("https://u:SE?CRETpw@h/token", "a port that isn't a number up to 65535"),
             ("https://u:SE#CRETpw@h/token", "a port that isn't a number up to 65535"), ("https://u:SE\\\\CRETpw@h/token", "a port that isn't a number up to 65535"),
-            ("https://user:secretpw%40h/token", "a port that isn't a number up to 65535"), ("https://user%3Asecretpw%40h/token", ""),
-            ("https://u:secretpw\u{FF20}h/token", ""), ("https://u:secretpw\u{FE6B}h/token", ""),
+            ("https://user:secretpw%40h/token", "a port that isn't a number up to 65535"), ("https://user%3Asecretpw%40h/token", "a host that isn't a valid domain name"),
+            ("https://u:secretpw\u{FF20}h/token", "a port that isn't a number up to 65535"), ("https://u:secretpw\u{FE6B}h/token", "a port that isn't a number up to 65535"),
             ("https:/u:secretpw%40h/token", "a port that isn't a number up to 65535"), ("https:\\\\u:secretpw%40h/token", "a port that isn't a number up to 65535"),
             ("https:u:secretpw%40h/token", "a port that isn't a number up to 65535"),
             ("https://fhir.example:99999/token", "a port that isn't a number up to 65535"), ("https://[::1/token", "an invalid IPv6 address")] {
@@ -1232,15 +1235,28 @@ mod jwt_key_tests {
             assert!(e.contains(&format!("(auth.smart.token_endpoint, {said}) is not an absolute http(s) URL"))
                 && !e.to_lowercase().contains("secretpw"), "{bad}: {e}");
         }
-        // Not written scheme://host: the parser fixes it up, to a host maybe
-        // not meant (`http:///token` is host `token`).
-        for (bad, host) in [("http:///token", "token"), ("https:/fhir.example/token", "fhir.example"),
-            ("https:fhir.example/token", "fhir.example"), ("https:\\\\fhir.example/token", "fhir.example"),
-            ("https:/\\\\fhir.example/token", "fhir.example"), ("https://\\\\fhir.example/token", "fhir.example")] {
+        // Written with no host (`scheme:///…`): the parser reads the path's
+        // first part as the host (`http:///token` was published as
+        // `http://token/`). Refused, without echoing that host.
+        for bad in ["http:///token", "https:///\\\\fhir.example/token", "https://\\\\fhir.example/token", "http:///SECRETpw/token"] {
             let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{bad}\"\n");
             let e = load_in(dir.path(), &yaml).unwrap_err();
-            assert!(e.contains(&format!("is not written `{}://host/…`: the parser reads it as host `{host}`", &bad[..bad.find(':').unwrap()])), "{bad}: {e}");
+            assert!(e.contains(&format!("(auth.smart.token_endpoint) is written `{}:///…`, with no host", &bad[..bad.find(':').unwrap()]))
+                && !e.to_lowercase().contains("secretpw"), "{bad}: {e}");
         }
+        // Not written scheme://host but fixed up by the parser to the host
+        // meant: it has worked since 0.32.1, so 0.32.x starts and notes it;
+        // 0.33.0 refuses it (this fails then, to make that change).
+        assert!(env!("CARGO_PKG_VERSION").starts_with("0.32."), "0.33.0: refuse what smart::token_endpoint_note notes");
+        for bad in ["https:/fhir.example/token", "https:fhir.example/token", "https:\\\\fhir.example/token",
+            "https:/\\\\fhir.example/token", "https://fhir.example\\\\token", "https://fhir.example/a\\\\b/token"] {
+            let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{bad}\"\n");
+            let c = load_in(dir.path(), &yaml).unwrap();
+            assert!(crate::smart::token_endpoint(&c).unwrap().starts_with("https://fhir.example/"), "{bad}");
+            assert!(c.notes.iter().any(|n| n.contains("is not written `https://host/…`") && n.contains("0.33.0 will refuse it")), "{bad}: {:?}", c.notes);
+        }
+        let c = load_in(dir.path(), &by_issuer).unwrap();
+        assert!(!c.notes.iter().any(|n| n.contains("token endpoint")), "{:?}", c.notes);
         // A key in the query is not shown either.
         let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"https://h/token?key=secretpw\"\n");
         let e = load_in(dir.path(), &yaml).unwrap_err();
