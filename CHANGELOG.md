@@ -9,15 +9,19 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ### Added
 - **A test of writes, index rebuilds, a backup and a stop at once**
   (`all_at_once_test`). Each was tested alone; together, with resources made, deleted
-  and made again, and others written once (some deleted a second later): after a restart
-  every write answered 2xx is there, the index agrees with the store resource by
-  resource, the stop was clean and the rebuild it met (begun) removed; the backup, taken
-  mid-storm, holds every write answered before it began and each writer's writes up to
-  one point, starts as a data directory of its own, and passes `sazare-server check`.
-  Shown to fail when the rebuild doesn't replay the writes made while it ran (even only
-  the last few, at the switch, or only the deletes), when the backup copies the file
-  instead of `VACUUM INTO` (the WAL left out), and when the stop isn't recorded as
-  clean.
+  and made again, others written once, and seeds deleted or changed after a rebuild had
+  read them (each once, so no later write repairs them; counted, in rebuilds that then
+  switched): after a restart every write answered 2xx is there, the index agrees with the
+  store resource by resource, the stop was clean and the rebuild it met (begun) removed;
+  the backup, taken while writes are answered (counted), starts as a data directory of
+  its own, passes `sazare-server check`, and holds one moment's copy: every write
+  answered before it began, none sent after it ended, each writer's writes up to one
+  point, and every write answered before one it holds was sent. Shown to fail when the
+  rebuild doesn't replay the writes made while it ran (even only the last few, at the
+  switch, or only the deletes), when the backup copies the file instead of
+  `VACUUM INTO` (the WAL left out), when the stop isn't recorded as clean, and, for the
+  test's own checks, on a backup taken after the writes it was checked against and on
+  one writer's writes held as they stood earlier than the others'.
 
 ### Changed
 - The README's build from source uses `cargo build --locked --release`, and the examples'

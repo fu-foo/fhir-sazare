@@ -9,14 +9,19 @@
 //! - after a restart, every write that was answered 2xx is there, and only
 //!   writes that were sent (one in flight at the stop may or may not be);
 //! - the search index agrees with the store, resource by resource, and the
-//!   stop was clean (nothing indexed again at the restart);
-//! - the backup, taken mid-storm, starts as a data directory of its own and
-//!   holds every write answered before it began, each writer's writes up to
-//!   one point (one moment's copy), its index (rebuilt from it) agreeing with
-//!   it, and `sazare-server check` passes on it.
+//!   stop was clean (nothing indexed again at the restart), seeds a rebuild
+//!   had read and then saw deleted or changed included;
+//! - the backup, taken while writes are answered, starts as a data directory
+//!   of its own and holds one moment's copy: every write answered before it
+//!   began, none sent after it ended, and of the writes in between, each
+//!   writer's up to one point, with every write answered before one it holds
+//!   was sent; its index (rebuilt from it) agrees with it, and
+//!   `sazare-server check` passes on it.
 
 use std::collections::HashMap;
 use std::process::{Command, Stdio};
+use std::sync::atomic::Ordering::SeqCst;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -107,105 +112,208 @@ fn logs(dir: &std::path::Path) -> String {
 type State = Option<String>;
 
 /// A resource's writes, in the order its writer sent them.
-#[derive(Default)]
 struct Writes {
-    /// The state of the last write answered 2xx (none: never written).
+    /// The state of the last write answered 2xx (at first, what it held
+    /// before any: nothing, or a seed's import).
     acked: State,
     /// A write sent whose answer never came (the server stopping): it may
     /// have been made or not. At most one, its writer stopping after it.
     unknown: Option<State>,
-    /// Every state a write was sent to give it, answered or not.
+    /// What it held before any write, then every state a write was sent to
+    /// give it, answered or not.
     sent: Vec<State>,
-    /// Where in `sent` the last write answered 2xx is.
-    acked_at: Option<usize>,
+    /// Where in `sent` the last write answered 2xx is (0: none was).
+    acked_at: usize,
+}
+
+impl Writes {
+    fn new(initial: State) -> Self {
+        Writes { acked: initial.clone(), unknown: None, sent: vec![initial], acked_at: 0 }
+    }
 }
 
 fn id(writer: usize, k: usize) -> String {
     format!("w{writer}-{k}")
 }
 
-/// What the writers did that the checks rely on having happened.
-#[derive(Default)]
-struct Done {
-    /// Deletes of a resource that existed, answered 2xx.
-    deletes: std::sync::atomic::AtomicUsize,
-    /// PUTs of a resource deleted before, answered 2xx.
-    recreations: std::sync::atomic::AtomicUsize,
+fn seed(i: usize) -> (String, State) {
+    (format!("s{i}"), Some(format!("Seed{i}")))
 }
 
-/// Every write sent, in the order sent: (writer, resource, state). A
-/// writer's own writes are in its order.
-type Order = Arc<Mutex<Vec<(usize, String, State)>>>;
+/// A write as sent, in the order of all writes: who sent it, to what, and
+/// when it was sent and answered 2xx on one clock shared by all writers.
+struct Sent {
+    writer: usize,
+    rid: String,
+    state: State,
+    sent: usize,
+    acked: Option<usize>,
+}
 
-/// How many write-once resources later one is deleted: 101, so that it is
-/// one made (101 ≡ 1 mod 4, and a slot ≡ 3 deletes).
-const LAG: usize = 101;
+/// What the writers share.
+#[derive(Default)]
+struct Shared {
+    ledger: Mutex<HashMap<String, Writes>>,
+    /// Every write, in the order sent (a writer's own in its order).
+    order: Mutex<Vec<Sent>>,
+    clock: AtomicUsize,
+    /// Writes answered 2xx.
+    acked: AtomicUsize,
+    /// Deletes of a resource that existed, answered 2xx.
+    deletes: AtomicUsize,
+    /// PUTs of a resource deleted before, answered 2xx.
+    recreations: AtomicUsize,
+    /// Seeds deleted or changed, answered 2xx, after a rebuild had read them
+    /// and before it ended, in rebuilds that then switched (not stopped).
+    read_then_changed: AtomicUsize,
+    stop_sent: AtomicBool,
+}
+
+/// A write recorded as sent, its answer awaited.
+struct Pending {
+    rid: String,
+    state: State,
+    /// Where it is in its resource's `sent`, and in `order`.
+    at: usize,
+    in_order: usize,
+    existed: bool,
+    ever: bool,
+}
+
+impl Shared {
+    fn stopping(&self) -> bool {
+        self.stop_sent.load(SeqCst)
+    }
+
+    /// Record a write by `writer` to `rid` (holding `initial` before any
+    /// write) as sent; `choose` picks its state from how many writes the
+    /// resource has had.
+    fn sending(&self, writer: usize, rid: String, initial: State, choose: impl FnOnce(usize) -> State) -> Pending {
+        let mut ledger = self.ledger.lock().unwrap();
+        let writes = ledger.entry(rid.clone()).or_insert_with(|| Writes::new(initial));
+        let state = choose(writes.sent.len() - 1);
+        let (existed, ever) = (writes.acked.is_some(), writes.sent.len() > 1);
+        writes.sent.push(state.clone());
+        let mut order = self.order.lock().unwrap();
+        order.push(Sent { writer, rid: rid.clone(), state: state.clone(), sent: self.clock.fetch_add(1, SeqCst), acked: None });
+        Pending { rid, state, at: writes.sent.len() - 1, in_order: order.len() - 1, existed, ever }
+    }
+
+    /// Send it and record the answer: `false` when the writer must stop (no
+    /// 2xx, which only the stop may cause).
+    async fn send(&self, client: &reqwest::Client, base: &str, p: Pending) -> bool {
+        let url = format!("{base}/Patient/{}", p.rid);
+        let answer = match &p.state {
+            Some(family) => client
+                .put(&url)
+                .header("Content-Type", "application/fhir+json")
+                .body(json!({"resourceType": "Patient", "id": p.rid, "name": [{"family": family}]}).to_string())
+                .send()
+                .await,
+            None => client.delete(&url).send().await,
+        };
+        let stopping = self.stopping();
+        let mut ledger = self.ledger.lock().unwrap();
+        let writes = ledger.get_mut(&p.rid).unwrap();
+        match answer.map(|r| r.status().as_u16()) {
+            Ok(code) if (200..300).contains(&code) => {
+                writes.acked = p.state.clone();
+                writes.acked_at = p.at;
+                self.order.lock().unwrap()[p.in_order].acked = Some(self.clock.fetch_add(1, SeqCst));
+                self.acked.fetch_add(1, SeqCst);
+                match (&p.state, p.existed, p.ever) {
+                    (None, true, _) => self.deletes.fetch_add(1, SeqCst),
+                    (Some(_), false, true) => self.recreations.fetch_add(1, SeqCst),
+                    _ => 0,
+                };
+                true
+            }
+            other => {
+                assert!(stopping, "{}: write {:?} answered {other:?} before the stop", p.rid, p.state);
+                // Refused at the stop (503) or cut off: may or may not be made.
+                writes.unknown = Some(p.state);
+                false
+            }
+        }
+    }
+}
 
 /// One writer, until the stop is sent and a write fails; before the stop,
 /// every write must be answered 2xx. Its own resources are written again and
 /// again, each fourth write to one a DELETE (so each is made, deleted, made
 /// again); every third write goes to a new resource instead, written once
 /// (a write lost from the index, say made during a rebuild and missing from
-/// the new generation, stays lost there, not repaired by the next write), and
-/// one in four of those deletes one made a while before (read by a rebuild,
-/// then gone: it must not stay in the new generation).
-async fn writer(base: String, w: usize, ledger: Arc<Mutex<HashMap<String, Writes>>>, order: Order, done: Arc<Done>, stop_sent: Arc<std::sync::atomic::AtomicBool>) {
+/// the new generation, stays lost there, not repaired by the next write).
+async fn writer(base: String, w: usize, sh: Arc<Shared>) {
     let client = reqwest::Client::builder().timeout(Duration::from_secs(90)).build().unwrap();
     for n in 0.. {
         let family = format!("F{w}x{n}");
-        let (rid, state, at, existed) = {
-            let mut ledger = ledger.lock().unwrap();
-            let (rid, state): (String, State) = if n % 3 == 2 {
-                // One in four of these deletes the one made 101 of them
-                // before (about a second: a rebuild reads it, then it is gone
-                // before the switch).
-                if (n / 3) % 4 == 3 && n >= 3 * LAG {
-                    (format!("w{w}-once{}", n - 3 * LAG), None)
-                } else {
-                    (format!("w{w}-once{n}"), Some(family))
-                }
-            } else {
-                let rid = id(w, n % PER_WRITER);
-                let c = ledger.get(&rid).map_or(0, |w| w.sent.len());
-                (rid, (c % 4 != 3).then_some(family))
-            };
-            let writes = ledger.entry(rid.clone()).or_default();
-            let existed = writes.acked.is_some();
-            let ever = !writes.sent.is_empty();
-            writes.sent.push(state.clone());
-            order.lock().unwrap().push((w, rid.clone(), state.clone()));
-            (rid, state, writes.sent.len() - 1, (existed, ever))
+        let p = if n % 3 == 2 {
+            sh.sending(w, format!("w{w}-once{n}"), None, |_| Some(family))
+        } else {
+            sh.sending(w, id(w, n % PER_WRITER), None, |c| (c % 4 != 3).then_some(family))
         };
-        let url = format!("{base}/Patient/{rid}");
-        let sent = match &state {
-            Some(family) => client
-                .put(&url)
-                .header("Content-Type", "application/fhir+json")
-                .body(json!({"resourceType": "Patient", "id": rid, "name": [{"family": family}]}).to_string())
-                .send()
-                .await,
-            None => client.delete(&url).send().await,
-        };
-        let stopping = stop_sent.load(std::sync::atomic::Ordering::SeqCst);
-        match sent.map(|r| r.status().as_u16()) {
-            Ok(code) if (200..300).contains(&code) => {
-                let mut ledger = ledger.lock().unwrap();
-                let writes = ledger.get_mut(&rid).unwrap();
-                writes.acked = state.clone();
-                writes.acked_at = Some(at);
-                match (&state, existed) {
-                    (None, (true, _)) => done.deletes.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
-                    (Some(_), (false, true)) => done.recreations.fetch_add(1, std::sync::atomic::Ordering::SeqCst),
-                    _ => 0,
-                };
-            }
-            other => {
-                assert!(stopping, "{rid}: write {state:?} answered {other:?} before the stop");
-                // Refused at the stop (503) or cut off: may or may not be made.
-                ledger.lock().unwrap().get_mut(&rid).unwrap().unknown = Some(state);
-                return;
-            }
+        if !sh.send(&client, &base, p).await {
+            return;
         }
+    }
+}
+
+/// The writer of seeds: while a rebuild runs, it deletes or changes a seed
+/// the rebuild has already read (one never written since: nothing repairs
+/// it), each seed once. The rebuild reads ids in order, and the seeds' come
+/// first; what it read and then saw deleted or changed must not stay in the
+/// new generation as read. Counted when answered within the rebuild, in one
+/// that then switched.
+async fn seed_writer(base: String, sh: Arc<Shared>) {
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(90)).build().unwrap();
+    // In the order the rebuild reads them; a seed's place among the ids the
+    // store holds is at most its place here (some deleted), so one placed
+    // below `done` here has been read.
+    let mut seeds: Vec<(String, State)> = (0..SEED).map(seed).collect();
+    seeds.sort();
+    let mut used = vec![false; SEED];
+    // The rebuild under way when last asked, how far, and its seeds changed.
+    let (mut rebuilding, mut last_done, mut changed) = (false, 0u64, 0usize);
+    let mut answered_in: Option<u64> = None;
+    for k in 0.. {
+        let index = match client.get(format!("{base}/health")).send().await {
+            Ok(r) => r.json::<Value>().await.unwrap()["index"].clone(),
+            Err(e) if sh.stopping() => return drop(e),
+            Err(e) => panic!("/health: {e}"),
+        };
+        let now = index["state"] == "rebuilding";
+        let done = index["done"].as_u64().unwrap_or(0);
+        // The last write was answered within the rebuild it was sent in.
+        if let Some(before) = answered_in.take()
+            && now
+            && done >= before
+        {
+            changed += 1;
+        }
+        if rebuilding && (!now || done < last_done) {
+            // That rebuild ended: it switched, unless stopped.
+            if !sh.stopping() {
+                sh.read_then_changed.fetch_add(changed, SeqCst);
+            }
+            changed = 0;
+        }
+        (rebuilding, last_done) = (now, done);
+        if sh.stopping() {
+            return;
+        }
+        let Some(place) = (0..(done as usize).min(SEED)).rev().find(|&i| !used[i]).filter(|_| now) else {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            continue;
+        };
+        used[place] = true;
+        let (rid, initial) = seeds[place].clone();
+        let state = (k % 2 == 1).then(|| format!("S{k}"));
+        let p = sh.sending(WRITERS, rid, initial, |_| state);
+        if !sh.send(&client, &base, p).await {
+            return;
+        }
+        answered_in = Some(done);
     }
 }
 
@@ -253,30 +361,30 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     let client = reqwest::Client::new();
 
     let ndjson: String = (0..SEED)
-        .map(|i| json!({"resourceType": "Patient", "id": format!("s{i}"), "name": [{"family": "Seed"}]}).to_string())
+        .map(|i| {
+            let (rid, family) = seed(i);
+            json!({"resourceType": "Patient", "id": rid, "name": [{"family": family}]}).to_string()
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let r = client.post(format!("{base}/$import")).header("Content-Type", "application/fhir+ndjson").body(ndjson).send().await.unwrap();
     assert_eq!(r.status(), 200);
 
-    // The storm: writers, and rebuilds asked for again and again.
-    let ledger: Arc<Mutex<HashMap<String, Writes>>> = Arc::default();
-    let stop_sent = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let order: Order = Arc::default();
-    let done: Arc<Done> = Arc::default();
-    let writers: Vec<_> = (0..WRITERS)
-        .map(|w| tokio::spawn(writer(base.clone(), w, ledger.clone(), order.clone(), done.clone(), stop_sent.clone())))
-        .collect();
+    // The storm: writers, and a rebuild asked for every 300 ms (one starts
+    // whenever none runs).
+    let sh: Arc<Shared> = Arc::default();
+    let mut writers: Vec<_> = (0..WRITERS).map(|w| tokio::spawn(writer(base.clone(), w, sh.clone()))).collect();
+    writers.push(tokio::spawn(seed_writer(base.clone(), sh.clone())));
     let rebuilds = tokio::spawn({
-        let (base, stop_sent) = (base.clone(), stop_sent.clone());
+        let (base, sh) = (base.clone(), sh.clone());
         async move {
             let client = reqwest::Client::new();
             let mut started = 0;
-            while !stop_sent.load(std::sync::atomic::Ordering::SeqCst) {
+            while !sh.stopping() {
                 match client.post(format!("{base}/$reindex")).send().await.map(|r| r.status().as_u16()) {
                     Ok(202) => started += 1,
                     Ok(409) => {} // one is running
-                    other if stop_sent.load(std::sync::atomic::Ordering::SeqCst) => drop(other),
+                    other if sh.stopping() => drop(other),
                     other => panic!("$reindex answered {other:?} before the stop"),
                 }
                 tokio::time::sleep(Duration::from_millis(300)).await;
@@ -285,13 +393,17 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
         }
     });
 
-    // A backup, mid-storm. It must hold every write answered before it
-    // began: where each resource's writes stood then.
+    // A backup, while writes are answered. It must hold every write answered
+    // before it began and none sent after it ended: where each resource's
+    // writes stood at each end.
     tokio::time::sleep(Duration::from_secs(2)).await;
-    let before_backup: HashMap<String, Option<usize>> =
-        ledger.lock().unwrap().iter().map(|(rid, w)| (rid.clone(), w.acked_at)).collect();
+    let where_writes_stand = || -> HashMap<String, (usize, usize)> {
+        sh.ledger.lock().unwrap().iter().map(|(rid, w)| (rid.clone(), (w.acked_at, w.sent.len()))).collect()
+    };
+    let acked_before = sh.acked.load(SeqCst);
+    let before_backup = where_writes_stand();
     let health: Value = client.get(format!("{base}/health")).send().await.unwrap().json().await.unwrap();
-    eprintln!("at the backup: index {}", health["index"]);
+    eprintln!("at the backup: {acked_before} writes answered, index {}", health["index"]);
     let backup_dir = dir.path().join("backup");
     let backup = tokio::task::spawn_blocking({
         let (cfg, backup_dir) = (cfg.clone(), backup_dir.clone());
@@ -301,7 +413,12 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     })
     .await
     .unwrap();
+    let after_backup = where_writes_stand();
+    let acked_after = sh.acked.load(SeqCst);
     assert!(backup.status.success(), "backup: {}", String::from_utf8_lossy(&backup.stderr));
+    eprintln!("after the backup: {acked_after} writes answered");
+    assert!(acked_before >= WRITERS * PER_WRITER, "only {acked_before} writes answered before the backup: it tells little");
+    assert!(acked_after > acked_before, "no write answered while the backup ran: not a backup mid-storm");
 
     // The stop, writes still running and a rebuild under way (begun, less
     // than half done: a new one starts within 300 ms of the last one's end),
@@ -312,18 +429,33 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let waited = Instant::now();
-    loop {
+    // When this rebuild was first seen, and how far it was then.
+    let mut first: Option<(u64, Instant)> = None;
+    let at_the_stop = loop {
         let health: Value = client.get(format!("{base}/health")).send().await.unwrap().json().await.unwrap();
         let index = &health["index"];
         let (built, total) = (index["done"].as_u64().unwrap_or(0), index["total"].as_u64().unwrap_or(0));
-        if index["state"] == "rebuilding" && built > 0 && built * 2 < total {
-            eprintln!("at the stop: index {index}");
-            break;
+        let now = Instant::now();
+        let rebuilding = index["state"] == "rebuilding";
+        if !rebuilding || first.is_some_and(|(was, _)| built < was) {
+            first = None; // a new one, or none
+        }
+        if rebuilding && first.is_none() {
+            first = Some((built, now));
+        }
+        if rebuilding && built > 0 && built * 2 < total {
+            // How long the rest would take at its pace so far: the stop must
+            // arrive well within it.
+            let left = first
+                .filter(|(was, _)| *was < built)
+                .map(|(was, then)| now.duration_since(then).mul_f64((total - built) as f64 / (built - was) as f64));
+            break format!("index {index}, about {left:?} left");
         }
         assert!(waited.elapsed() < Duration::from_secs(60), "no rebuild under way to stop: {index}");
         tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    stop_sent.store(true, std::sync::atomic::Ordering::SeqCst);
+    };
+    eprintln!("at the stop: {at_the_stop}");
+    sh.stop_sent.store(true, SeqCst);
     let started = Instant::now();
     let stop = tokio::task::spawn_blocking({
         let cfg = cfg.clone();
@@ -345,7 +477,8 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
         w.await.unwrap();
     }
     let rebuilt = rebuilds.await.unwrap();
-    assert!(rebuilt > 0, "no rebuild was started");
+    // One that switched, and the one the stop met.
+    assert!(rebuilt >= 2, "{rebuilt} rebuilds started");
     drop(server);
 
     // The rebuild was stopped, not finished, and left no partial generation.
@@ -355,7 +488,7 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
         .find_map(|l| l.split("Index rebuild stopped after ").nth(1))
         .and_then(|t| t.split(' ').next())
         .and_then(|n| n.parse().ok())
-        .unwrap_or_else(|| panic!("the rebuild was not stopped:\n{log}"));
+        .unwrap_or_else(|| panic!("the rebuild was not stopped (at the stop: {at_the_stop}):\n{log}"));
     assert!(stopped_after > 0, "the rebuild was stopped before it had built anything");
     // (One generation is left: the one in use, from a rebuild that finished.)
     let generations: std::collections::BTreeSet<String> = std::fs::read_dir(dir.path().join("data"))
@@ -367,14 +500,19 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
         .collect();
     assert!(generations.len() <= 1, "generations left: {generations:?}");
 
-    let ledger = std::mem::take(&mut *ledger.lock().unwrap());
-    let writes: usize = ledger.values().map(|w| w.sent.len()).sum();
+    let ledger = std::mem::take(&mut *sh.ledger.lock().unwrap());
+    let writes: usize = ledger.values().map(|w| w.sent.len() - 1).sum();
     assert!(writes > WRITERS * PER_WRITER, "too few writes to tell anything ({writes})");
-    let (deletes, recreations) =
-        (done.deletes.load(std::sync::atomic::Ordering::SeqCst), done.recreations.load(std::sync::atomic::Ordering::SeqCst));
-    eprintln!("{writes} writes ({deletes} deletes, {recreations} made again), {rebuilt} rebuilds started");
+    let (deletes, recreations, read_then_changed) =
+        (sh.deletes.load(SeqCst), sh.recreations.load(SeqCst), sh.read_then_changed.load(SeqCst));
+    eprintln!(
+        "{writes} writes ({deletes} deletes, {recreations} made again, {read_then_changed} seeds changed after a rebuild read them), {rebuilt} rebuilds started"
+    );
     assert!(deletes > 0 && recreations > 0, "no resource was deleted, or none made again: the writes test less than they say");
-    let order = std::mem::take(&mut *order.lock().unwrap());
+    assert!(read_then_changed > 0, "no seed was deleted or changed after a rebuild that switched had read it");
+    let order = std::mem::take(&mut *sh.order.lock().unwrap());
+    // The seeds written; the others hold what they were imported as.
+    let seeds_written = ledger.keys().filter(|rid| rid.starts_with('s')).count() as u64;
 
     // Restarted: every answered write is there, the index agrees, and the stop
     // was clean.
@@ -394,12 +532,12 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
         );
         present += state.is_some() as u64;
     }
-    assert_eq!(total(&client, &base).await, SEED as u64 + present);
+    assert_eq!(total(&client, &base).await, SEED as u64 - seeds_written + present);
     drop(server);
 
     // The backup is a data directory of its own: each resource holds the
-    // state of the last write answered before it began or of one sent since
-    // (or none, if none was answered before), and its index, rebuilt, agrees.
+    // state of the last write answered before it began or of one sent before
+    // it ended, and its index, rebuilt, agrees.
     let restored = dir.path().join("restored");
     std::fs::create_dir_all(restored.join("data")).unwrap();
     for f in std::fs::read_dir(&backup_dir).unwrap() {
@@ -412,39 +550,63 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     for (rid, w) in &ledger {
         let state = held(&client, &base, rid).await;
         in_backup.insert(rid.clone(), state.clone());
-        let since = match before_backup.get(rid).copied().flatten() {
-            Some(at) => &w.sent[at..],
-            None => &w.sent[..],
-        };
+        // Not yet written at either end: what it held before any write.
+        let from = before_backup.get(rid).map_or(0, |(acked_at, _)| *acked_at);
+        let to = after_backup.get(rid).map_or(1, |(_, sent)| *sent);
         assert!(
-            since.contains(&state) || (state.is_none() && before_backup.get(rid).copied().flatten().is_none()),
-            "{rid} holds {state:?} in the backup: not the last write answered before it began ({:?}) nor one sent since",
-            before_backup.get(rid).copied().flatten().map(|at| &w.sent[at])
+            w.sent[from..to].contains(&state),
+            "{rid} holds {state:?} in the backup: not the last write answered before it began ({:?}) nor one sent before it ended ({:?})",
+            w.sent[from],
+            &w.sent[from + 1..to]
         );
         present += state.is_some() as u64;
     }
-    assert_eq!(total(&client, &base).await, SEED as u64 + present, "the backup holds a resource no write made");
-    // One moment's copy: for each writer, whose writes are one at a time in
-    // order, the backup holds its writes up to some point and none after.
-    for w in 0..WRITERS {
-        let mine: Vec<&(usize, String, State)> = order.iter().filter(|(ww, _, _)| *ww == w).collect();
-        let mut expected: HashMap<&str, &State> = HashMap::new();
-        let none: State = None;
-        let differs = |rid: &str, expected: &HashMap<&str, &State>| in_backup[rid] != **expected.get(rid).unwrap_or(&&none);
-        let rids: std::collections::HashSet<&str> = mine.iter().map(|(_, rid, _)| rid.as_str()).collect();
-        let mut mismatched = rids.iter().filter(|rid| differs(rid, &expected)).count();
-        let mut cut = (mismatched == 0).then_some(0);
-        for (i, (_, rid, state)) in mine.iter().enumerate() {
-            let was = differs(rid, &expected);
-            expected.insert(rid.as_str(), state);
-            let is = differs(rid, &expected);
-            mismatched = mismatched + is as usize - was as usize;
+    assert_eq!(total(&client, &base).await, SEED as u64 - seeds_written + present, "the backup holds a resource no write made");
+    // One moment's copy. Each writer sends one write at a time, in order: the
+    // backup holds its writes up to some point and none after (a cut; where a
+    // write left a resource as it was before, more than one point fits).
+    let cuts: Vec<(usize, usize)> = (0..=WRITERS)
+        .map(|w| {
+            let mine: Vec<&Sent> = order.iter().filter(|s| s.writer == w).collect();
+            let initial = |rid: &str| &ledger[rid].sent[0];
+            let mut expected: HashMap<&str, &State> = HashMap::new();
+            let differs = |rid: &str, expected: &HashMap<&str, &State>| {
+                &in_backup[rid] != expected.get(rid).copied().unwrap_or_else(|| initial(rid))
+            };
+            let rids: std::collections::HashSet<&str> = mine.iter().map(|s| s.rid.as_str()).collect();
+            let mut mismatched = rids.iter().filter(|rid| differs(rid, &expected)).count();
+            let mut fit = Vec::new();
             if mismatched == 0 {
-                cut = Some(i + 1);
-                break;
+                fit.push(0);
             }
+            for (i, s) in mine.iter().enumerate() {
+                let was = differs(&s.rid, &expected);
+                expected.insert(s.rid.as_str(), &s.state);
+                let is = differs(&s.rid, &expected);
+                mismatched = mismatched + is as usize - was as usize;
+                if mismatched == 0 {
+                    fit.push(i + 1);
+                }
+            }
+            let (Some(&lo), Some(&hi)) = (fit.first(), fit.last()) else {
+                panic!("writer {w}: the backup holds no single point of its writes (some later write without an earlier one)")
+            };
+            (lo, hi)
+        })
+        .collect();
+    // And across writers: a write answered before another was sent is held
+    // if that one is (checked at each writer's least point against the
+    // others' greatest, which no moment's copy fails).
+    for (b, &(lo, _)) in cuts.iter().enumerate() {
+        let Some(last_held) = order.iter().filter(|s| s.writer == b).nth(lo.wrapping_sub(1)) else { continue };
+        for (a, &(_, hi)) in cuts.iter().enumerate() {
+            let answered_before = order.iter().filter(|s| s.writer == a && s.acked.is_some_and(|t| t < last_held.sent)).count();
+            assert!(
+                answered_before <= hi,
+                "the backup holds writer {b}'s write to {} but not all {answered_before} of writer {a}'s answered before it was sent (at most {hi})",
+                last_held.rid
+            );
         }
-        assert!(cut.is_some(), "writer {w}: the backup holds no single point of its writes (some later write without an earlier one)");
     }
     drop(server);
     let check = Command::new(BIN).args(["check", "--config", restored_cfg.to_str().unwrap()]).output().unwrap();
