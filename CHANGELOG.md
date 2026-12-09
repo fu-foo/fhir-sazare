@@ -14,14 +14,18 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   showed the secret. Otherwise the message says what kind of parse error it was, in
   sazare's words, not the URL parser's (which might quote the input one day). A URL with
   another scheme is named by it only for well-known ones (`ftp`, `ws`, …): a scheme can
-  be any letters. A query or fragment is cut off after the tabs and spaces the parser
-  drops are removed.
+  be any letters. A URL with a query or fragment is shown up to the `?` or `#` only when
+  every character before it is allowed too (`:` besides), after the tabs and spaces the
+  parser drops are removed; 0.32.4 showed that part whatever it held, control characters
+  (an ESC for the terminal) and full-width ones included.
 
 ### Behavior changes
 - **A token endpoint written with no host stops sazare from starting.** `http:///token`,
   or any three or more of `/` and `\` after `http:` (`http:\\\token`), was read by the
   URL parser as host `token` and published as `http://token/` since 0.32.1, which
-  normalized it: not the host meant.
+  normalized it: not the host meant. Three or more can't be told from a host left out,
+  so `https:///fhir.example/token`, which reached `fhir.example`, stops sazare too: write
+  it `https://fhir.example/token`.
 - **A token endpoint fixed up to the host meant is noted at start.** `https:/h`,
   `https:h` and a `\` anywhere (for a `/`) are read by the URL parser as the host and path
   meant, and have worked since 0.32.1; 0.32.x goes on starting with them, with a warning

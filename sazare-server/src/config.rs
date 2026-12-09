@@ -1287,6 +1287,15 @@ mod jwt_key_tests {
         let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"https://h/token?key=secretpw\"\n");
         let e = load_in(dir.path(), &yaml).unwrap_err();
         assert!(e.contains("(auth.smart.token_endpoint: https://h/token?…) has a query or fragment") && !e.contains("secretpw"), "{e}");
+        // Up to the query or fragment only if every character there is
+        // allowed: a control character (an ESC for the terminal), a DEL or a
+        // full-width one leaves the URL out.
+        for bad in ["https://h/to\\x01ken?x=1", "https://h/a\\e[31mRED\\e[0m?x=1", "https://h/to\\x7Fken#f",
+            "https://h/u:pw\u{FF20}h2?x=1", "https://h/to%41ken?x=1"] {
+            let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{bad}\"\n");
+            let e = load_in(dir.path(), &yaml).unwrap_err();
+            assert!(e.contains("(auth.smart.token_endpoint) has a query or fragment") && !e.contains("https://h"), "{bad}: {e:?}");
+        }
         // Without the tabs and spaces the parser drops.
         let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"\\thttps://h/to\\tken?key=secretpw \"\n");
         let e = load_in(dir.path(), &yaml).unwrap_err();

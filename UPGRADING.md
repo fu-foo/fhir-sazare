@@ -54,14 +54,17 @@ into `data_dir`, delete every `search_index*` file — the index generations
 - **config.yaml: what may stop sazare from starting.** A token endpoint
   (`auth.smart.token_endpoint`, or `auth.jwt.issuer` + `/token`) with no host:
   `http:///token`, or three or more of `/` and `\` after the scheme's `:`, read as host
-  `token`. Write it `https://host/…`.
+  `token`. That includes `https:///fhir.example/token`, which reached `fhir.example`
+  (sazare can't tell a `/` too many from a host left out). Write it `https://host/…`.
 - **Warned at start, refused from 0.33.0:** a token endpoint the URL parser fixes up to
   the host meant: `https:/h`, `https:h`, or a `\` anywhere. Write it `https://host/…`
   before 0.33.0. `sazare-server check` now prints this and the other warnings `start`
   gives about the configuration, on stderr; its exit code and stdout are unchanged.
 - **What a refused token endpoint's message shows:** a URL that doesn't parse is shown
   whole only if every character is an ASCII letter, digit or one of `-._~/`; else the
-  kind of parse error, in sazare's words. Another scheme is named only if well known.
+  kind of parse error, in sazare's words. One with a query or fragment, up to the `?` or
+  `#` only if every character before it is allowed (or `:`). Another scheme is named only
+  if well known.
 
 ### To 0.32.4
 
