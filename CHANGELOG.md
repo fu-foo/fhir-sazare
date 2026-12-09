@@ -4,6 +4,24 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Security
+- **A token endpoint refused at start is shown only in forms that can't hold a secret.**
+  0.32.3 hid the authority of a URL that doesn't parse, but a secret can be written in
+  more ways than can be found: a `/` in the password (base64) ended the authority there,
+  showing the rest, and a broken `://` (`https:/`, `https:\`) with `%40` hid the `@`,
+  showing it all. Now what is shown is allowed, not cleaned: a URL that doesn't parse is
+  shown only without `:`, `@` and `%` (`sazare/token`), else only the parser's reason
+  (`invalid port number`), which never quotes it; one that isn't http(s) by its scheme;
+  one with credentials not at all; one with a query or fragment up to the `?` or `#`
+  (an API key may follow).
+
+### Fixed
+- The warning naming a client that still uses the token endpoint as configured is
+  written only when a token is issued, not for an assertion then refused (a wrong `sub`,
+  a replayed `jti`), and gives the `aud` sent and the one expected.
+
 ## 0.32.3 — 2026-12-09
 
 ### Security
@@ -12,7 +30,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `＠`), which make the URL unparsable rather than credentials, were shown in the start
   error. Past `://`, the authority is now written `…` (`https://…/token`); without
   `://`, a value with an `@` is not shown. A URL that does parse with credentials is
-  refused as before, without showing it.
+  refused as before, without showing it. (Narrower than it reads, corrected in 0.32.4: a
+  `/`, `?`, `#` or `\` in the password ended the authority hidden, showing the rest, and
+  a broken `://` with `%40` showed it all.)
 
 ### Added
 - **A warning names each client still using the token endpoint as configured.** An
@@ -32,7 +52,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 - **A client keeping the token endpoint as configured goes on working.** 0.32.1 compared
   an assertion's `aud` with the endpoint's normal form only, which refused clients that
   kept the value 0.32.0's discovery showed (the form configured). Both are accepted
-  through 0.32.x; 0.33.0 accepts only the normal form (reworded after 0.32.2, which said
+  through 0.32.x; 0.33.0 accepts only the normal form (reworded in 0.32.3; 0.32.2 said
   "until 0.33.0"). Discovery and the CapabilityStatement show the normal form.
 - The message refusing a token endpoint names it as configured, not in its normal form
   (`HTTPS://Fhir.Example?/token`, not `https://fhir.example/?/token`), so it can be found
