@@ -48,7 +48,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
-### Next
+### To 0.32.4
 
 - **Nothing on disk changes from 0.32.3.**
 - **Logs:** the warning naming a client that still uses the token endpoint as configured
