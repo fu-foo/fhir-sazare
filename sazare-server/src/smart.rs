@@ -101,9 +101,10 @@ pub fn token_endpoint(config: &crate::config::ServerConfig) -> Option<String> {
     Some(reqwest::Url::parse(&url).map(String::from).unwrap_or(url))
 }
 
-/// The `aud` values an assertion may name: the token endpoint, and until
-/// 0.33.0 also the form configured when it differs (0.32.0 published and
-/// compared that form; a client keeping it goes on working through 0.32.x).
+/// The `aud` values an assertion may name: the token endpoint, and through
+/// 0.32.x also the form configured when it differs (0.32.0 published and
+/// compared that form, and clients may have kept it). 0.33.0 accepts only the
+/// normal form: an e2e test fails once the version is 0.33, to remove this.
 pub(crate) fn token_endpoint_audiences(config: &crate::config::ServerConfig) -> Vec<String> {
     let mut auds: Vec<String> = token_endpoint(config).into_iter().collect();
     if let Some(raw) = configured_token_endpoint(config).filter(|raw| !auds.contains(raw)) {
@@ -112,12 +113,30 @@ pub(crate) fn token_endpoint_audiences(config: &crate::config::ServerConfig) -> 
     auds
 }
 
+/// The token endpoint as configured, for a message: whole unless it may hold
+/// credentials. Past `://`, the authority (up to `/`, `?`, `#` or `\`) is
+/// hidden, as `…`: credentials written there, even in a form that doesn't
+/// parse (`%40`, a full-width `＠`), are never shown. Without `://`, a value
+/// with an `@` is not shown at all.
+fn shown_without_authority(url: &str) -> Option<String> {
+    match url.find("://") {
+        Some(i) => {
+            let rest = &url[i + 3..];
+            let end = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
+            Some(format!("{}://…{}", &url[..i], &rest[end..]))
+        }
+        None if url.contains('@') => None,
+        None => Some(url.to_string()),
+    }
+}
+
 /// Why the token endpoint (with `auth.smart`) can't be used, if it can't:
 /// unknown, holding credentials (discovery, read without any, would show
 /// them), not an absolute http(s) URL (an issuer needn't be a URL: `issuer:
 /// sazare` made `sazare/token`), or with a query or fragment (`/token` added to
 /// `https://fhir.example/?a=b` lands in the query). The message shows the URL
-/// as configured, never one with an `@` (credentials, maybe unparsed).
+/// as configured; one that doesn't parse as an http(s) URL with its
+/// authority hidden ([`shown_without_authority`]); one with credentials not at all.
 pub fn token_endpoint_problem(config: &crate::config::ServerConfig) -> Option<String> {
     config.auth.smart.as_ref()?;
     let Some(url) = configured_token_endpoint(config) else {
@@ -132,21 +151,22 @@ pub fn token_endpoint_problem(config: &crate::config::ServerConfig) -> Option<St
     } else {
         "auth.jwt.issuer + /token"
     };
-    let named = if url.contains('@') { from.to_string() } else { format!("{from}: {url}") };
     let fix = "set auth.smart.token_endpoint to the URL clients reach /token at (e.g. https://fhir.example.org/token)";
-    let parsed = reqwest::Url::parse(&url);
-    if url.contains('@') && parsed.as_ref().map_or(true, |u| !u.username().is_empty() || u.password().is_some()) {
-        return Some(format!("the token endpoint ({named}) holds credentials, which discovery would show anyone: {fix}"));
-    }
-    match parsed {
+    match reqwest::Url::parse(&url) {
+        Ok(u) if !u.username().is_empty() || u.password().is_some() => Some(format!(
+            "the token endpoint ({from}) holds credentials, which discovery would show anyone: {fix}"
+        )),
         Ok(u) if matches!(u.scheme(), "http" | "https") && u.host().is_some() => {
             if u.query().is_some() || u.fragment().is_some() {
-                Some(format!("the token endpoint ({named}) has a query or fragment: {fix}"))
+                Some(format!("the token endpoint ({from}: {url}) has a query or fragment: {fix}"))
             } else {
                 None
             }
         }
-        _ => Some(format!("the token endpoint ({named}) is not an absolute http(s) URL: {fix}")),
+        _ => {
+            let named = shown_without_authority(&url).map_or(from.to_string(), |shown| format!("{from}: {shown}"));
+            Some(format!("the token endpoint ({named}) is not an absolute http(s) URL: {fix}"))
+        }
     }
 }
 
@@ -399,6 +419,24 @@ async fn issue_token(state: Arc<AppState>, req: TokenRequest) -> Response {
             )
         }
     };
+    // An assertion naming the token endpoint only as configured, not in its
+    // normal form, is accepted through 0.32.x: say which client, so it can be
+    // changed before 0.33.0 refuses it.
+    if let Some(normal) = audiences.first() {
+        let named = |a: &str| match assertion_claims.get("aud") {
+            Some(Value::String(s)) => s == a,
+            Some(Value::Array(v)) => v.iter().any(|x| x.as_str() == Some(a)),
+            _ => false,
+        };
+        if !named(normal) {
+            tracing::warn!(
+                client_id,
+                aud = %normal,
+                "client assertion names the token endpoint as configured, not in its normal form; \
+                 accepted through 0.32.x, refused from 0.33.0: change the client's aud to the normal form"
+            );
+        }
+    }
 
     // SMART Backend Services: `sub` and `iss` must both equal the client_id.
     if assertion_claims.get("sub").and_then(|v| v.as_str()) != Some(client_id) {

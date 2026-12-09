@@ -48,13 +48,23 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Next
+
+- **Nothing on disk changes from 0.32.2.**
+- **Logs:** an assertion accepted only because its `aud` names the token endpoint as
+  configured, not in its normal form, is logged as a warning with its `client_id`: those
+  clients must change their `aud` to the normal form (discovery's `token_endpoint`)
+  before 0.33.0.
+
 ### To 0.32.2
 
 - **Nothing on disk changes from 0.32.1.**
 - **Answers that change:** an assertion's `aud` may again be the token endpoint as
   configured, besides its normal form (0.32.1 accepted only the normal form, stopping
   clients that kept the value 0.32.0's discovery showed). The form configured is accepted
-  **until 0.33.0**; discovery shows the normal form, the one to keep.
+  **through 0.32.x; 0.33.0 accepts only the normal form** (its notes here will say so);
+  discovery shows the normal form, the one to keep. (Reworded after 0.32.2, which said
+  "until 0.33.0".)
 
 ### To 0.32.1
 
@@ -64,11 +74,14 @@ into `data_dir`, delete every `search_index*` file — the index generations
   or credentials (`user:pass@`). Set `auth.smart.token_endpoint` to the plain URL.
 - **Answers that change:** the token endpoint is written in the WHATWG URL's normal form:
   for example the scheme and host lower-cased, a default port dropped, `.` and `..`
-  segments resolved, an IDN host in punycode, a path percent-encoded, an IP address
-  written out, spaces and control characters dropped. Discovery's `token_endpoint` is
-  the one to use. A client naming the token endpoint as configured in its assertion's
-  `aud`, by hand or as kept from 0.32.0's discovery (which showed it as configured), is
-  refused when the two differ; 0.32.2 accepts that form again until 0.33.0.
+  segments resolved, an IDN host in punycode, a path's non-ASCII characters and inner
+  spaces percent-encoded, an IP address written out (`127.1` is `127.0.0.1`, IPv6
+  shortened), leading and trailing spaces dropped, tabs and newlines dropped anywhere.
+  Discovery's `token_endpoint` is the one to use. A client naming the token endpoint as
+  configured in its assertion's `aud`, by hand or as kept from 0.32.0's discovery (which
+  showed it as configured), is refused when the two differ; 0.32.2 accepts that form
+  again through 0.32.x. (Corrected in 0.32.2: 0.32.1 said only case and the default port
+  change, and named only clients configured by hand; the whitespace wording after 0.32.2.)
 
 ### To 0.32.0
 

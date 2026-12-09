@@ -1185,14 +1185,27 @@ mod jwt_key_tests {
             let e = load_in(dir.path(), &by_issuer.replace("https://fhir.example", issuer)).unwrap_err();
             assert!(e.contains(said) && e.contains("has a query or fragment"), "{issuer}: {e}");
         }
-        // Credentials are refused and never shown, whatever else is wrong
-        // with the URL (a query, another scheme, one that doesn't parse).
+        // Credentials are refused, whatever else is wrong with the URL (a
+        // query, a fragment, another scheme), and never shown.
         for bad in ["https://u:secretpw@fhir.example/token", "https://u:secretpw@fhir.example/token?a=1",
             "https://u:secretpw@fhir.example/token#f", "ftp://u:secretpw@fhir.example/token",
-            "https://u:secretpw@fhir example/token", "sazare:secretpw@fhir.example", "https://:secretpw@fhir.example/token"] {
+            "https://:secretpw@fhir.example/token", "https://u@fhir.example/token"] {
             let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{bad}\"\n");
             let e = load_in(dir.path(), &yaml).unwrap_err();
-            assert!(e.contains("(auth.smart.token_endpoint)") && !e.contains("secretpw"), "{bad}: {e}");
+            assert!(e.contains("(auth.smart.token_endpoint) holds credentials") && !e.contains("secretpw"), "{bad}: {e}");
+        }
+        // A URL that doesn't parse is shown without its authority, where
+        // credentials would be, written so they don't parse as such too
+        // (`%40`, `%3A`, a full-width or small `@`), or not at all with an `@`
+        // and no `://`.
+        for (bad, shown) in [("https://u:secretpw@fhir example/token", "https://…/token"),
+            ("https://user:secretpw%40h/token", "https://…/token"), ("https://user%3Asecretpw%40h/token", "https://…/token"),
+            ("https://u:secretpw\u{FF20}h/token", "https://…/token"), ("https://u:secretpw\u{FE6B}h/token", "https://…/token"),
+            ("https://x y/t@ken", "https://…/t@ken"), ("sazare:secretpw@fhir.example", "")] {
+            let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{bad}\"\n");
+            let e = load_in(dir.path(), &yaml).unwrap_err();
+            let named = if shown.is_empty() { "(auth.smart.token_endpoint)".to_string() } else { format!("(auth.smart.token_endpoint: {shown})") };
+            assert!(e.contains(&format!("{named} is not an absolute http(s) URL")) && !e.contains("secretpw"), "{bad}: {e}");
         }
         let e = load_in(dir.path(), &by_issuer.replace("https://fhir.example", "https://u:secretpw@fhir.example")).unwrap_err();
         assert!(e.contains("(auth.jwt.issuer + /token) holds credentials") && !e.contains("secretpw"), "{e}");
@@ -1202,6 +1215,22 @@ mod jwt_key_tests {
         // Published and compared in the URL's normal form.
         let c = load_in(dir.path(), &by_issuer.replace("https://fhir.example", "HTTPS://Fhir.Example:443/")).unwrap();
         assert_eq!(crate::smart::token_endpoint(&c).as_deref(), Some("https://fhir.example/token"));
+        // The normal form is the WHATWG URL's: each change UPGRADING lists.
+        for (written, normal) in [
+            ("https://fhir.example/a/../token", "https://fhir.example/token"),
+            ("https://fhir.example/./token", "https://fhir.example/token"),
+            ("https://\u{30C6}\u{30B9}\u{30C8}.example/token", "https://xn--zckzah.example/token"),
+            ("https://[2001:DB8::0001]/token", "https://[2001:db8::1]/token"),
+            ("https://127.1/token", "https://127.0.0.1/token"),
+            ("https://fhir.example/\u{30C8}", "https://fhir.example/%E3%83%88"),
+            ("https://fhir.example/a b/token", "https://fhir.example/a%20b/token"),
+            (" https://fhir.example/token ", "https://fhir.example/token"),
+            ("https://fhir.example/to\\tken\\n", "https://fhir.example/token"),
+        ] {
+            let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{written}\"\n");
+            let c = load_in(dir.path(), &yaml).unwrap();
+            assert_eq!(crate::smart::token_endpoint(&c).as_deref(), Some(normal), "{written}");
+        }
     }
 
     /// `/token` signs with auth.jwt.secret: auth.smart without it answered

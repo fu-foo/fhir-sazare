@@ -565,8 +565,11 @@ async fn test_smart_backend_services_token_flow() {
     assert!(status == 400 || status == 401, "an assertion without aud: {status} {body}");
     assert_eq!(body["error"], "invalid_client", "{body}");
 
-    // Until 0.33.0 the form configured is also accepted as the aud (0.32.0
-    // published it); another form of the same URL is not.
+    // Through 0.32.x the form configured is also accepted as the aud (0.32.0
+    // published it); another form of the same URL is not. 0.33.0 accepts only
+    // the normal form: this fails then, to remove the form configured from
+    // smart::token_endpoint_audiences (and this case) or decide otherwise.
+    assert!(env!("CARGO_PKG_VERSION").starts_with("0.32."), "0.33.0: accept the token endpoint's normal form only");
     for (aud, jti, want) in [("HTTPS://Sazare.Test:443/token", "unique-jti-3", 200), ("https://SAZARE.test/token", "unique-jti-4", 400)] {
         let mut claims = assertion_claims.clone();
         claims["aud"] = json!(aud);
@@ -583,7 +586,13 @@ async fn test_smart_backend_services_token_flow() {
             .send()
             .await
             .unwrap();
-        assert_eq!(resp.status().as_u16(), want, "aud {aud}");
+        let status = resp.status().as_u16();
+        let body: Value = resp.json().await.unwrap();
+        assert_eq!(status, want, "aud {aud}: {body}");
+        if want == 400 {
+            assert_eq!(body["error"], "invalid_client", "{body}");
+            assert!(body["error_description"].as_str().unwrap().contains("InvalidAudience"), "refused for its aud: {body}");
+        }
     }
 
     // A bad grant type is rejected.
