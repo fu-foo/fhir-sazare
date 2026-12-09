@@ -106,13 +106,15 @@ A release commit, in one place each:
    there, as v0.32.0's did).
 3. The README: the Docker tags line names the version (`X.Y`, `X.Y.x`, `X.Y.Z`), and
    each `ghcr.io/fu-foo/fhir-sazare:X.Y` (the `docker run` example, the `hash-password`
-   hint; `git grep -n "fhir-sazare:[0-9]" -- README.md`) its minor version. CI checks
-   both (`sazare-server/tests/readme_version_test.rs`): the example named 0.27 through
-   five minor releases whose release commits each changed the README.
+   hint; `git grep -n "fhir-sazare:[0-9]" -- README.md`) its minor version (an example
+   names `X.Y`, never `X.Y.Z` or `X`). CI checks both
+   (`sazare-server/tests/readme_version_test.rs`): the example named 0.27 through five
+   minor releases whose release commits each changed the README.
 4. The markers: a note in CHANGELOG or UPGRADING changed after its release says so where
    it is changed, by a marker of any kind (reworded, corrected, narrowed, added) whose
    version is `in NEXT` until the release is known: "(reworded in NEXT; 0.32.5 said …)",
-   with `in NEXT` never split across lines. The release commit replaces each `in NEXT`
+   with `in NEXT` never split across lines. A marker goes where a released note
+   changed, not on an `Unreleased` one, which says what it changes anyway. The release commit replaces each `in NEXT`
    with `in X.Y.Z`, and `git grep -n "in NEXT" -- CHANGELOG.md UPGRADING.md` finds none
    left. (`NEXT` alone is also an HL7 code, `v3-ActRelationshipSubset`.)
 

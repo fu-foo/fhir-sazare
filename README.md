@@ -311,7 +311,7 @@ Prefer to build it yourself? You'll need **Rust 1.89+** (2024 edition):
 ```bash
 git clone https://github.com/fu-foo/fhir-sazare.git
 cd fhir-sazare
-cargo build --release
+cargo build --locked --release
 ./target/release/sazare-server start --demo --open
 ```
 
@@ -1107,7 +1107,7 @@ prints the median latency of a fixed set of searches (`bench/queries.txt`) as a
 Markdown table. CI runs it on every push and fails if any query exceeds 500ms.
 
 ```bash
-cargo build --release
+cargo build --locked --release
 bench/run.sh 10000 5          # 10k Patients, 50k Observations
 MAX_MS=500 bench/run.sh       # exit non-zero if a query is slower than 500ms
 ```

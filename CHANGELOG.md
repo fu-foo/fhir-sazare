@@ -4,6 +4,12 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Changed
+- The README's build from source uses `cargo build --locked --release`, as CI, the
+  release and the Docker image do.
+
 ## 0.32.6 — 2026-12-09
 
 ### Changed
