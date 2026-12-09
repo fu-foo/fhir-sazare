@@ -48,6 +48,18 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Next
+
+- **Nothing on disk changes from 0.32.3.**
+- **Logs:** the warning naming a client that still uses the token endpoint as configured
+  is written only when a token is issued (0.32.3 wrote it also for assertions then
+  refused, a wrong `sub` or a replayed `jti`), and gives the `aud` it sent and the one
+  expected.
+- **What a refused token endpoint's message shows:** a URL that doesn't parse, by the
+  parser's reason only (shown whole only without `:`, `@` and `%`, as `sazare/token`);
+  one that isn't http(s), by its scheme; one with a query or fragment, up to the `?` or
+  `#`.
+
 ### To 0.32.3
 
 - **Nothing on disk changes from 0.32.2.**
@@ -63,7 +75,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
   configured, besides its normal form (0.32.1 accepted only the normal form, stopping
   clients that kept the value 0.32.0's discovery showed). The form configured is accepted
   **through 0.32.x; 0.33.0 accepts only the normal form** (its notes here will say so);
-  discovery shows the normal form, the one to keep. (Reworded after 0.32.2, which said
+  discovery shows the normal form, the one to keep. (Reworded in 0.32.3; 0.32.2 said
   "until 0.33.0".)
 
 ### To 0.32.1
@@ -80,8 +92,9 @@ into `data_dir`, delete every `search_index*` file — the index generations
   Discovery's `token_endpoint` is the one to use. A client naming the token endpoint as
   configured in its assertion's `aud`, by hand or as kept from 0.32.0's discovery (which
   showed it as configured), is refused when the two differ; 0.32.2 accepts that form
-  again through 0.32.x. (Corrected in 0.32.2: 0.32.1 said only case and the default port
-  change, and named only clients configured by hand; the whitespace wording after 0.32.2.)
+  again through 0.32.x. (Corrected in 0.32.2 and 0.32.3: 0.32.1 said only case and the
+  default port change, and named only clients configured by hand; 0.32.2 said spaces were
+  dropped anywhere.)
 
 ### To 0.32.0
 
