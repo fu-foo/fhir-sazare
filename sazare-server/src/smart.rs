@@ -183,7 +183,8 @@ pub fn token_endpoint_problem(config: &crate::config::ServerConfig) -> Option<St
         // Not reached: the parser refuses an http(s) URL without a host
         // (`empty host`); kept so that none is ever accepted.
         Ok(u) if u.host().is_none() => not_a_url(", with no host".to_string()),
-        // Shown as written: the scheme and the `/` and `\` after it only.
+        // Shown as read (tabs, newlines and leading spaces or control
+        // characters dropped): the scheme and the `/` and `\` after it only.
         Ok(u) if has_no_authority(&read, u.scheme()) => Some(format!(
             "the token endpoint ({from}) is written `{}:{}…`, three or more `/` or `\\` with no host between: \
              the URL parser reads the path's first part as the host, which is not meant: {fix}",
