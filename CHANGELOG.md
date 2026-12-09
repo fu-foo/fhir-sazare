@@ -18,13 +18,14 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   drops are removed.
 
 ### Behavior changes
-- **A token endpoint written with no host stops sazare from starting.** `http:///token`
-  (or `//` followed by `\`) was read by the URL parser as host `token` and published as
-  `http://token/` since 0.32.1, which normalized it: not the host meant.
+- **A token endpoint written with no host stops sazare from starting.** `http:///token`,
+  or any three or more of `/` and `\` after `http:` (`http:\\\token`), was read by the
+  URL parser as host `token` and published as `http://token/` since 0.32.1, which
+  normalized it: not the host meant.
 - **A token endpoint fixed up to the host meant is noted at start.** `https:/h`,
   `https:h` and a `\` anywhere (for a `/`) are read by the URL parser as the host and path
   meant, and have worked since 0.32.1; 0.32.x goes on starting with them, with a warning
-  that 0.33.0 will refuse them.
+  that 0.33.0 will refuse them. `sazare-server check` shows the warning too.
 
 ## 0.32.4 — 2026-12-09
 

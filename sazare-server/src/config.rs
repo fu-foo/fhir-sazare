@@ -1238,7 +1238,10 @@ mod jwt_key_tests {
         // Written with no host (`scheme:///…`): the parser reads the path's
         // first part as the host (`http:///token` was published as
         // `http://token/`). Refused, without echoing that host.
-        for bad in ["http:///token", "https:///\\\\fhir.example/token", "https://\\\\fhir.example/token", "http:///SECRETpw/token"] {
+        // Mixed `/` and `\` count alike: three or more leave no host.
+        for bad in ["http:///token", "https:///\\\\fhir.example/token", "https://\\\\fhir.example/token", "http:///SECRETpw/token",
+            "https:\\\\\\\\\\\\fhir.example/token", "https:\\\\//fhir.example/token", "https:/\\\\/fhir.example/token",
+            "https:\\\\\\\\/fhir.example/token", "https:\\t\\\\\\\\\\\\fhir.example/token", "http:\\\\\\\\\\\\SECRETpw/token"] {
             let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{bad}\"\n");
             let e = load_in(dir.path(), &yaml).unwrap_err();
             assert!(e.contains(&format!("(auth.smart.token_endpoint) is written `{}:///…`, with no host", &bad[..bad.find(':').unwrap()]))
@@ -1257,6 +1260,19 @@ mod jwt_key_tests {
         }
         let c = load_in(dir.path(), &by_issuer).unwrap();
         assert!(!c.notes.iter().any(|n| n.contains("token endpoint")), "{:?}", c.notes);
+        // Two of them other than `//` are read as `//`: noted, not refused.
+        for bad in ["https:\\\\\\\\fhir.example/token", "https:/\\\\fhir.example/token", "https:\\\\/fhir.example/token"] {
+            let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{bad}\"\n");
+            let c = load_in(dir.path(), &yaml).unwrap();
+            assert!(c.notes.iter().any(|n| n.contains("0.33.0 will refuse it")), "{bad}: {:?}", c.notes);
+        }
+        // The note, which shows the URL, is never made for one refused (with
+        // credentials or a query), whoever asks.
+        for bad in ["https:/u:secretpw@fhir.example/token", "https://fhir.example/to\\\\ken?key=secretpw"] {
+            let mut c = load_in(dir.path(), &by_issuer).unwrap();
+            c.auth.smart.as_mut().unwrap().token_endpoint = Some(bad.replace("\\\\", "\\"));
+            assert!(crate::smart::token_endpoint_problem(&c).is_some() && crate::smart::token_endpoint_note(&c).is_none(), "{bad}");
+        }
         // A key in the query is not shown either.
         let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"https://h/token?key=secretpw\"\n");
         let e = load_in(dir.path(), &yaml).unwrap_err();

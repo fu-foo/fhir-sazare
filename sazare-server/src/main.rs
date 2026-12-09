@@ -1051,6 +1051,10 @@ fn validation_registries(config: &ServerConfig) -> Result<(ProfileRegistry, Term
 /// safe while the server runs, and before an upgrade (no migration). Exit 1
 /// when any doesn't fit.
 fn run_check(config: &ServerConfig) -> i32 {
+    // What `start` would warn of, such as a setting a later version refuses.
+    for note in &config.notes {
+        eprintln!("warning: {note}");
+    }
     let path = config.resources_db_path();
     if !path.exists() {
         eprintln!("No store at {}", path.display());

@@ -196,11 +196,13 @@ pub fn token_endpoint_problem(config: &crate::config::ServerConfig) -> Option<St
     }
 }
 
-/// `scheme:///…` or `scheme://\…`: nothing between `//` and the path, which
-/// the URL parser then reads as the host.
+/// Three or more of `/` and `\` after `scheme:` (`http:///token`,
+/// `https:\\\\\\h`, `https:\\//h`): the URL parser skips them all, for an
+/// http(s) URL, so nothing is left between them and the path, whose first
+/// part it reads as the host.
 fn has_no_authority(read: &str, scheme: &str) -> bool {
-    read.get(scheme.len()..).is_some_and(|rest| {
-        rest.strip_prefix("://").is_some_and(|after| after.starts_with(['/', '\\']))
+    read.get(scheme.len()..).and_then(|rest| rest.strip_prefix(':')).is_some_and(|after| {
+        after.chars().take_while(|c| matches!(c, '/' | '\\')).count() >= 3
     })
 }
 
@@ -209,7 +211,14 @@ fn has_no_authority(read: &str, scheme: &str) -> bool {
 /// anywhere), which the URL parser fixes up to the host meant. Refusing it in
 /// 0.32.x would stop a configuration that works; a test fails at 0.33 to
 /// make that change.
+///
+/// Nothing for a token endpoint [`token_endpoint_problem`] refuses: the
+/// message shows the URL, which is safe to show only once that has passed (no
+/// credentials, query or fragment).
 pub fn token_endpoint_note(config: &crate::config::ServerConfig) -> Option<String> {
+    if token_endpoint_problem(config).is_some() {
+        return None;
+    }
     let url = configured_token_endpoint(config)?;
     let u = reqwest::Url::parse(&url).ok()?;
     let read: String = url
