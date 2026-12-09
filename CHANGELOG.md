@@ -4,6 +4,21 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Security
+- **A token endpoint that doesn't parse is shown without its authority.** 0.32.2 hid a
+  URL only when it held an `@`, so credentials written another way (`%40`, a full-width
+  `＠`), which make the URL unparsable rather than credentials, were shown in the start
+  error. Past `://`, the authority is now written `…` (`https://…/token`); without
+  `://`, a value with an `@` is not shown. A URL that does parse with credentials is
+  refused as before, without showing it.
+
+### Added
+- **A warning names each client still using the token endpoint as configured.** An
+  assertion accepted only because its `aud` is the form configured (accepted through
+  0.32.x, refused from 0.33.0) is logged with its `client_id`.
+
 ## 0.32.2 — 2026-12-09
 
 ### Security
@@ -16,8 +31,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ### Fixed
 - **A client keeping the token endpoint as configured goes on working.** 0.32.1 compared
   an assertion's `aud` with the endpoint's normal form only, which refused clients that
-  kept the value 0.32.0's discovery showed (the form configured). Both are accepted until
-  0.33.0; discovery and the CapabilityStatement show the normal form.
+  kept the value 0.32.0's discovery showed (the form configured). Both are accepted
+  through 0.32.x; 0.33.0 accepts only the normal form (reworded after 0.32.2, which said
+  "until 0.33.0"). Discovery and the CapabilityStatement show the normal form.
 - The message refusing a token endpoint names it as configured, not in its normal form
   (`HTTPS://Fhir.Example?/token`, not `https://fhir.example/?/token`), so it can be found
   in the configuration.
@@ -34,7 +50,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 - **The token endpoint is published and compared in the URL's normal form.**
   `HTTPS://Fhir.Example:443/token` is `https://fhir.example/token`, in discovery, the
   CapabilityStatement and the `aud` a client's assertion must name. The normal form is the
-  WHATWG URL's, wider than case and port (UPGRADING lists it).
+  WHATWG URL's, wider than case and port (UPGRADING lists it; this sentence added in
+  0.32.2).
 
 ## 0.32.0 — 2026-12-08
 
