@@ -12,6 +12,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   one crate, found by hand) was rewritten silently and passed; it now fails the build.
   CHANGELOG 0.32.5 and UPGRADING's "To 0.32.5" now say "a `\` anywhere else": three or
   more `/` and `\` after the `:` are refused, not noted (reworded in NEXT).
+- **The README's `docker run` example names `0.32`**: it said `0.27`, left behind by every
+  minor release since. CLAUDE.md lists what a release commit changes, this included.
 
 ## 0.32.5 — 2026-12-09
 
