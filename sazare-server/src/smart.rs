@@ -113,29 +113,35 @@ pub(crate) fn token_endpoint_audiences(config: &crate::config::ServerConfig) -> 
     auds
 }
 
-/// Whether a verified assertion's `aud` (a string or an array) leaves out
-/// the token endpoint's normal form: it was accepted for the form configured.
-fn names_only_as_configured(aud: Option<&Value>, normal: &str) -> bool {
-    !match aud {
+/// The form configured, when a verified assertion's `aud` (a string or an
+/// array) leaves out the token endpoint's normal form: it was accepted for
+/// that form ([`token_endpoint_audiences`]: the normal form first, the form
+/// configured second when it differs).
+fn accepted_only_as_configured<'a>(audiences: &'a [String], aud: Option<&Value>) -> Option<&'a str> {
+    let [normal, configured] = audiences else { return None };
+    let names_normal = match aud {
         Some(Value::String(s)) => s == normal,
-        Some(Value::Array(v)) => v.iter().any(|x| x.as_str() == Some(normal)),
+        Some(Value::Array(v)) => v.iter().any(|x| x.as_str() == Some(normal.as_str())),
         _ => false,
-    }
+    };
+    (!names_normal).then_some(configured.as_str())
 }
 
 /// Why the token endpoint (with `auth.smart`) can't be used, if it can't:
 /// unknown, holding credentials (discovery, read without any, would show
 /// them), not an absolute http(s) URL (an issuer needn't be a URL: `issuer:
-/// sazare` made `sazare/token`), or with a query or fragment (`/token` added to
+/// sazare` made `sazare/token`), not written `scheme://host` (`http:///token`
+/// read as host `token`), or with a query or fragment (`/token` added to
 /// `https://fhir.example/?a=b` lands in the query).
 ///
-/// What the message shows of the URL is allowed, not cleaned: a secret can be
-/// written in more ways than can be found (a `/` in a password ends the
-/// authority, `%40` or a broken `://` hide the `@`). A URL that doesn't parse
-/// is shown only if it holds none of `:`, `@` and `%` (`sazare/token`), else
-/// the parser's reason, which never quotes it; one that parses but isn't
-/// http(s) by its scheme; one with credentials not at all; one with a query or
-/// fragment up to it.
+/// What the message shows of the URL is allowed, by character, not cleaned
+/// of what looks like a secret: a secret can be written in more ways than
+/// can be found (a `/` in a password ends the authority; `%40`, a full-width
+/// `＠` or a broken `://` hide the `@`). A URL that doesn't parse is shown only
+/// when all of it is ASCII letters, digits and `-._~/` (`sazare/token`), else
+/// by the kind of parse error, in words of our own; one that parses but isn't
+/// http(s) by a well-known scheme's name; one with credentials not at all;
+/// one with a query or fragment up to it, without control characters.
 pub fn token_endpoint_problem(config: &crate::config::ServerConfig) -> Option<String> {
     config.auth.smart.as_ref()?;
     let Some(url) = configured_token_endpoint(config) else {
@@ -152,19 +158,60 @@ pub fn token_endpoint_problem(config: &crate::config::ServerConfig) -> Option<St
     };
     let fix = "set auth.smart.token_endpoint to the URL clients reach /token at (e.g. https://fhir.example.org/token)";
     let not_a_url = |what: String| Some(format!("the token endpoint ({from}{what}) is not an absolute http(s) URL: {fix}"));
+    // As the URL parser reads it: leading and trailing spaces and control
+    // characters, and tabs and newlines anywhere, dropped.
+    let read: String = url
+        .trim_matches(|c: char| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
     match reqwest::Url::parse(&url) {
-        Err(_) if !url.contains([':', '@', '%']) => not_a_url(format!(": {url}")),
-        Err(e) => not_a_url(format!(", which doesn't parse: {e}")),
+        Err(_) if read.chars().all(|c| c.is_ascii_alphanumeric() || "-._~/".contains(c)) => {
+            not_a_url(format!(": {read}"))
+        }
+        Err(e) => not_a_url(format!(", which doesn't parse: {}", parse_error_in_words(e))),
         Ok(u) if !u.username().is_empty() || u.password().is_some() => Some(format!(
             "the token endpoint ({from}) holds credentials, which discovery would show anyone: {fix}"
         )),
-        Ok(u) if !matches!(u.scheme(), "http" | "https") => not_a_url(format!(", a {}: URL", u.scheme())),
+        Ok(u) if !matches!(u.scheme(), "http" | "https") => {
+            let named = ["ftp", "file", "ws", "wss", "urn", "mailto", "data", "ldap", "ldaps"];
+            match named.contains(&u.scheme()) {
+                true => not_a_url(format!(", a {}: URL", u.scheme())),
+                false => not_a_url(", another scheme's".to_string()),
+            }
+        }
+        // Not reached: the parser refuses an http(s) URL without a host
+        // (`empty host`); kept so that none is ever accepted.
         Ok(u) if u.host().is_none() => not_a_url(", with no host".to_string()),
+        Ok(u) if !read[u.scheme().len()..].starts_with("://") || read[u.scheme().len() + 3..].starts_with(['/', '\\']) => {
+            Some(format!(
+                "the token endpoint ({from}) is not written `{}://host/…`: the parser reads it as host `{}`, \
+                 which may not be meant: {fix}",
+                u.scheme(),
+                u.host_str().unwrap_or_default()
+            ))
+        }
         Ok(u) if u.query().is_some() || u.fragment().is_some() => {
-            let cut = url.find(['?', '#']).map_or(url.len(), |i| i + 1);
-            Some(format!("the token endpoint ({from}: {}…) has a query or fragment: {fix}", &url[..cut]))
+            let cut = read.find(['?', '#']).map_or(read.len(), |i| i + 1);
+            Some(format!("the token endpoint ({from}: {}…) has a query or fragment: {fix}", &read[..cut]))
         }
         Ok(_) => None,
+    }
+}
+
+/// A URL parse error in words of our own: the parser's own text doesn't
+/// quote the input today, but nothing promises it never will.
+fn parse_error_in_words(e: url::ParseError) -> &'static str {
+    use url::ParseError::*;
+    match e {
+        EmptyHost => "no host",
+        IdnaError => "a host that isn't a valid domain name",
+        InvalidPort => "a port that isn't a number up to 65535",
+        InvalidIpv4Address => "an invalid IPv4 address",
+        InvalidIpv6Address => "an invalid IPv6 address",
+        InvalidDomainCharacter => "a character a host can't hold",
+        RelativeUrlWithoutBase => "no scheme (such as https://)",
+        _ => "not a URL",
     }
 }
 
@@ -501,13 +548,11 @@ async fn issue_token(state: Arc<AppState>, req: TokenRequest) -> Response {
     // A token is issued: if the assertion named the token endpoint only as
     // configured, not in its normal form (accepted through 0.32.x), say which
     // client and what to send instead, so it can change before 0.33.0.
-    if let (Some(normal), Some(configured)) = (audiences.first(), audiences.get(1))
-        && names_only_as_configured(assertion_claims.get("aud"), normal)
-    {
+    if let Some(configured) = accepted_only_as_configured(&audiences, assertion_claims.get("aud")) {
         tracing::warn!(
             client_id,
             sent = %configured,
-            expected = %normal,
+            expected = %audiences[0],
             "client assertion names the token endpoint as configured, not in its normal form; \
              accepted through 0.32.x, refused from 0.33.0: change the client's aud to the normal form"
         );
@@ -526,15 +571,20 @@ async fn issue_token(state: Arc<AppState>, req: TokenRequest) -> Response {
 mod tests {
 
     /// The warning that names a client still using the form configured:
-    /// for `aud` a string or an array, with or without the normal form.
+    /// for `aud` a string or an array, with or without the normal form, and
+    /// never when the two forms are one.
     #[test]
     fn an_aud_naming_only_the_form_configured_is_told() {
         use serde_json::json;
         let normal = "https://fhir.example/token";
-        assert!(!super::names_only_as_configured(Some(&json!(normal)), normal));
-        assert!(super::names_only_as_configured(Some(&json!("HTTPS://Fhir.Example/token")), normal));
-        assert!(!super::names_only_as_configured(Some(&json!(["HTTPS://Fhir.Example/token", normal])), normal));
-        assert!(super::names_only_as_configured(Some(&json!(["HTTPS://Fhir.Example/token"])), normal));
+        let configured = "HTTPS://Fhir.Example/token";
+        let both = [normal.to_string(), configured.to_string()];
+        let told = |aud| super::accepted_only_as_configured(&both, Some(&aud));
+        assert_eq!(told(json!(normal)), None);
+        assert_eq!(told(json!(configured)), Some(configured));
+        assert_eq!(told(json!([configured, normal])), None);
+        assert_eq!(told(json!([configured])), Some(configured));
+        assert_eq!(super::accepted_only_as_configured(&both[..1], Some(&json!(configured))), None);
     }
 
     #[test]

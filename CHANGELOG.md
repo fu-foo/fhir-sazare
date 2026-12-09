@@ -4,6 +4,26 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Security
+- **A token endpoint refused at start is shown only if every character is allowed.** A
+  URL that doesn't parse is shown whole only when all of it is ASCII letters, digits and
+  `-._~/` (`sazare/token`); 0.32.4 showed one holding no `:`, `@` or `%`, so a full-width
+  `：` and `＠` (`https：//u：pw＠h/token`) or a `:` left out (`https//h/token?key=…`)
+  showed the secret. Otherwise the message says what kind of parse error it was, in
+  sazare's words, not the URL parser's (which might quote the input one day). A URL with
+  another scheme is named by it only for well-known ones (`ftp`, `ws`, …): a scheme can
+  be any letters. A query or fragment is cut off after the tabs and spaces the parser
+  drops are removed.
+
+### Behavior changes
+- **A token endpoint not written `scheme://host` stops sazare from starting.**
+  `http:///token` was read by the URL parser as host `token` and published as
+  `http://token/` (since 0.32.1, which normalized it); `https:/h`, `https:h` and
+  backslashes for slashes were fixed up silently. The message says what host the parser
+  read.
+
 ## 0.32.4 — 2026-12-09
 
 ### Security
@@ -15,7 +35,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   shown only without `:`, `@` and `%` (`sazare/token`), else only the parser's reason
   (`invalid port number`), which never quotes it; one that isn't http(s) by its scheme;
   one with credentials not at all; one with a query or fragment up to the `?` or `#`
-  (an API key may follow).
+  (an API key may follow). (Narrower than it reads, corrected in 0.32.5: leaving out
+  `:`, `@` and `%` was a list of what to hide, not of what to show, so a full-width `：`
+  and `＠`, or a `:` left out before a query's key, showed the secret.)
 
 ### Fixed
 - The warning naming a client that still uses the token endpoint as configured is
