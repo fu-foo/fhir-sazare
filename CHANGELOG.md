@@ -13,7 +13,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   CHANGELOG 0.32.5 and UPGRADING's "To 0.32.5" now say "a `\` anywhere else": three or
   more `/` and `\` after the `:` are refused, not noted (reworded in NEXT).
 - **The README's `docker run` example names `0.32`**: it said `0.27`, left behind by every
-  minor release since. CLAUDE.md lists what a release commit changes, this included.
+  minor release since. CLAUDE.md lists what a release commit changes, this included, and
+  a test fails a commit whose README names another version than `Cargo.toml`.
 
 ## 0.32.5 — 2026-12-09
 
