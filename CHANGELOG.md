@@ -22,6 +22,11 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `VACUUM INTO` (the WAL left out), when the stop isn't recorded as clean, and, for the
   test's own checks, on a backup taken after the writes it was checked against and on
   one writer's writes held as they stood earlier than the others'.
+  Conditional writes too: a conditional create sent again, and a conditional update, each
+  match the one resource their condition made, also when it was made during a rebuild
+  that has switched since (counted), and a condition never matches two, after the restart
+  or in the backup; shown to fail (a conditional write making a second resource at once)
+  when the rebuild doesn't replay the writes made while it ran.
 
 ### Changed
 - The README's build from source uses `cargo build --locked --release`, and the examples'

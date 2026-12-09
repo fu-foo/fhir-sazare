@@ -11,6 +11,10 @@
 //! - the search index agrees with the store, resource by resource, and the
 //!   stop was clean (nothing indexed again at the restart), seeds a rebuild
 //!   had read and then saw deleted or changed included;
+//! - a conditional create sent again, or a conditional update, matches the
+//!   one resource its condition made, before a rebuild's switch or after it,
+//!   and never makes a second (each condition written by one writer, one
+//!   request at a time: two sent at once may both create, a stated limit);
 //! - the backup, taken while writes are answered, starts as a data directory
 //!   of its own and holds one moment's copy: every write answered before it
 //!   began, none sent after it ended, and of the writes in between, each
@@ -35,6 +39,12 @@ const WRITERS: usize = 8;
 const PER_WRITER: usize = 12;
 /// Resources imported first, so that a rebuild takes a while.
 const SEED: usize = 20_000;
+/// The writers of conditional writes, each with conditions of its own.
+const CONDITIONAL: usize = 2;
+/// How many conditions back a conditional create is sent again: made a
+/// little before (in a rebuild, say, that has switched since).
+const AGAIN: usize = 20;
+const SYSTEM: &str = "urn:sazare-test";
 
 /// The server process, killed if a failed assertion leaves it running.
 struct Guard(std::process::Child);
@@ -167,6 +177,34 @@ struct Shared {
     /// and before it ended, in rebuilds that then switched (not stopped).
     read_then_changed: AtomicUsize,
     stop_sent: AtomicBool,
+    /// The conditions, by identifier value.
+    conditions: Mutex<HashMap<String, Condition>>,
+    /// Conditional creates sent again, and conditional updates, answered
+    /// (matching) after the rebuild that ran when the condition's resource
+    /// was made had switched.
+    again_across: AtomicUsize,
+    updated_across: AtomicUsize,
+    /// Rebuilds seen started (the one running, if any), whether one runs,
+    /// and the last seen to end before the stop (switched).
+    rebuild: AtomicUsize,
+    rebuilding: AtomicBool,
+    switched: AtomicUsize,
+}
+
+/// A condition (an identifier) and the one resource it must match.
+#[derive(Default, Clone)]
+struct Condition {
+    /// The resource the conditional create made (none: not answered yet).
+    id: Option<String>,
+    /// The rebuild running when it was made, if one was.
+    made_in: Option<usize>,
+    /// The family the last write answered 2xx gave it.
+    acked: Option<String>,
+    /// A write whose answer never came: its family (the create's or an
+    /// update's).
+    unknown: Option<String>,
+    /// Every family a write was sent to give it.
+    sent: Vec<String>,
 }
 
 /// A write recorded as sent, its answer awaited.
@@ -257,6 +295,140 @@ async fn writer(base: String, w: usize, sh: Arc<Shared>) {
             return;
         }
     }
+}
+
+/// Follows /health: which rebuild runs, and which have ended (switched)
+/// before the stop.
+async fn watch_rebuilds(base: String, sh: Arc<Shared>) {
+    let client = reqwest::Client::new();
+    let (mut was, mut last_done) = (false, 0u64);
+    while !sh.stopping() {
+        let index = match client.get(format!("{base}/health")).send().await {
+            Ok(r) => r.json::<Value>().await.unwrap()["index"].clone(),
+            Err(e) if sh.stopping() => return drop(e),
+            Err(e) => panic!("/health: {e}"),
+        };
+        let now = index["state"] == "rebuilding";
+        let done = index["done"].as_u64().unwrap_or(0);
+        if was && (!now || done < last_done) && !sh.stopping() {
+            sh.switched.store(sh.rebuild.load(SeqCst), SeqCst);
+        }
+        if now && (!was || done < last_done) {
+            sh.rebuild.fetch_add(1, SeqCst);
+        }
+        sh.rebuilding.store(now, SeqCst);
+        (was, last_done) = (now, done);
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Conditional {
+    /// A conditional create of a new condition: it creates (201).
+    Create,
+    /// One sent again: it matches what the first made (200, the same id).
+    CreateAgain,
+    /// A conditional update: it matches and updates it (200, the same id).
+    Update,
+}
+
+/// One writer of conditional writes, on conditions of its own, one at a
+/// time: a condition is never written by two requests at once (two
+/// conditional creates sent at once may both create, a limit STABILITY.md
+/// states). In turn, a conditional create of a new condition, one sent
+/// again for the condition made `AGAIN` before, and a conditional update of
+/// one made long before (half as many conditions back as made): each must match the one resource made,
+/// whatever rebuild ran or switched in between, never create a second.
+async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(90)).build().unwrap();
+    for n in 0usize.. {
+        let k = n / 3;
+        let (k, op) = match n % 3 {
+            0 => (k, Conditional::Create),
+            1 => (k.saturating_sub(AGAIN), Conditional::CreateAgain),
+            _ => (k / 2, Conditional::Update),
+        };
+        let key = format!("c{c}-{k}");
+        let family = format!("C{c}x{n}");
+        let known = {
+            let mut conditions = sh.conditions.lock().unwrap();
+            let condition = conditions.entry(key.clone()).or_default();
+            if op != Conditional::CreateAgain {
+                condition.sent.push(family.clone());
+            }
+            condition.clone()
+        };
+        let body = json!({
+            "resourceType": "Patient",
+            "identifier": [{"system": SYSTEM, "value": key}],
+            "name": [{"family": family}],
+        })
+        .to_string();
+        let request = match op {
+            Conditional::Create | Conditional::CreateAgain => client
+                .post(format!("{base}/Patient"))
+                .header("If-None-Exist", format!("identifier={SYSTEM}|{key}")),
+            Conditional::Update => client.put(format!("{base}/Patient?identifier={SYSTEM}|{key}")),
+        };
+        let answer = request.header("Content-Type", "application/fhir+json").body(body).send().await;
+        let stopping = sh.stopping();
+        let (code, got) = match answer {
+            Ok(r) => {
+                let code = r.status().as_u16();
+                (code, r.json::<Value>().await.ok())
+            }
+            Err(_) => (0, None),
+        };
+        if !(200..300).contains(&code) {
+            assert!(stopping, "{key}: {op:?} answered {code} before the stop: {got:?}");
+            if op != Conditional::CreateAgain {
+                sh.conditions.lock().unwrap().get_mut(&key).unwrap().unknown = Some(family);
+            }
+            return;
+        }
+        let got = got.unwrap_or_else(|| panic!("{key}: {op:?} answered {code} without a resource"));
+        let id = got["id"].as_str().unwrap().to_string();
+        let got_family = got["name"][0]["family"].as_str().unwrap().to_string();
+        if op == Conditional::Create {
+            assert_eq!(code, 201, "{key}: a conditional create of a new condition answered {code}: {got}");
+            let made_in = sh.rebuilding.load(SeqCst).then(|| sh.rebuild.load(SeqCst));
+            let mut conditions = sh.conditions.lock().unwrap();
+            let condition = conditions.get_mut(&key).unwrap();
+            (condition.id, condition.acked, condition.made_in) = (Some(id), Some(family), made_in);
+            continue;
+        }
+        // (Checked holding no lock: a failure here is the one reported.)
+        let (made, made_in) = (known.id.clone().unwrap(), known.made_in);
+        assert_eq!(code, 200, "{key} ({made}, made in rebuild {made_in:?}): {op:?} answered {code}, made another: {got}");
+        assert_eq!(id, made, "{key}: {op:?} matched another resource than the one made");
+        let across = made_in.is_some_and(|r| sh.switched.load(SeqCst) >= r);
+        match op {
+            Conditional::CreateAgain => {
+                assert_eq!(Some(&got_family), known.acked.as_ref(), "{key}: sent again, it answered another state");
+                sh.again_across.fetch_add(across as usize, SeqCst);
+            }
+            _ => {
+                assert_eq!(got_family, family, "{key}: the update answered another state");
+                sh.conditions.lock().unwrap().get_mut(&key).unwrap().acked = Some(family);
+                sh.updated_across.fetch_add(across as usize, SeqCst);
+            }
+        }
+    }
+}
+
+/// What a server holds for a condition: the resources its identifier finds
+/// (at most one), each also read and searched as `held` does.
+async fn held_by_condition(client: &reqwest::Client, base: &str, key: &str) -> Option<(String, String)> {
+    let found: Value =
+        client.get(format!("{base}/Patient?identifier={SYSTEM}|{key}")).send().await.unwrap().json().await.unwrap();
+    let total = found["total"].as_u64().unwrap();
+    assert!(total <= 1, "{key} matches {total} resources: {found}");
+    if total == 0 {
+        return None;
+    }
+    let id = found["entry"][0]["resource"]["id"].as_str().unwrap().to_string();
+    let family = held(client, base, &id).await.unwrap_or_else(|| panic!("{key}: found {id}, which is not stored"));
+    Some((id, family))
 }
 
 /// The writer of seeds: while a rebuild runs, it deletes or changes a seed
@@ -375,6 +547,8 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     let sh: Arc<Shared> = Arc::default();
     let mut writers: Vec<_> = (0..WRITERS).map(|w| tokio::spawn(writer(base.clone(), w, sh.clone()))).collect();
     writers.push(tokio::spawn(seed_writer(base.clone(), sh.clone())));
+    writers.extend((0..CONDITIONAL).map(|c| tokio::spawn(conditional_writer(base.clone(), c, sh.clone()))));
+    writers.push(tokio::spawn(watch_rebuilds(base.clone(), sh.clone())));
     let rebuilds = tokio::spawn({
         let (base, sh) = (base.clone(), sh.clone());
         async move {
@@ -402,6 +576,14 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     };
     let acked_before = sh.acked.load(SeqCst);
     let before_backup = where_writes_stand();
+    // The conditions whose resource was made before the backup began.
+    let made_before_backup: HashMap<String, String> = sh
+        .conditions
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|(key, c)| Some((key.clone(), c.id.clone()?)))
+        .collect();
     let health: Value = client.get(format!("{base}/health")).send().await.unwrap().json().await.unwrap();
     eprintln!("at the backup: {acked_before} writes answered, index {}", health["index"]);
     let backup_dir = dir.path().join("backup");
@@ -511,6 +693,16 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     assert!(deletes > 0 && recreations > 0, "no resource was deleted, or none made again: the writes test less than they say");
     assert!(read_then_changed > 0, "no seed was deleted or changed after a rebuild that switched had read it");
     let order = std::mem::take(&mut *sh.order.lock().unwrap());
+    let conditions = std::mem::take(&mut *sh.conditions.lock().unwrap());
+    let (again_across, updated_across) = (sh.again_across.load(SeqCst), sh.updated_across.load(SeqCst));
+    eprintln!(
+        "{} conditions; matched after the rebuild they were made in switched: {again_across} sent again, {updated_across} updated",
+        conditions.len()
+    );
+    assert!(
+        again_across > 0 && updated_across > 0,
+        "no conditional create sent again, or no conditional update, matched across a switch"
+    );
     // The seeds written; the others hold what they were imported as.
     let seeds_written = ledger.keys().filter(|rid| rid.starts_with('s')).count() as u64;
 
@@ -531,6 +723,24 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
             w.unknown
         );
         present += state.is_some() as u64;
+    }
+    for (key, c) in &conditions {
+        let held = held_by_condition(&client, &base, key).await;
+        match (&c.id, &held) {
+            (Some(id), Some((found, family))) => {
+                assert_eq!(found, id, "{key}: another resource than the one made");
+                assert!(
+                    Some(family) == c.acked.as_ref() || Some(family) == c.unknown.as_ref(),
+                    "{key} holds {family}: the last answered write gave {:?}, the one in flight {:?}",
+                    c.acked,
+                    c.unknown
+                );
+            }
+            (Some(id), None) => panic!("{key}: {id}, made and answered, is gone"),
+            // The create in flight at the stop: made or not.
+            (None, _) => assert!(c.unknown.is_some(), "{key}: never answered nor in flight"),
+        }
+        present += held.is_some() as u64;
     }
     assert_eq!(total(&client, &base).await, SEED as u64 - seeds_written + present);
     drop(server);
@@ -560,6 +770,19 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
             &w.sent[from + 1..to]
         );
         present += state.is_some() as u64;
+    }
+    // Each condition: its resource, if made before the backup began; the one
+    // made (if any), holding a family a write was sent to give it.
+    for (key, c) in &conditions {
+        let held = held_by_condition(&client, &base, key).await;
+        if let Some(id) = made_before_backup.get(key) {
+            assert!(held.as_ref().is_some_and(|(found, _)| found == id), "{key}: {id}, made before the backup began, is {held:?} in it");
+        }
+        if let Some((found, family)) = &held {
+            assert!(c.id.as_ref().is_none_or(|id| id == found), "{key}: the backup holds {found}, not the resource made");
+            assert!(c.sent.contains(family), "{key}: the backup holds {family}, which no write sent");
+        }
+        present += held.is_some() as u64;
     }
     assert_eq!(total(&client, &base).await, SEED as u64 - seeds_written + present, "the backup holds a resource no write made");
     // One moment's copy. Each writer sends one write at a time, in order: the
