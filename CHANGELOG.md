@@ -4,6 +4,15 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Changed
+- **CI, the release and the Docker image build with `--locked`.** A `Cargo.lock` not
+  brought along with a version change (v0.32.5's release commit missed one crate, found
+  by hand) was rewritten silently and passed; it now fails the build. CHANGELOG 0.32.5
+  and UPGRADING's "To 0.32.5" now say "a `\` anywhere else": three or more after
+  the `:` are refused, not noted (reworded after 0.32.5).
+
 ## 0.32.5 — 2026-12-09
 
 ### Security
@@ -27,7 +36,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   so `https:///fhir.example/token`, which reached `fhir.example`, stops sazare too: write
   it `https://fhir.example/token`.
 - **A token endpoint fixed up to the host meant is noted at start.** `https:/h`,
-  `https:h` and a `\` anywhere (for a `/`) are read by the URL parser as the host and path
+  `https:h` and a `\` anywhere else (for a `/`; three or more after the `:` are refused,
+  above) are read by the URL parser as the host and path
   meant, and have worked since 0.32.1; 0.32.x goes on starting with them, with a warning
   that 0.33.0 will refuse them.
 - **`sazare-server check` prints the warnings `start` gives about the configuration**

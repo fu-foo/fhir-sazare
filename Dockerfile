@@ -6,7 +6,7 @@ FROM rust:1.89-bookworm AS builder
 
 WORKDIR /build
 COPY . .
-RUN cargo build --release --bin sazare-server
+RUN cargo build --locked --release --bin sazare-server
 
 # ---- Runtime stage ----
 FROM debian:bookworm-slim
