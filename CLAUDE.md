@@ -93,13 +93,17 @@ the agreement is with the version CI pins, and the validator's rules change. A b
 
 A release changes the version in one place, `[workspace.package] version` in
 `Cargo.toml`, and `cargo update -w` brings `Cargo.lock` along (the workspace's crates,
-and a dependency only if not yet locked, which CI's `--locked` rules out: `git diff
-Cargo.lock` shows the workspace crates' versions and nothing else); `Cargo.lock` is not
-edited by hand (edits by line number missed a crate once a dependency was added,
-v0.32.5). CI builds and tests with `--locked`, so a `Cargo.lock` left behind fails it
-instead of being rewritten silently. A note rewritten after its release is marked
-"reworded after <that version>" until the next is known; the release commit turns each
-(`git grep "reworded after"`) into "reworded in <this version>".
+and a dependency only if not yet locked, which CI's `--locked` rules out:
+`git diff Cargo.lock` shows the workspace crates' versions and nothing else);
+`Cargo.lock` is not edited by hand (edits by line number missed a crate once a
+dependency was added, v0.32.5). CI builds and tests with `--locked`, so a `Cargo.lock`
+left behind fails it instead of being rewritten silently.
+
+A note in CHANGELOG or UPGRADING changed after its release says so where it is changed,
+in a marker of any kind (reworded, corrected, narrowed, added) whose version is `NEXT`
+until the release is known: "(reworded in NEXT; 0.32.5 said …)". A marker stays on one
+line. The release commit replaces every `NEXT` with its version, and
+`git grep -n NEXT -- CHANGELOG.md UPGRADING.md` finds none left.
 
 A release is tagged once CI, Inferno, Docker and `validator-latest` pass on its commit.
 The one exception: a check that failed only because an expectation it holds went stale
