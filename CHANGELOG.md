@@ -4,7 +4,7 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
-## Unreleased
+## 0.32.5 — 2026-12-09
 
 ### Security
 - **A token endpoint refused at start is shown only if every character is allowed.** A
@@ -48,7 +48,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   one with credentials not at all; one with a query or fragment up to the `?` or `#`
   (an API key may follow). (Narrower than it reads, corrected in 0.32.5: leaving out
   `:`, `@` and `%` was a list of what to hide, not of what to show, so a full-width `：`
-  and `＠`, or a `:` left out before a query's key, showed the secret.)
+  and `＠`, or a `:` left out before a query's key, showed the secret; and the part before
+  a query or fragment was shown whatever it held, control characters and full-width ones
+  included.)
 
 ### Fixed
 - The warning naming a client that still uses the token endpoint as configured is
