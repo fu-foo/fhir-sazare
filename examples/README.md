@@ -7,7 +7,7 @@ Sample scripts to test sazare FHIR Server features.
 Start the server first:
 
 ```bash
-cargo run -- start
+cargo run --locked -- start
 ```
 
 ## Scripts

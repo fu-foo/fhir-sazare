@@ -7,8 +7,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Changed
-- The README's build from source uses `cargo build --locked --release`, as CI, the
-  release and the Docker image do.
+- The README's build from source uses `cargo build --locked --release`, and the examples'
+  `cargo run --locked -- start`, as CI, the release and the Docker image do.
 
 ## 0.32.6 — 2026-12-09
 

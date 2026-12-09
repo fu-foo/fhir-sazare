@@ -113,10 +113,11 @@ A release commit, in one place each:
 4. The markers: a note in CHANGELOG or UPGRADING changed after its release says so where
    it is changed, by a marker of any kind (reworded, corrected, narrowed, added) whose
    version is `in NEXT` until the release is known: "(reworded in NEXT; 0.32.5 said …)",
-   with `in NEXT` never split across lines. A marker goes where a released note
-   changed, not on an `Unreleased` one, which says what it changes anyway. The release commit replaces each `in NEXT`
-   with `in X.Y.Z`, and `git grep -n "in NEXT" -- CHANGELOG.md UPGRADING.md` finds none
-   left. (`NEXT` alone is also an HL7 code, `v3-ActRelationshipSubset`.)
+   with `in NEXT` never split across lines. A marker goes where a released note changed,
+   not on an `Unreleased` one, which says what it changes anyway. The release commit
+   replaces each `in NEXT` with `in X.Y.Z`, and
+   `git grep -n "in NEXT" -- CHANGELOG.md UPGRADING.md` finds none left. (`NEXT` alone
+   is also an HL7 code, `v3-ActRelationshipSubset`.)
 
 A release is tagged once CI, Inferno, Docker and `validator-latest` pass on its commit.
 The one exception: a check that failed only because an expectation it holds went stale
