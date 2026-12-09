@@ -1089,6 +1089,9 @@ complete once `GET /health` reports `"index": {"state": "ready"}`.
 
 ## Development
 
+`--locked` is left out here, unlike the build above: adding a dependency updates
+`Cargo.lock`, and CI checks the result with `--locked`.
+
 ```bash
 # Run tests
 cargo test

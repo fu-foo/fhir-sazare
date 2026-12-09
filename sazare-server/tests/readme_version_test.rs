@@ -11,8 +11,9 @@ fn readme() -> String {
 
 /// Every `ghcr.io/fu-foo/fhir-sazare:<tag>` naming a version names this
 /// minor one, `X.Y`: an example names neither a patch (`X.Y.Z`, left behind
-/// by the next) nor a major version alone (`X`, behind the next minor's
-/// notes). `latest` and `edge` name no version and aren't checked.
+/// by the next) nor a major version alone (`X`, which moves on to the next
+/// minor release, whose changes in behavior UPGRADING lists, unread).
+/// `latest` and `edge` name no version and aren't checked.
 #[test]
 fn the_readme_s_image_tags_name_this_minor_version() {
     let version = env!("CARGO_PKG_VERSION");
