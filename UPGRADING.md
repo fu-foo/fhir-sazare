@@ -48,7 +48,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
-### Next
+### To 0.32.3
 
 - **Nothing on disk changes from 0.32.2.**
 - **Logs:** an assertion accepted only because its `aud` names the token endpoint as
