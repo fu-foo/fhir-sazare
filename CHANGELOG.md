@@ -21,6 +21,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 - The message refusing a token endpoint names it as configured, not in its normal form
   (`HTTPS://Fhir.Example?/token`, not `https://fhir.example/?/token`), so it can be found
   in the configuration.
+- serde 1.0.229, yanked, is replaced by 1.0.230 (`cargo audit --deny warnings` in CI
+  refused it).
 
 ## 0.32.1 — 2026-12-08
 
