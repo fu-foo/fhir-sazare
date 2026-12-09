@@ -9,15 +9,15 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ### Added
 - **A test of writes, index rebuilds, a backup and a stop at once**
   (`all_at_once_test`). Each was tested alone; together, with resources made, deleted
-  and made again, and others written once (some deleted a second later): after a
-  restart every write answered 2xx is there, the index agrees with the store resource
-  by resource, the stop was clean and the rebuild it met (begun) removed; the backup,
-  taken mid-storm, holds every write answered before it began and each writer's writes
-  up to one point, starts as a data directory of its own, and passes `sazare-server
-  check`. Shown to fail when the rebuild doesn't replay the writes made while it ran
-  (even only the last few, at the switch, or only the deletes), when the backup copies
-  the file instead of `VACUUM INTO` (the WAL left out), and when the stop isn't recorded
-  as clean.
+  and made again, and others written once (some deleted a second later): after a restart
+  every write answered 2xx is there, the index agrees with the store resource by
+  resource, the stop was clean and the rebuild it met (begun) removed; the backup, taken
+  mid-storm, holds every write answered before it began and each writer's writes up to
+  one point, starts as a data directory of its own, and passes `sazare-server check`.
+  Shown to fail when the rebuild doesn't replay the writes made while it ran (even only
+  the last few, at the switch, or only the deletes), when the backup copies the file
+  instead of `VACUUM INTO` (the WAL left out), and when the stop isn't recorded as
+  clean.
 
 ### Changed
 - The README's build from source uses `cargo build --locked --release`, and the examples'
