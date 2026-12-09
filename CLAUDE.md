@@ -91,19 +91,26 @@ HL7 validator (`validator-latest.yml`, also monthly) passes, or what differs is 
 the agreement is with the version CI pins, and the validator's rules change. A behaviour change is listed under
 **Behavior changes** in the CHANGELOG. Docs and release notes are in English.
 
-A release changes the version in one place, `[workspace.package] version` in
-`Cargo.toml`, and `cargo update -w` brings `Cargo.lock` along (the workspace's crates,
-and a dependency only if not yet locked, which CI's `--locked` rules out:
-`git diff Cargo.lock` shows the workspace crates' versions and nothing else);
-`Cargo.lock` is not edited by hand (edits by line number missed a crate once a
-dependency was added, v0.32.5). CI builds and tests with `--locked`, so a `Cargo.lock`
-left behind fails it instead of being rewritten silently.
+A release commit, in one place each:
 
-A note in CHANGELOG or UPGRADING changed after its release says so where it is changed,
-in a marker of any kind (reworded, corrected, narrowed, added) whose version is `NEXT`
-until the release is known: "(reworded in NEXT; 0.32.5 said …)". A marker stays on one
-line. The release commit replaces every `NEXT` with its version, and
-`git grep -n NEXT -- CHANGELOG.md UPGRADING.md` finds none left.
+1. The version: `[workspace.package] version` in `Cargo.toml` only, then `cargo update -w`
+   brings `Cargo.lock` along (the workspace's crates, and a dependency only if not yet
+   locked, which CI's `--locked` rules out): `git diff Cargo.lock` shows the workspace
+   crates' versions and nothing else. `Cargo.lock` is not edited by hand (edits by line
+   number missed a crate once a dependency was added, v0.32.5); CI builds and tests with
+   `--locked`, so one left behind fails it instead of being rewritten silently.
+2. The headings: CHANGELOG's `## Unreleased` and UPGRADING's `### Unreleased` become
+   the version's (`## X.Y.Z — date`, `### To X.Y.Z`).
+3. The README: the Docker tags line names the version; on a minor release, each
+   `ghcr.io/fu-foo/fhir-sazare:X.Y` (the `docker run` example, the `hash-password` hint:
+   `git grep -n "fhir-sazare:0\." -- README.md`) too. (The example said 0.27 through
+   0.32.5.)
+4. The markers: a note in CHANGELOG or UPGRADING changed after its release says so where
+   it is changed, by a marker of any kind (reworded, corrected, narrowed, added) whose
+   version is `in NEXT` until the release is known: "(reworded in NEXT; 0.32.5 said …)",
+   with `in NEXT` never split across lines. The release commit replaces each `in NEXT`
+   with `in X.Y.Z`, and `git grep -n "in NEXT" -- CHANGELOG.md UPGRADING.md` finds none
+   left. (`NEXT` alone is also an HL7 code, `v3-ActRelationshipSubset`.)
 
 A release is tagged once CI, Inferno, Docker and `validator-latest` pass on its commit.
 The one exception: a check that failed only because an expectation it holds went stale

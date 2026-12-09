@@ -196,7 +196,7 @@ Each release also has `SHA256SUMS` (check a download with `sha256sum -c SHA256SU
 
 ```bash
 docker run -p 8080:8080 -v sazare-data:/data --log-opt max-size=50m --log-opt max-file=2 \
-  ghcr.io/fu-foo/fhir-sazare:0.27
+  ghcr.io/fu-foo/fhir-sazare:0.32
 ```
 
 (The `--log-opt`s cap the log Docker keeps; `docker-compose.yml` sets the same.) Add
