@@ -6,6 +6,17 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Added
+- **A test of writes, index rebuilds, a backup and a stop at once**
+  (`all_at_once_test`). Each was tested alone; together, after a restart every write
+  answered 2xx is there, the index agrees with the store resource by resource, the
+  stop was clean and the rebuild it met removed; the backup, taken mid-storm, holds
+  every write answered before it began, starts as a data directory of its own, and
+  passes `sazare-server check`. Shown to fail when the rebuild doesn't replay the writes
+  made while it ran (even only the last few, at the switch), when the backup copies the
+  file instead of `VACUUM INTO` (the WAL left out), and when the stop isn't recorded as
+  clean.
+
 ### Changed
 - The README's build from source uses `cargo build --locked --release`, and the examples'
   `cargo run --locked -- start`, as CI, the release and the Docker image do.
