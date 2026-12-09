@@ -92,8 +92,10 @@ the agreement is with the version CI pins, and the validator's rules change. A b
 **Behavior changes** in the CHANGELOG. Docs and release notes are in English.
 
 A release changes the version in one place, `[workspace.package] version` in
-`Cargo.toml`, and `cargo update -w` brings `Cargo.lock` along (the workspace's crates
-only); `Cargo.lock` is not edited by hand (edits by line number missed a crate once a
+`Cargo.toml`, and `cargo update -w` brings `Cargo.lock` along (the workspace's crates,
+and a dependency only if not yet locked, which CI's `--locked` rules out: `git diff
+Cargo.lock` shows the three `sazare-*` versions and nothing else); `Cargo.lock` is not
+edited by hand (edits by line number missed a crate once a
 dependency was added, v0.32.5). CI builds and tests with `--locked`, so a `Cargo.lock`
 left behind fails it instead of being rewritten silently.
 

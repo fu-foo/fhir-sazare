@@ -3,8 +3,8 @@
 # reader to. Outside the workspace, with its own lockfile, so serde_yaml and
 # unsafe-libyaml stay out of sazare's dependencies (and its cargo audit).
 #
-#   cargo run --manifest-path ci/yaml-baseline/Cargo.toml -- corpus  # write enum-*.yaml from full.yaml
-#   cargo run --manifest-path ci/yaml-baseline/Cargo.toml -- record  # write serde_yaml-0.9.json
+#   cargo run --locked --manifest-path ci/yaml-baseline/Cargo.toml -- corpus  # write enum-*.yaml from full.yaml
+#   cargo run --locked --manifest-path ci/yaml-baseline/Cargo.toml -- record  # write serde_yaml-0.9.json
 [package]
 name = "yaml-baseline"
 version = "0.0.0"
