@@ -1238,13 +1238,23 @@ mod jwt_key_tests {
         // Written with no host (`scheme:///…`): the parser reads the path's
         // first part as the host (`http:///token` was published as
         // `http://token/`). Refused, without echoing that host.
-        // Mixed `/` and `\` count alike: three or more leave no host.
-        for bad in ["http:///token", "https:///\\\\fhir.example/token", "https://\\\\fhir.example/token", "http:///SECRETpw/token",
-            "https:\\\\\\\\\\\\fhir.example/token", "https:\\\\//fhir.example/token", "https:/\\\\/fhir.example/token",
-            "https:\\\\\\\\/fhir.example/token", "https:\\t\\\\\\\\\\\\fhir.example/token", "http:\\\\\\\\\\\\SECRETpw/token"] {
+        // Mixed `/` and `\` count alike: three or more leave no host. The
+        // message shows them as written (tabs dropped), not as `///`.
+        for (bad, shown) in [
+            ("http:///token", "http:///"),
+            ("https:///\\\\fhir.example/token", "https:///\\"),
+            ("https://\\\\fhir.example/token", "https://\\"),
+            ("http:///SECRETpw/token", "http:///"),
+            ("https:\\\\\\\\\\\\fhir.example/token", "https:\\\\\\"),
+            ("https:\\\\//fhir.example/token", "https:\\//"),
+            ("https:/\\\\/fhir.example/token", "https:/\\/"),
+            ("https:\\\\\\\\/fhir.example/token", "https:\\\\/"),
+            ("https:\\t\\\\\\\\\\\\fhir.example/token", "https:\\\\\\"),
+            ("http:\\\\\\\\\\\\SECRETpw/token", "http:\\\\\\"),
+        ] {
             let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{bad}\"\n");
             let e = load_in(dir.path(), &yaml).unwrap_err();
-            assert!(e.contains(&format!("(auth.smart.token_endpoint) is written `{}:///…`, with no host", &bad[..bad.find(':').unwrap()]))
+            assert!(e.contains(&format!("(auth.smart.token_endpoint) is written `{shown}…`, three or more"))
                 && !e.to_lowercase().contains("secretpw"), "{bad}: {e}");
         }
         // Not written scheme://host but fixed up by the parser to the host

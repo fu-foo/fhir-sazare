@@ -57,7 +57,8 @@ into `data_dir`, delete every `search_index*` file — the index generations
   `token`. Write it `https://host/…`.
 - **Warned at start, refused from 0.33.0:** a token endpoint the URL parser fixes up to
   the host meant: `https:/h`, `https:h`, or a `\` anywhere. Write it `https://host/…`
-  before 0.33.0; `sazare-server check` shows the warning too.
+  before 0.33.0. `sazare-server check` now prints this and the other warnings `start`
+  gives about the configuration, on stderr; its exit code and stdout are unchanged.
 - **What a refused token endpoint's message shows:** a URL that doesn't parse is shown
   whole only if every character is an ASCII letter, digit or one of `-._~/`; else the
   kind of parse error, in sazare's words. Another scheme is named only if well known.

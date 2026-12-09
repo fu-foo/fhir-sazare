@@ -25,7 +25,11 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 - **A token endpoint fixed up to the host meant is noted at start.** `https:/h`,
   `https:h` and a `\` anywhere (for a `/`) are read by the URL parser as the host and path
   meant, and have worked since 0.32.1; 0.32.x goes on starting with them, with a warning
-  that 0.33.0 will refuse them. `sazare-server check` shows the warning too.
+  that 0.33.0 will refuse them.
+- **`sazare-server check` prints the warnings `start` gives about the configuration**
+  (on stderr, before its result): this one, and the others, such as data found in its
+  old place or profiles read from the working directory. Its exit code and stdout are
+  unchanged.
 
 ## 0.32.4 — 2026-12-09
 
