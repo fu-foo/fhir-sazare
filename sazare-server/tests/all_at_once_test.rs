@@ -188,8 +188,20 @@ struct Shared {
     /// runs.
     rebuild: AtomicUsize,
     rebuilding: AtomicBool,
-    /// When each rebuild was seen to end before the stop (switched).
-    switched_at: Mutex<HashMap<usize, Instant>>,
+    /// What the watcher saw of each rebuild.
+    seen: Mutex<HashMap<usize, Seen>>,
+}
+
+/// One rebuild, as /health answered: times are when a request was sent, so
+/// what the server answered held at some point after it.
+struct Seen {
+    /// The first request answered with `done > 0`: the rebuild had read its
+    /// first batch by then.
+    read_first_batch: Option<Instant>,
+    /// The last request answered "rebuilding": it had not switched by then.
+    last_rebuilding: Instant,
+    /// Seen to end before the stop (switched).
+    switched: bool,
 }
 
 /// A condition (an identifier) and the one resource it must match.
@@ -198,9 +210,9 @@ struct Condition {
     /// The resource the conditional create made (none: not answered yet).
     id: Option<String>,
     /// The rebuild running when it was made, if one was, and when its
-    /// making was answered.
+    /// making was sent and answered.
     made_in: Option<usize>,
-    made_at: Option<Instant>,
+    made_between: Option<(Instant, Instant)>,
     /// The family the last write answered 2xx gave it.
     acked: Option<String>,
     /// A write whose answer never came: its family (the create's or an
@@ -306,6 +318,7 @@ async fn watch_rebuilds(base: String, sh: Arc<Shared>) {
     let client = reqwest::Client::new();
     let (mut was, mut last_done) = (false, 0u64);
     while !sh.stopping() {
+        let asked = Instant::now();
         let index = match client.get(format!("{base}/health")).send().await {
             Ok(r) => match r.json::<Value>().await {
                 Ok(health) => health["index"].clone(),
@@ -319,10 +332,22 @@ async fn watch_rebuilds(base: String, sh: Arc<Shared>) {
         let done = index["done"].as_u64().unwrap_or(0);
         if was && (!now || done < last_done) && !sh.stopping() {
             let ended = sh.rebuild.load(SeqCst);
-            sh.switched_at.lock().unwrap().insert(ended, Instant::now());
+            sh.seen.lock().unwrap().get_mut(&ended).unwrap().switched = true;
         }
         if now && (!was || done < last_done) {
             sh.rebuild.fetch_add(1, SeqCst);
+        }
+        if now {
+            let mut seen = sh.seen.lock().unwrap();
+            let this = seen.entry(sh.rebuild.load(SeqCst)).or_insert(Seen {
+                read_first_batch: None,
+                last_rebuilding: asked,
+                switched: false,
+            });
+            this.last_rebuilding = asked;
+            if done > 0 && this.read_first_batch.is_none() {
+                this.read_first_batch = Some(asked);
+            }
         }
         sh.rebuilding.store(now, SeqCst);
         (was, last_done) = (now, done);
@@ -386,6 +411,7 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
                 client.put(format!("{base}/Patient?identifier={SYSTEM}|{key}"))
             }
         };
+        let sent_at = Instant::now();
         let answer = request.header("Content-Type", "application/fhir+json").body(body).send().await;
         let stopping = sh.stopping();
         let (code, got) = match answer {
@@ -412,20 +438,22 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
             let mut conditions = sh.conditions.lock().unwrap();
             let condition = conditions.get_mut(&key).unwrap();
             (condition.id, condition.acked) = (Some(id), Some(family));
-            (condition.made_in, condition.made_at) = (made_in, Some(Instant::now()));
+            (condition.made_in, condition.made_between) = (made_in, Some((sent_at, Instant::now())));
             continue;
         }
         // (Checked holding no lock: a failure here is the one reported.)
         let (made, made_in) = (known.id.clone().unwrap(), known.made_in);
         assert_eq!(code, 200, "{key} ({made}, made in rebuild {made_in:?}): {op:?} answered {code}, made another: {got}");
         assert_eq!(id, made, "{key}: {op:?} matched another resource than the one made");
-        // Across a switch: made while a rebuild ran, answered well before
-        // that rebuild was seen to switch (the watcher sees it up to a
-        // /health late: one answered within that is counted only if 50 ms
-        // before; one made after the switch doesn't go through the replay).
-        let across = made_in.is_some_and(|r| {
-            let switched = sh.switched_at.lock().unwrap().get(&r).copied();
-            switched.zip(known.made_at).is_some_and(|(at, made)| made + Duration::from_millis(50) <= at)
+        // Across a switch, and through the replay: made after the rebuild had
+        // read its first batch (sent after a /health that said so) and before
+        // it switched (answered before a /health that said it still ran), in
+        // a rebuild that has switched since. Bounded by what the server
+        // answered, not by how soon the watcher saw it.
+        let across = made_in.zip(known.made_between).is_some_and(|(r, (sent, answered))| {
+            sh.seen.lock().unwrap().get(&r).is_some_and(|seen| {
+                seen.switched && seen.read_first_batch.is_some_and(|read| read <= sent) && answered < seen.last_rebuilding
+            })
         });
         match op {
             Conditional::CreateAgain => {
@@ -444,8 +472,9 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
 // (Why a match across a switch tests the replay: a conditional create's id is
 // a UUID, lowercase hex, which sorts before the seeds' `s…` and the writers'
 // `w…`; a rebuild reads ids in order, so it has read them all within its first
-// batch, and one made later reaches the new generation only through the
-// replay. Ids that sort after the seeds would weaken this.)
+// batch (1,000: more than the conditions made), and one made after that
+// reaches the new generation only through the replay. Ids that sort after the
+// seeds, or more conditions than a batch, would weaken this.)
 
 /// What a server holds for a condition: the resources its identifier finds
 /// (at most one), each also read and searched as `held` does.
@@ -739,8 +768,9 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     let order = std::mem::take(&mut *sh.order.lock().unwrap());
     let conditions = std::mem::take(&mut *sh.conditions.lock().unwrap());
     let (again_across, updated_across) = (sh.again_across.load(SeqCst), sh.updated_across.load(SeqCst));
+    let switched = sh.seen.lock().unwrap().values().filter(|s| s.switched).count();
     eprintln!(
-        "{} conditions; matched after the rebuild they were made in switched: {again_across} sent again, {updated_across} updated",
+        "{} conditions; matched after the rebuild they were made in switched: {again_across} sent again, {updated_across} updated; {switched} rebuilds switched",
         conditions.len()
     );
     assert!(

@@ -1126,6 +1126,33 @@ async fn test_conditional_update() {
     let updated: Value = resp.json().await.unwrap();
     assert_eq!(updated["id"], id, "should update the same resource");
     assert_eq!(updated["gender"], "female");
+    assert_eq!(created["meta"]["versionId"], "1", "a conditional update that creates makes version 1");
+    assert_eq!(updated["meta"]["versionId"], "2");
+
+    // Deleted, then 0 matches with the body naming the deleted id: created
+    // again under it (201), its versions going on from the deleted one's
+    // (history keeps every version; none is reused).
+    let resp = client.delete(format!("{}/Patient/{}", base_url, id)).send().await.unwrap();
+    assert!(resp.status().is_success());
+    let history: Value =
+        client.get(format!("{}/Patient/{}/_history", base_url, id)).send().await.unwrap().json().await.unwrap();
+    let versions_before = history["total"].as_u64().unwrap();
+    assert_eq!(versions_before, 3, "made, updated, deleted: {history}");
+    let resp = client
+        .put(format!("{}/Patient?family=Cond", base_url))
+        .json(&json!({"resourceType": "Patient", "id": id, "name": [{"family": "Cond"}], "gender": "other"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 201, "0 matches, the body naming a deleted id: created again under it");
+    let again: Value = resp.json().await.unwrap();
+    assert_eq!(again["id"], id);
+    assert_eq!(again["meta"]["versionId"], (versions_before + 1).to_string(), "versions go on after the delete's: {history}");
+    let history: Value =
+        client.get(format!("{}/Patient/{}/_history", base_url, id)).send().await.unwrap().json().await.unwrap();
+    assert_eq!(history["total"].as_u64().unwrap(), versions_before + 1);
+    let read: Value = client.get(format!("{}/Patient/{}", base_url, id)).send().await.unwrap().json().await.unwrap();
+    assert_eq!(read["gender"], "other");
 }
 
 #[tokio::test]

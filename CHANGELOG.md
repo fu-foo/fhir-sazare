@@ -28,7 +28,11 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   waiting for it), and a condition never matches two, after the restart or in the
   backup; shown to fail (a conditional write making a second resource at once) when the
   rebuild doesn't replay the writes made while it ran, and when a conditional update
-  that creates leaves the index out.
+  that creates leaves the index out. A match counts as across a switch only when the
+  server's own answers bound it: made after the rebuild had read its first batch, and
+  before it switched.
+- A test that a conditional update matching nothing, its body naming a deleted id,
+  creates the resource again under it with its versions going on from the delete's.
 
 ### Changed
 - The README's build from source uses `cargo build --locked --release`, and the examples'
