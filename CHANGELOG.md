@@ -39,7 +39,10 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   written before the index): conditions made by one and conditions sent again in one
   match across a switch (each counted), made either way and sent again either way;
   shown to fail when a transaction's index writes are left out of the rebuild's journal
-  (a conditional update then makes a second resource).
+  (a conditional update then makes a second resource). Conditional patches too (a JSON
+  Patch of the family, by the condition): each matches the one resource made, also
+  across a switch (counted), and the patched family is what is then found; shown to fail
+  when a conditional patch leaves the index out.
 - A test that a conditional update matching nothing, its body naming a deleted id,
   creates the resource again under it with its versions going on from the delete's.
 - A test that a reference to a conditional create's `fullUrl`, in a transaction, names
