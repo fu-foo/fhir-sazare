@@ -29,6 +29,7 @@ pub mod index_generation;
 pub mod metrics;
 pub mod smart;
 pub mod subscription;
+pub mod test_hooks;
 pub mod tls;
 pub mod webhook;
 pub mod write;

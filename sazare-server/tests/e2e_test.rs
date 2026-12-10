@@ -2816,6 +2816,118 @@ async fn test_transaction_reference_to_a_conditional_create() {
     assert_eq!(s["total"], 1, "the match made no second: {s}");
 }
 
+/// Writes to one resource at once lose none: each is made against the version
+/// it read, by a compare-and-swap in the store. An update and a PATCH by id go
+/// one at a time (`ResourceLocks`), a conditional update and a conditional
+/// PATCH's search don't; so they meet at the compare-and-swap, each kind with
+/// itself and the ones by id with conditional updates. A write that loses is
+/// answered 412 (made against a version: If-Match, or the one its criteria
+/// found) or made again on the new one (an update or PATCH by id without
+/// If-Match; 409 after a few). After each round, the writes answered 200
+/// made the versions 2 to 1 + their count, one each, and each version holds
+/// its write (a PATCH adds a name; an update replaces them).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_writes_at_once_to_one_resource_lose_none() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    const AT_ONCE: usize = 8;
+    const ROUNDS: usize = 10;
+    // Each write waits before its compare-and-swap, having read its version:
+    // the others read the same one meanwhile (else, microseconds apart, they
+    // rarely meet there).
+    sazare_server::test_hooks::pause_writes_to("lose-none-", std::time::Duration::from_millis(20));
+    // A connection each, open before the writes, so that they start together.
+    let warm = (0..AT_ONCE).map(|_| tokio::spawn(c.get(format!("{base}/health")).send()));
+    for w in warm.collect::<Vec<_>>() {
+        w.await.unwrap().unwrap();
+    }
+    // Each round's writes: the kinds of its first and second half.
+    let rounds = [
+        ("patch", "patch"),
+        ("conditional patch", "conditional patch"),
+        ("conditional update", "conditional update"),
+        ("if-match", "if-match"),
+        ("patch", "conditional update"),
+        ("update", "conditional update"),
+    ];
+    let mut lost: std::collections::BTreeMap<(&str, &str), usize> = Default::default();
+    for (first, second) in rounds {
+        for round in 0..ROUNDS {
+            let id = format!("lose-none-{}-{}-{round}", first.replace(' ', "-"), second.replace(' ', "-"));
+            let mrn = format!("mrn-{id}");
+            create(&c, &base, "Patient", &json!({"resourceType": "Patient", "id": id,
+                "identifier": [{"system": "urn:mrn", "value": mrn}], "name": [{"family": "First"}]})).await;
+            let together = std::sync::Arc::new(tokio::sync::Barrier::new(AT_ONCE));
+            let writes: Vec<_> = (0..AT_ONCE)
+                .map(|i| {
+                    let kind = if i < AT_ONCE / 2 { first } else { second };
+                    let family = format!("W{i}");
+                    let add = json!([{"op": "add", "path": "/name/-", "value": {"family": family}}]).to_string();
+                    let put = json!({"resourceType": "Patient", "id": id,
+                        "identifier": [{"system": "urn:mrn", "value": mrn}], "name": [{"family": family}]})
+                    .to_string();
+                    let (by_id, by_condition) = (format!("{base}/Patient/{id}"), format!("{base}/Patient?identifier=urn:mrn|{mrn}"));
+                    let request = match kind {
+                        "patch" => c.patch(by_id).header("Content-Type", "application/json-patch+json").body(add),
+                        "conditional patch" => c.patch(by_condition).header("Content-Type", "application/json-patch+json").body(add),
+                        "conditional update" => c.put(by_condition).header("Content-Type", "application/fhir+json").body(put),
+                        "update" => c.put(by_id).header("Content-Type", "application/fhir+json").body(put),
+                        _ => c.put(by_id).header("Content-Type", "application/fhir+json").header("If-Match", "W/\"1\"").body(put),
+                    };
+                    let together = together.clone();
+                    tokio::spawn(async move {
+                        together.wait().await;
+                        let r = request.send().await.unwrap();
+                        let status = r.status().as_u16();
+                        let body: Value = r.json().await.unwrap();
+                        (kind, family, status, body["meta"]["versionId"].as_str().map(str::to_string))
+                    })
+                })
+                .collect();
+            let mut written = Vec::new();
+            for w in writes {
+                let (kind, family, status, version) = w.await.unwrap();
+                match (kind, status) {
+                    (_, 200) => written.push((kind, family, version.unwrap().parse::<usize>().unwrap())),
+                    ("patch" | "update", 409) | ("conditional patch" | "conditional update" | "if-match", 412) => {
+                        *lost.entry((first, second)).or_default() += 1
+                    }
+                    _ => panic!("{first}/{second}: the {kind} answered {status}"),
+                }
+            }
+            let b: Value = c.get(format!("{base}/Patient/{id}")).send().await.unwrap().json().await.unwrap();
+            let h: Value = c.get(format!("{base}/Patient/{id}/_history")).send().await.unwrap().json().await.unwrap();
+            let n = written.len();
+            assert!(n >= 1, "{first}/{second}: none of {AT_ONCE} written");
+            assert_eq!(b["meta"]["versionId"], (1 + n).to_string(), "{first}/{second}: {n} answered 200: {b}");
+            assert_eq!(h["total"], 1 + n, "{first}/{second}: {n} answered 200: {h}");
+            if first == "if-match" {
+                assert_eq!(n, 1, "two writes to version 1 both answered 200");
+            }
+            // One version each, none lost or made twice, and each holds its
+            // write (a PATCH made against the version before it).
+            let mut versions: Vec<usize> = written.iter().map(|(_, _, v)| *v).collect();
+            versions.sort();
+            assert_eq!(versions, (2..=1 + n).collect::<Vec<_>>(), "{first}/{second}: {written:?}");
+            for (kind, family, version) in &written {
+                let v: Value = c.get(format!("{base}/Patient/{id}/_history/{version}")).send().await.unwrap().json().await.unwrap();
+                let names: Vec<&str> = v["name"].as_array().unwrap().iter().map(|n| n["family"].as_str().unwrap()).collect();
+                let held = match *kind {
+                    "patch" | "conditional patch" => names.last() == Some(&family.as_str()),
+                    _ => names == [family.as_str()],
+                };
+                assert!(held, "{first}/{second}: version {version}, by a {kind} of {family}, holds {names:?}");
+            }
+        }
+    }
+    // How often a write lost the race (else this tests little): each kind made
+    // against one version, alone and against a conditional update.
+    eprintln!("lost the race, of {} each: {lost:?}", AT_ONCE * ROUNDS);
+    for kinds in rounds.into_iter().filter(|kinds| *kinds != ("patch", "patch")) {
+        assert!(lost.get(&kinds).copied().unwrap_or(0) > 0, "{kinds:?}: no write lost a race in {ROUNDS} rounds");
+    }
+}
+
 /// A PUT's body carries the URL's id (http.html, update: no id, or another, is
 /// a 400), as a REST update and as a Bundle entry; it was stored under the URL's.
 #[tokio::test]

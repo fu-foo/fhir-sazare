@@ -435,6 +435,7 @@ pub async fn update(
         // Compare-and-swap on the version we read: if a concurrent writer changed
         // the resource since, the write is refused (no lost update). On refusal,
         // restore the index to reflect the actually-stored resource before returning.
+        crate::test_hooks::before_compare_and_swap(&id).await;
         let written = state
             .store
             .put_with_version_cas(&resource_type, &id, expected_current.as_deref(), &new_version, &json_bytes, "PUT")
@@ -678,6 +679,7 @@ pub(crate) async fn patch_by_id(
 
         // Compare-and-swap against the version the patch was applied to: a
         // concurrent update in between makes this a 409, not a lost update.
+        crate::test_hooks::before_compare_and_swap(&id).await;
         let written = state
             .store
             .put_with_version_cas(&resource_type, &id, Some(&current_ver_str), &new_version, &json_bytes, "PATCH")

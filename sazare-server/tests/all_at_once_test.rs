@@ -48,6 +48,9 @@ const CONDITIONAL: usize = 2;
 /// little before (in a rebuild, say, that has switched since).
 const AGAIN: usize = 20;
 const SYSTEM: &str = "urn:sazare-test";
+/// At most this many conditions: their resources all fall in a rebuild's
+/// first batch (`BATCH` in index_generation.rs, 1,000).
+const CONDITIONS: usize = 900;
 
 /// The server process, killed if a failed assertion leaves it running.
 struct Guard(std::process::Child);
@@ -182,27 +185,34 @@ struct Shared {
     stop_sent: AtomicBool,
     /// The conditions, by identifier value.
     conditions: Mutex<HashMap<String, Condition>>,
-    /// Conditional creates sent again, and conditional updates, matching a
-    /// resource made through a rebuild's replay, sent after that rebuild
-    /// switched.
-    again_across: AtomicUsize,
-    updated_across: AtomicUsize,
-    /// Conditional patches, likewise.
-    patched_across: AtomicUsize,
-    /// Deletes made through a rebuild's replay, the condition then made
-    /// again and sent again after the switch, matching the one made again
-    /// only (an index row the delete left would be a second match).
-    deleted_across: AtomicUsize,
-    /// Of those: made by a transaction (and then sent again or updated); and
-    /// sent again in a transaction.
-    made_in_transaction_across: AtomicUsize,
-    sent_in_transaction_across: AtomicUsize,
+    /// Matches that may be across a rebuild's switch (see `Across`).
+    across: Mutex<Vec<(Across, usize, Instant)>>,
     /// Rebuilds seen started (the one running, if any), and whether one
     /// runs.
     rebuild: AtomicUsize,
     rebuilding: AtomicBool,
     /// What the watcher saw of each rebuild.
     seen: Mutex<HashMap<usize, Seen>>,
+}
+
+/// A match across rebuild `r`'s switch: of a resource made (or a delete
+/// made) through `r`'s replay, by a request sent after `r` switched and
+/// answered before the next rebuild switched, so answered by `r`'s generation
+/// (the next one, reading the store anew, would not test `r`'s replay).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Across {
+    /// A conditional create sent again, update or patch.
+    Again,
+    Updated,
+    Patched,
+    /// A conditional create sent again after the condition was deleted
+    /// through the replay and made again: it matches the one made again only
+    /// (an index row the delete left would be a second match).
+    Deleted,
+    /// Of those: made by a transaction (then sent again, updated or patched);
+    /// sent again in a transaction.
+    MadeInTransaction,
+    SentInTransaction,
 }
 
 /// One rebuild, as /health answered. What the server answered held at some
@@ -302,6 +312,25 @@ impl Shared {
     /// (an answer saying it was over had been received).
     fn after_switch(&self, r: usize, sent: Instant) -> bool {
         self.seen.lock().unwrap().get(&r).and_then(|seen| seen.over_at).is_some_and(|over| over <= sent)
+    }
+
+    /// Record a match that is across `r`'s switch if it was answered (at
+    /// `answered`) before the next rebuild switched: known once a request
+    /// still answered "rebuilding" for it was sent later, or if none has been
+    /// seen (one is seen rebuilding, asked every 10 ms, long before it can
+    /// switch). Counted by `across`, when it is known.
+    fn maybe_across(&self, what: Across, r: usize, answered: Instant) {
+        self.across.lock().unwrap().push((what, r, answered));
+    }
+
+    /// The matches of a kind known to be across a switch.
+    fn across(&self, what: Across) -> usize {
+        let seen = self.seen.lock().unwrap();
+        let across = self.across.lock().unwrap();
+        across
+            .iter()
+            .filter(|(w, r, answered)| *w == what && seen.get(&(r + 1)).is_none_or(|next| *answered < next.last_rebuilding))
+            .count()
     }
 
     /// Record a write by `writer` to `rid` (holding `initial` before any
@@ -461,47 +490,54 @@ enum Conditional {
 /// time: a condition is never written by two requests at once (two
 /// conditional creates sent at once may both create, a limit STABILITY.md
 /// states). In turn, a conditional create of a new condition, one sent
-/// again for the condition made `AGAIN` before, and a conditional update of
-/// one made long before (half as many conditions back as made), or, one in
-/// four, a conditional delete of it (its last write), or, for the odd ones, a
-/// conditional patch instead of the update: each must match the one
-/// resource made, whatever rebuild ran or switched in between, never create a
-/// second nor miss it.
+/// again for the condition made `AGAIN` before, and a conditional update,
+/// delete or patch of one made `AGAIN` before (or a conditional update that
+/// creates): each must match the one resource made, whatever rebuild ran or
+/// switched in between, never create a second nor miss it. (`AGAIN` back, not
+/// further: a match sent after the next rebuild switched is not counted as
+/// testing the replay, the next generation having read the store anew.)
 ///
 /// A conditional create is sent as a transaction's entry with `ifNoneExist`
 /// instead (one entry: the transaction's own way, the store written before the
-/// index, under the gate for the whole Bundle) for more than half the new
-/// conditions (half those sent again, and of the others those updated and
-/// deleted) and a quarter of those made again (by `k`), and, by writer 1, every
-/// one sent again: each kind made one way is sent again both ways.
+/// index, under the gate for the whole Bundle) for half the new conditions
+/// sent again and then updated or patched, and a quarter of those made again
+/// (by `k`), and, by writer 1, every one sent again: each kind made one way is
+/// sent again both ways.
 async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
     let client = reqwest::Client::builder().timeout(Duration::from_secs(90)).build().unwrap();
     for n in 0usize.. {
+        // No more than a rebuild's first batch (see below): stopped near it,
+        // whatever the pace (a server less busy elsewhere makes them faster).
+        if sh.conditions.lock().unwrap().len() >= CONDITIONS {
+            return;
+        }
         let k = n / 3;
-        // One in four slots of the second and third kinds go to conditions a
-        // conditional update made (`u`): made by it, then sent again.
-        let made_by_update = k % 4 == 3;
-        // A condition deleted (from `k` ≡ 1 mod 4, below) is made again 40
-        // conditions later, and sent again right after.
-        let deleted_40_before = |back: usize| k >= back && (k - back) / 2 >= AGAIN;
-        let (key, op) = match n % 3 {
-            0 => (format!("c{c}-{k}"), Conditional::Create),
-            1 if made_by_update && k >= AGAIN => (format!("c{c}-u{}", k - AGAIN), Conditional::CreateAgain),
-            1 if k % 4 == 1 && deleted_40_before(40) => (format!("c{c}-{}", (k - 40) / 2), Conditional::Recreate),
-            1 if k % 4 == 2 && deleted_40_before(41) => (format!("c{c}-{}", (k - 41) / 2), Conditional::CreateAgain),
-            1 => (format!("c{c}-{}", k.saturating_sub(AGAIN)), Conditional::CreateAgain),
-            _ if made_by_update => (format!("c{c}-u{k}"), Conditional::UpdateCreate),
-            // `k / 2` is updated from `k` even, then deleted from `k` odd; sent
-            // again (from `k / 2 + AGAIN`) before that, if `k / 2 >= AGAIN`.
-            _ if k % 4 == 1 && k / 2 >= AGAIN => (format!("c{c}-{}", k / 2), Conditional::Delete),
-            // `k / 2` odd: patched instead (half made by a transaction).
-            _ if k % 4 == 2 => (format!("c{c}-{}", k / 2), Conditional::Patch),
-            _ => (format!("c{c}-{}", k / 2), Conditional::Update),
+        // One in four slots of the second and third kinds (`k` ≡ 3 mod 4) go
+        // to conditions a conditional update made (`u`): made by it, then sent
+        // again.
+        // A condition `j` ≡ 0 mod 4 is sent again and updated at `j + AGAIN`,
+        // deleted right after (at `k` ≡ 1 mod 4), made again `REMADE` later
+        // and sent again right after that; one ≡ 2 mod 4, sent again and
+        // patched at `j + AGAIN`.
+        const REMADE: usize = 40;
+        let back = |by: usize| format!("c{c}-{}", k - by);
+        let (key, op) = match (n % 3, k % 4) {
+            (0, _) => (format!("c{c}-{k}"), Conditional::Create),
+            (1, 3) if k >= AGAIN => (format!("c{c}-u{}", k - AGAIN), Conditional::CreateAgain),
+            (1, 1) if k > AGAIN + REMADE => (back(1 + AGAIN + REMADE), Conditional::Recreate),
+            (1, 2) if k > 1 + AGAIN + REMADE => (back(2 + AGAIN + REMADE), Conditional::CreateAgain),
+            (1, _) => (back(k.min(AGAIN)), Conditional::CreateAgain),
+            (_, 3) => (format!("c{c}-u{k}"), Conditional::UpdateCreate),
+            (_, 0) if k >= AGAIN => (back(AGAIN), Conditional::Update),
+            (_, 1) if k > AGAIN => (back(1 + AGAIN), Conditional::Delete),
+            (_, 2) if k >= AGAIN => (back(AGAIN), Conditional::Patch),
+            // (The first ones: the condition just made.)
+            _ => (format!("c{c}-{k}"), Conditional::Update),
         };
         let family = format!("C{c}x{n}");
         let in_transaction = match op {
-            // (`k % 8 == 4`: of those sent again, made at `k ≡ 0 mod 4`.)
-            Conditional::Create => k % 2 == 1 || k % 8 == 4,
+            // Half those updated (≡ 0 mod 4) and half those patched (≡ 2).
+            Conditional::Create => k % 8 == 2 || k % 8 == 4,
             Conditional::Recreate => k % 8 == 5,
             Conditional::CreateAgain => c == 1,
             _ => false,
@@ -567,6 +603,7 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
             }
             Err(_) => (0, None),
         };
+        let answered_at = Instant::now();
         // A transaction's answer: its one entry's status, and the resource it
         // names (`location`: the id; the family isn't answered, so not checked
         // here, but after the restart and in the backup).
@@ -643,8 +680,12 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
         // Made through `r`'s replay, and matched by a request sent after `r`
         // switched (so it searched the new generation; one sent before searched
         // the old, where the making was indexed as any write).
-        let across = made_in.zip(known.made_between).is_some_and(|(r, made)| sh.through_replay(r, made) && sh.after_switch(r, sent_at));
-        sh.made_in_transaction_across.fetch_add((across && known.made_by_transaction) as usize, SeqCst);
+        let across = made_in.zip(known.made_between).filter(|(r, made)| sh.through_replay(*r, *made) && sh.after_switch(*r, sent_at));
+        if let Some((r, _)) = across
+            && known.made_by_transaction
+        {
+            sh.maybe_across(Across::MadeInTransaction, r, answered_at);
+        }
         match op {
             Conditional::CreateAgain => {
                 assert!(
@@ -652,13 +693,19 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
                     "{key}: sent again, it answered another state than {:?}: {got}",
                     known.acked
                 );
-                sh.again_across.fetch_add(across as usize, SeqCst);
-                sh.sent_in_transaction_across.fetch_add((across && in_transaction) as usize, SeqCst);
+                if let Some((r, _)) = across {
+                    sh.maybe_across(Across::Again, r, answered_at);
+                    if in_transaction {
+                        sh.maybe_across(Across::SentInTransaction, r, answered_at);
+                    }
+                }
                 // Made again after a delete made through a rebuild's replay,
                 // and sent again after that rebuild switched.
-                if let Some((Some(r), deleted)) = known.deleted {
-                    let through = sh.through_replay(r, deleted) && sh.after_switch(r, sent_at);
-                    sh.deleted_across.fetch_add(through as usize, SeqCst);
+                if let Some((Some(r), deleted)) = known.deleted
+                    && sh.through_replay(r, deleted)
+                    && sh.after_switch(r, sent_at)
+                {
+                    sh.maybe_across(Across::Deleted, r, answered_at);
                 }
             }
             _ => {
@@ -669,10 +716,10 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
                 let condition = conditions.get_mut(&key).unwrap();
                 (condition.acked, condition.acked_at) = (Some(family), known.acked_at);
                 drop(conditions);
-                match op {
-                    Conditional::Patch => sh.patched_across.fetch_add(across as usize, SeqCst),
-                    _ => sh.updated_across.fetch_add(across as usize, SeqCst),
-                };
+                if let Some((r, _)) = across {
+                    let what = if op == Conditional::Patch { Across::Patched } else { Across::Updated };
+                    sh.maybe_across(what, r, answered_at);
+                }
             }
         }
     }
@@ -885,19 +932,16 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     let waited = Instant::now();
     let counted = || {
         sh.read_then_changed.load(SeqCst) > 0
-            && sh.again_across.load(SeqCst) > 0
-            && sh.updated_across.load(SeqCst) > 0
-            && sh.patched_across.load(SeqCst) > 0
-            && sh.deleted_across.load(SeqCst) > 0
-            && sh.made_in_transaction_across.load(SeqCst) > 0
-            && sh.sent_in_transaction_across.load(SeqCst) > 0
+            && [Across::Again, Across::Updated, Across::Patched, Across::Deleted, Across::MadeInTransaction, Across::SentInTransaction]
+                .into_iter()
+                .all(|what| sh.across(what) > 0)
     };
     while !(logs(dir.path()).contains("Switched to search index generation") && counted()) {
-        // Waited until the conditions near a rebuild's first batch (asserted
-        // below): stopped now, the counts below say which never came.
+        // The conditional writers have stopped (`CONDITIONS`): the counts
+        // below say which never came.
         let conditions = sh.conditions.lock().unwrap().len();
-        if conditions >= 900 {
-            eprintln!("waited {:?}, until {conditions} conditions: near a rebuild's first batch", waited.elapsed());
+        if conditions >= CONDITIONS {
+            eprintln!("waited {:?}, until {conditions} conditions, as many as the conditional writers make", waited.elapsed());
             break;
         }
         if waited.elapsed() > Duration::from_secs(120) {
@@ -994,12 +1038,8 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     assert!(read_then_changed > 0, "no seed was deleted or changed after a rebuild that switched had read it");
     let order = std::mem::take(&mut *sh.order.lock().unwrap());
     let conditions = std::mem::take(&mut *sh.conditions.lock().unwrap());
-    let (again_across, updated_across, patched_across, deleted_across) = (
-        sh.again_across.load(SeqCst),
-        sh.updated_across.load(SeqCst),
-        sh.patched_across.load(SeqCst),
-        sh.deleted_across.load(SeqCst),
-    );
+    let (again_across, updated_across, patched_across, deleted_across) =
+        (sh.across(Across::Again), sh.across(Across::Updated), sh.across(Across::Patched), sh.across(Across::Deleted));
     let switched = sh.seen.lock().unwrap().values().filter(|s| s.switched).count();
     // A rebuild's first batch (the server's `BATCH`) holds every condition's
     // resource: else one made after it may be read later, not replayed, and
@@ -1014,7 +1054,7 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
         "no conditional create sent again, conditional update, conditional patch or conditional delete matched across a switch"
     );
     let (made_in_transaction, sent_in_transaction) =
-        (sh.made_in_transaction_across.load(SeqCst), sh.sent_in_transaction_across.load(SeqCst));
+        (sh.across(Across::MadeInTransaction), sh.across(Across::SentInTransaction));
     eprintln!("of those: {made_in_transaction} made by a transaction, {sent_in_transaction} sent again in one");
     assert!(
         made_in_transaction > 0 && sent_in_transaction > 0,
