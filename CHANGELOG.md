@@ -35,7 +35,11 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   resource made again, also when the delete went through a rebuild's replay (counted);
   shown to fail when a conditional delete leaves the index entry, when one with a match
   answers 204 doing nothing, and when the replay leaves a deleted resource's rows (a
-  second match, 412).
+  second match, 412). Conditional creates in a transaction too (`ifNoneExist`, the store
+  written before the index): conditions made by one and conditions sent again in one
+  match across a switch (each counted), made either way and sent again either way;
+  shown to fail when a transaction's index writes are left out of the rebuild's journal
+  (a conditional update then makes a second resource).
 - A test that a conditional update matching nothing, its body naming a deleted id,
   creates the resource again under it with its versions going on from the delete's.
 
