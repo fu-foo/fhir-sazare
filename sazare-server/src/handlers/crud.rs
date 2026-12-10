@@ -143,14 +143,15 @@ pub async fn create(
         )
     })?;
 
-    // Update the search index *before* persisting the resource. The store and
-    // index are separate SQLite databases, so the two writes can't share a
-    // transaction. Indexing first means a crash between them leaves at most a
-    // stale index entry for a resource that isn't stored — harmless, since
-    // search results are fetched from the store and a missing resource is
-    // dropped. The reverse order risks a committed resource being invisible to
-    // search until the next reindex (a false negative). reindex cleans up any
-    // stale entries.
+    // The search index, then the store. They are separate SQLite databases,
+    // so the two writes can't share a transaction; a crash between them, in
+    // either order, is put right at the next start (`consistency::catch_up`:
+    // the index notes what it wrote, the store numbers its changes), and a
+    // switch of index generations never falls between them (both under the
+    // write gate). The order matters only for that moment while running: a
+    // search may find the resource by its new contents and return what is
+    // stored. Conditional update writes the store first (the opposite moment:
+    // found by its old contents, returned with the new).
     let resource_value = serde_json::to_value(&resource).unwrap_or_default();
     {
         let index = state.index.lock().await;
@@ -419,8 +420,8 @@ pub async fn update(
             )
         })?;
 
-        // Reindex before persisting (see the create handler: indexing first keeps a
-        // committed resource from ever being invisible to search after a crash).
+        // The index, then the store (see the create handler: either order is
+        // put right after a crash).
         let resource_value = serde_json::to_value(&resource).unwrap_or_default();
         {
             let index = state.index.lock().await;
@@ -664,9 +665,8 @@ pub(crate) async fn patch_by_id(
             )
         })?;
 
-        // Reindex before persisting, consistent with create/update: a crash between
-        // the two writes then leaves only a harmless stale index entry rather than a
-        // committed resource that's invisible to search.
+        // The index, then the store, as create and update (see the create
+        // handler: either order is put right after a crash).
         {
             let index = state.index.lock().await;
             update_search_index(&index, &state.search_param_registry, &resource_type, &id, &resource);
