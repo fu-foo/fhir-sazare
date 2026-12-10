@@ -262,7 +262,7 @@ impl SqliteStore {
         // (or error) between them must never leave a current resource whose
         // version has no history entry (which would 404 on a vread of the live
         // version). The single writer mutex makes the unchecked transaction safe.
-        let tx = conn.unchecked_transaction()?;
+        let tx = crate::write_transaction(&conn)?;
         tx.execute(
             "INSERT OR REPLACE INTO resources (resource_type, id, value) VALUES (?, ?, ?)",
             params![resource_type, id, value],
@@ -284,7 +284,7 @@ impl SqliteStore {
     #[allow(clippy::type_complexity)]
     pub fn put_versions(&self, rows: &[(&str, &str, &str, &[u8])]) -> Result<Vec<Result<()>>> {
         let conn = self.conn();
-        let tx = conn.unchecked_transaction()?;
+        let tx = crate::write_transaction(&conn)?;
         let mut out = Vec::with_capacity(rows.len());
         for (resource_type, id, version_id, data) in rows {
             let row = (|| -> Result<()> {
@@ -338,7 +338,7 @@ impl SqliteStore {
             .map_err(|e| crate::error::StoreError::Other(format!("Invalid UTF-8: {}", e)))?;
 
         let conn = self.conn();
-        let tx = conn.unchecked_transaction()?;
+        let tx = crate::write_transaction(&conn)?;
 
         let current: Option<String> = tx
             .query_row(
@@ -420,7 +420,7 @@ impl SqliteStore {
     /// delete; `false` when there was nothing to delete.
     pub fn delete(&self, resource_type: &str, id: &str) -> Result<bool> {
         let conn = self.conn();
-        let tx = conn.unchecked_transaction()?;
+        let tx = crate::write_transaction(&conn)?;
         let deleted = delete_in(&tx, resource_type, id)?;
         tx.commit()?;
         Ok(deleted)
@@ -431,7 +431,7 @@ impl SqliteStore {
     /// `false` without deleting when it changed, vanished or isn't there.
     pub fn delete_if_version(&self, resource_type: &str, id: &str, expected: &str) -> Result<bool> {
         let conn = self.conn();
-        let tx = conn.unchecked_transaction()?;
+        let tx = crate::write_transaction(&conn)?;
         let current: Option<String> = tx
             .query_row(
                 "SELECT json_extract(value, '$.meta.versionId') FROM resources WHERE resource_type = ? AND id = ?",
@@ -619,8 +619,8 @@ impl SqliteStore {
     where
         F: FnOnce(&TransactionOps<'_>) -> Result<T>,
     {
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
+        let conn = self.conn();
+        let tx = crate::write_transaction(&conn)?;
         let ops = TransactionOps { tx: &tx };
         let result = f(&ops)?;
         tx.commit()?;
@@ -783,6 +783,66 @@ mod tests {
         }
         let store = SqliteStore::open(&path).unwrap();
         assert_eq!(store.count_by_type().unwrap(), vec![("Patient".to_string(), 2)]);
+        drop(store);
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+    }
+
+    /// A write waits (busy_timeout) for another connection's write lock, also
+    /// a write that reads first (a delete, a compare-and-swap): begun deferred,
+    /// its read opened a read transaction, and SQLite answers the upgrade to a
+    /// write at once with SQLITE_BUSY ("database is locked", a 500), not waiting,
+    /// lest two readers wait for each other.
+    #[test]
+    fn writes_that_read_first_wait_for_another_writer() {
+        let path = std::env::temp_dir().join(format!("sazare-busy-{}.sqlite", std::process::id()));
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+        let store = SqliteStore::open(&path).unwrap();
+        let body = |v: &str| format!(r#"{{"resourceType":"Patient","id":"a","meta":{{"versionId":"{v}"}}}}"#);
+        store.put_with_version("Patient", "a", "1", body("1").as_bytes(), "PUT").unwrap();
+        store.put_with_version("Patient", "b", "1", body("1").as_bytes(), "PUT").unwrap();
+        store.put_with_version("Patient", "d", "1", body("1").as_bytes(), "PUT").unwrap();
+        type Write = Box<dyn Fn(&SqliteStore) -> Result<bool>>;
+        let writes: [(&str, Write); 6] = [
+            ("delete", Box::new(|s| s.delete("Patient", "a"))),
+            ("delete_if_version", Box::new(|s| s.delete_if_version("Patient", "b", "1"))),
+            // (Made again after the delete above: its versions go on.)
+            ("put_with_version_cas", Box::new(move |s| s.put_with_version_cas("Patient", "a", None, "3", body("3").as_bytes(), "PUT"))),
+            ("put_with_version_cas (update)", Box::new(move |s| s.put_with_version_cas("Patient", "d", Some("1"), "2", body("2").as_bytes(), "PUT"))),
+            ("put_with_version", Box::new(move |s| s.put_with_version("Patient", "c", "1", body("1").as_bytes(), "PUT").map(|_| true))),
+            // (A transaction Bundle's: it reads, then writes.)
+            ("in_transaction", Box::new(move |s| {
+                s.in_transaction(|ops| {
+                    ops.get("Patient", "c")?;
+                    ops.put_with_version("Patient", "c", "2", body("2").as_bytes(), "PUT").map(|_| true)
+                })
+            })),
+        ];
+        let mut failed = Vec::new();
+        for (what, write) in writes {
+            // Another connection holds the write lock for 300 ms.
+            let (held, hold) = std::sync::mpsc::channel();
+            let other = {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let conn = Connection::open(&path).unwrap();
+                    conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+                    held.send(()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    conn.execute_batch("COMMIT").unwrap();
+                })
+            };
+            hold.recv().unwrap();
+            let written = write(&store);
+            other.join().unwrap();
+            if let Err(e) = written {
+                failed.push(format!("{what}: {e}"));
+            }
+        }
+        assert!(failed.is_empty(), "{failed:#?}");
         drop(store);
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", path.display()));

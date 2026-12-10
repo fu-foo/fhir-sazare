@@ -24,7 +24,7 @@ pub(crate) fn run_migrations(conn: &mut Connection, migrations: &[&str]) -> Resu
         )));
     }
     for version in current..target {
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute_batch(migrations[version as usize])?;
         // user_version is stored in the db header and is part of the transaction.
         tx.execute_batch(&format!("PRAGMA user_version = {};", version + 1))?;
