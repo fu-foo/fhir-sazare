@@ -1048,7 +1048,11 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     // still be counted as across a switch.
     // (At most one more than `CONDITIONS`: each conditional writer checks,
     // then makes one.)
-    assert!(conditions.len() <= CONDITIONS + CONDITIONAL, "{} conditions: more than a rebuild's first batch", conditions.len());
+    assert!(
+        conditions.len() <= CONDITIONS + CONDITIONAL,
+        "{} conditions: more than CONDITIONS (+1 per conditional writer), so possibly more than a rebuild's first batch",
+        conditions.len()
+    );
     eprintln!(
         "{} conditions; matched after the rebuild they were made in switched: {again_across} sent again, {updated_across} updated, {patched_across} patched, {deleted_across} deleted; {switched} rebuilds switched",
         conditions.len()

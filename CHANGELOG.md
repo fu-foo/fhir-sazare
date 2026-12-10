@@ -78,7 +78,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   of its own and each required to have written; begun deferred, all but the plain
   write (which writes first) fail as in CI. (The index's writes each began with a write,
   and waited already. A conditional update that creates writes first too.) A write
-  answered 500 is logged with how long it took (a refusal at once, or a wait run out).
+  answered 500 is logged with how long the request took, waits for the write gate and
+  locks included.
 - **`/health` and the metrics say an index rebuild is over at its switch.** They said
   "rebuilding" (and `sazare_index_rebuild_active` 1) for a moment after the new
   generation was in use and writes had resumed into it; they now say it is over at the
