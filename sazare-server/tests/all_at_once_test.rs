@@ -184,6 +184,7 @@ struct Shared {
     /// was made had switched.
     again_across: AtomicUsize,
     updated_across: AtomicUsize,
+    deleted_across: AtomicUsize,
     /// Rebuilds seen started (the one running, if any), and whether one
     /// runs.
     rebuild: AtomicUsize,
@@ -216,13 +217,14 @@ struct Condition {
     /// making was sent and answered.
     made_in: Option<usize>,
     made_between: Option<(Instant, Instant)>,
-    /// The family the last write answered 2xx gave it.
-    acked: Option<String>,
-    /// A write whose answer never came: its family (the create's or an
-    /// update's).
-    unknown: Option<String>,
-    /// Every family a write was sent to give it.
-    sent: Vec<String>,
+    /// What the last write answered 2xx gave it: a family, or nothing
+    /// (deleted; or, with no `id`, not made yet).
+    acked: State,
+    /// A write whose answer never came: what it would give (the create's or
+    /// an update's family, nothing for a delete).
+    unknown: Option<State>,
+    /// What every write was sent to give it.
+    sent: Vec<State>,
 }
 
 /// A write recorded as sent, its answer awaited.
@@ -380,6 +382,10 @@ enum Conditional {
     Update,
     /// A conditional update of a new condition: it creates (201).
     UpdateCreate,
+    /// A conditional delete: it matches and deletes it (204), and then
+    /// nothing is found by the condition or under the id. (With no match it
+    /// would also answer 204, doing nothing: the read after it tells.)
+    Delete,
 }
 
 /// One writer of conditional writes, on conditions of its own, one at a
@@ -387,8 +393,10 @@ enum Conditional {
 /// conditional creates sent at once may both create, a limit STABILITY.md
 /// states). In turn, a conditional create of a new condition, one sent
 /// again for the condition made `AGAIN` before, and a conditional update of
-/// one made long before (half as many conditions back as made): each must match the one resource made,
-/// whatever rebuild ran or switched in between, never create a second.
+/// one made long before (half as many conditions back as made), or, one in
+/// four, a conditional delete of it (its last write): each must match the one
+/// resource made, whatever rebuild ran or switched in between, never create a
+/// second nor miss it.
 async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
     let client = reqwest::Client::builder().timeout(Duration::from_secs(90)).build().unwrap();
     for n in 0usize.. {
@@ -401,14 +409,19 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
             1 if made_by_update && k >= AGAIN => (format!("c{c}-u{}", k - AGAIN), Conditional::CreateAgain),
             1 => (format!("c{c}-{}", k.saturating_sub(AGAIN)), Conditional::CreateAgain),
             _ if made_by_update => (format!("c{c}-u{k}"), Conditional::UpdateCreate),
+            // `k / 2` is updated from `k` even, then deleted from `k` odd; sent
+            // again (from `k / 2 + AGAIN`) before that, if `k / 2 >= AGAIN`.
+            _ if k % 4 == 1 && k / 2 >= AGAIN => (format!("c{c}-{}", k / 2), Conditional::Delete),
             _ => (format!("c{c}-{}", k / 2), Conditional::Update),
         };
         let family = format!("C{c}x{n}");
         let known = {
             let mut conditions = sh.conditions.lock().unwrap();
             let condition = conditions.entry(key.clone()).or_default();
-            if op != Conditional::CreateAgain {
-                condition.sent.push(family.clone());
+            match op {
+                Conditional::CreateAgain => {}
+                Conditional::Delete => condition.sent.push(None),
+                _ => condition.sent.push(Some(family.clone())),
             }
             condition.clone()
         };
@@ -425,9 +438,14 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
             Conditional::Update | Conditional::UpdateCreate => {
                 client.put(format!("{base}/Patient?identifier={SYSTEM}|{key}"))
             }
+            Conditional::Delete => client.delete(format!("{base}/Patient?identifier={SYSTEM}|{key}")),
+        };
+        let request = match op {
+            Conditional::Delete => request,
+            _ => request.header("Content-Type", "application/fhir+json").body(body),
         };
         let sent_at = Instant::now();
-        let answer = request.header("Content-Type", "application/fhir+json").body(body).send().await;
+        let answer = request.send().await;
         let stopping = sh.stopping();
         let (code, got) = match answer {
             Ok(r) => {
@@ -439,9 +457,36 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
         if !(200..300).contains(&code) {
             assert!(stopping, "{key}: {op:?} answered {code} before the stop: {got:?}");
             if op != Conditional::CreateAgain {
-                sh.conditions.lock().unwrap().get_mut(&key).unwrap().unknown = Some(family);
+                let state = (op != Conditional::Delete).then_some(family);
+                sh.conditions.lock().unwrap().get_mut(&key).unwrap().unknown = Some(state);
             }
             return;
+        }
+        if op == Conditional::Delete {
+            let (made, made_in) = (known.id.clone().unwrap(), known.made_in);
+            assert_eq!(code, 204, "{key} ({made}): the conditional delete answered {code}: {got:?}");
+            sh.conditions.lock().unwrap().get_mut(&key).unwrap().acked = None;
+            // It deleted what it matched: nothing is left (a 204 matching
+            // nothing would leave it).
+            let read = client.get(format!("{base}/Patient/{made}")).send().await;
+            let found = client.get(format!("{base}/Patient?identifier={SYSTEM}|{key}")).send().await;
+            let (Ok(read), Ok(found)) = (read, found) else {
+                assert!(sh.stopping(), "{key}: reading after the delete failed before the stop");
+                return;
+            };
+            let read = read.status().as_u16();
+            let Ok(found) = found.json::<Value>().await else {
+                assert!(sh.stopping(), "{key}: searching after the delete failed before the stop");
+                return;
+            };
+            if read == 503 && sh.stopping() {
+                return;
+            }
+            assert_eq!(read, 410, "{key}: {made}, made in rebuild {made_in:?}, is still there after its conditional delete");
+            assert_eq!(found["total"], 0, "{key}: still found after its conditional delete: {found}");
+            let across = made_in.zip(known.made_between).is_some_and(|(r, made)| sh.through_replay(r, made));
+            sh.deleted_across.fetch_add(across as usize, SeqCst);
+            continue;
         }
         let got = got.unwrap_or_else(|| panic!("{key}: {op:?} answered {code} without a resource"));
         let id = got["id"].as_str().unwrap().to_string();
@@ -655,6 +700,15 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
         .iter()
         .filter_map(|(key, c)| Some((key.clone(), c.id.clone()?)))
         .collect();
+    // And those whose delete was answered before it began.
+    let deleted_before_backup: std::collections::HashSet<String> = sh
+        .conditions
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, c)| c.id.is_some() && c.acked.is_none())
+        .map(|(key, _)| key.clone())
+        .collect();
     let health: Value = client.get(format!("{base}/health")).send().await.unwrap().json().await.unwrap();
     eprintln!("at the backup: {acked_before} writes answered, index {}", health["index"]);
     let backup_dir = dir.path().join("backup");
@@ -667,6 +721,9 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     .await
     .unwrap();
     let after_backup = where_writes_stand();
+    // The conditions a delete was sent to before the backup ended.
+    let deleted_by_backup_end: std::collections::HashSet<String> =
+        sh.conditions.lock().unwrap().iter().filter(|(_, c)| c.sent.contains(&None)).map(|(key, _)| key.clone()).collect();
     let acked_after = sh.acked.load(SeqCst);
     assert!(backup.status.success(), "backup: {}", String::from_utf8_lossy(&backup.stderr));
     eprintln!("after the backup: {acked_after} writes answered");
@@ -680,7 +737,10 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     // takes longer, not fails).
     let waited = Instant::now();
     let counted = || {
-        sh.read_then_changed.load(SeqCst) > 0 && sh.again_across.load(SeqCst) > 0 && sh.updated_across.load(SeqCst) > 0
+        sh.read_then_changed.load(SeqCst) > 0
+            && sh.again_across.load(SeqCst) > 0
+            && sh.updated_across.load(SeqCst) > 0
+            && sh.deleted_across.load(SeqCst) > 0
     };
     while !(logs(dir.path()).contains("Switched to search index generation") && counted()) {
         if waited.elapsed() > Duration::from_secs(120) {
@@ -774,19 +834,20 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     assert!(read_then_changed > 0, "no seed was deleted or changed after a rebuild that switched had read it");
     let order = std::mem::take(&mut *sh.order.lock().unwrap());
     let conditions = std::mem::take(&mut *sh.conditions.lock().unwrap());
-    let (again_across, updated_across) = (sh.again_across.load(SeqCst), sh.updated_across.load(SeqCst));
+    let (again_across, updated_across, deleted_across) =
+        (sh.again_across.load(SeqCst), sh.updated_across.load(SeqCst), sh.deleted_across.load(SeqCst));
     let switched = sh.seen.lock().unwrap().values().filter(|s| s.switched).count();
     // A rebuild's first batch (the server's `BATCH`) holds every condition's
     // resource: else one made after it may be read later, not replayed, and
     // still be counted as across a switch.
     assert!(conditions.len() < 1000, "{} conditions: more than a rebuild's first batch", conditions.len());
     eprintln!(
-        "{} conditions; matched after the rebuild they were made in switched: {again_across} sent again, {updated_across} updated; {switched} rebuilds switched",
+        "{} conditions; matched after the rebuild they were made in switched: {again_across} sent again, {updated_across} updated, {deleted_across} deleted; {switched} rebuilds switched",
         conditions.len()
     );
     assert!(
-        again_across > 0 && updated_across > 0,
-        "no conditional create sent again, or no conditional update, matched across a switch"
+        again_across > 0 && updated_across > 0 && deleted_across > 0,
+        "no conditional create sent again, conditional update or conditional delete matched across a switch"
     );
     // The seeds written; the others hold what they were imported as.
     let seeds_written = ledger.keys().filter(|rid| rid.starts_with('s')).count() as u64;
@@ -811,17 +872,19 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     }
     for (key, c) in &conditions {
         let held = held_by_condition(&client, &base, key).await;
+        let state: State = held.as_ref().map(|(_, family)| family.clone());
         match (&c.id, &held) {
-            (Some(id), Some((found, family))) => {
-                assert_eq!(found, id, "{key}: another resource than the one made");
+            (Some(id), _) => {
+                if let Some((found, _)) = &held {
+                    assert_eq!(found, id, "{key}: another resource than the one made");
+                }
                 assert!(
-                    Some(family) == c.acked.as_ref() || Some(family) == c.unknown.as_ref(),
-                    "{key} holds {family}: the last answered write gave {:?}, the one in flight {:?}",
+                    state == c.acked || c.unknown.as_ref() == Some(&state),
+                    "{key} ({id}) holds {state:?}: the last answered write gave {:?}, the one in flight {:?}",
                     c.acked,
                     c.unknown
                 );
             }
-            (Some(id), None) => panic!("{key}: {id}, made and answered, is gone"),
             // The create in flight at the stop: made or not.
             (None, _) => assert!(c.unknown.is_some(), "{key}: never answered nor in flight"),
         }
@@ -860,12 +923,18 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     // made (if any), holding a family a write was sent to give it.
     for (key, c) in &conditions {
         let held = held_by_condition(&client, &base, key).await;
-        if let Some(id) = made_before_backup.get(key) {
+        if let Some(id) = made_before_backup.get(key)
+            && !deleted_by_backup_end.contains(key)
+        {
             assert!(held.as_ref().is_some_and(|(found, _)| found == id), "{key}: {id}, made before the backup began, is {held:?} in it");
         }
+        assert!(
+            !(deleted_before_backup.contains(key) && held.is_some()),
+            "{key}: deleted before the backup began, it is {held:?} in it"
+        );
         if let Some((found, family)) = &held {
             assert!(c.id.as_ref().is_none_or(|id| id == found), "{key}: the backup holds {found}, not the resource made");
-            assert!(c.sent.contains(family), "{key}: the backup holds {family}, which no write sent");
+            assert!(c.sent.contains(&Some(family.clone())), "{key}: the backup holds {family}, which no write sent");
         }
         present += held.is_some() as u64;
     }
