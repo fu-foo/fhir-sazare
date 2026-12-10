@@ -2900,6 +2900,9 @@ async fn test_writes_at_once_to_one_resource_lose_none() {
             let n = written.len();
             assert!(n >= 1, "{first}/{second}: none of {AT_ONCE} written");
             assert_eq!(b["meta"]["versionId"], (1 + n).to_string(), "{first}/{second}: {n} answered 200: {b}");
+            // (The current resource is its last version.)
+            let last: Value = c.get(format!("{base}/Patient/{id}/_history/{}", 1 + n)).send().await.unwrap().json().await.unwrap();
+            assert_eq!(b["name"], last["name"], "{first}/{second}: the current resource is not its last version");
             assert_eq!(h["total"], 1 + n, "{first}/{second}: {n} answered 200: {h}");
             if first == "if-match" {
                 assert_eq!(n, 1, "two writes to version 1 both answered 200");

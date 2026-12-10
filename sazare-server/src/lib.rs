@@ -653,8 +653,9 @@ async fn detach_writes(
         let _running = running;
         let started = std::time::Instant::now();
         let resp = next.run(req).await;
-        // How long a write took to fail tells a lock refused at once (a
-        // transaction's upgrade) from a wait that ran out (`busy_timeout`).
+        // How long a write took to fail, waits for the gate and the locks
+        // included (near `busy_timeout`, 5 s, or past it: likely a lock wait
+        // that ran out).
         if resp.status() == axum::http::StatusCode::INTERNAL_SERVER_ERROR {
             tracing::warn!("{what}: answered 500 after {:?}", started.elapsed());
         }
