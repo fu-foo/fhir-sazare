@@ -377,7 +377,7 @@ impl IndexV2 {
     }
 
     fn add_value_inner(&self, resource_type: &str, id: &str, name: &str, kind: &str, value: &str, system: Option<&str>) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::write_transaction(&self.conn)?;
         let tid = self.tid(resource_type, true)?.expect("created");
         let (rid, _) = self.rid(tid, id, true)?;
         self.note(rid)?;
@@ -402,7 +402,7 @@ impl IndexV2 {
     }
 
     fn write_many(&self, items: &[IndexUpdate]) -> Result<()> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::write_transaction(&self.conn)?;
         for u in items {
             let tid = self.tid(&u.resource_type, true)?.expect("created");
             let (rid, stored) = self.rid(tid, &u.resource_id, true)?;
@@ -534,7 +534,7 @@ impl IndexV2 {
     pub fn mark_synced(&self, seq: i64) -> Result<()> {
         self.conn.execute_batch("PRAGMA synchronous=FULL; PRAGMA fts.synchronous=FULL;")?;
         let r = (|| {
-            let tx = self.conn.unchecked_transaction()?;
+            let tx = crate::write_transaction(&self.conn)?;
             self.set_meta(SYNCED_KEY, &seq.to_string())?;
             self.conn.execute("DELETE FROM recent", [])?;
             self.conn.execute("INSERT OR REPLACE INTO fts.synced (k, seq) VALUES (1, ?1)", params![seq])?;
@@ -569,7 +569,7 @@ impl IndexV2 {
             })
             .optional()?;
         if let Some((rid, present)) = r {
-            let tx = self.conn.unchecked_transaction()?;
+            let tx = crate::write_transaction(&self.conn)?;
             self.note(rid)?;
             self.clear_rows(rid)?;
             if present == 1 {

@@ -49,6 +49,18 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   the resource its `ifNoneExist` found, or the one it made.
 
 ### Fixed
+- **A write could answer 500 "database is locked" under load**: a delete, an update or
+  PATCH of a stored resource, a conditional write, a transaction Bundle. Each began its
+  transaction deferred and read first; when another connection held the store's write
+  lock at that moment, SQLite refused the upgrade to a write at once instead of waiting
+  (`busy_timeout`, 5 s), as it does to keep two readers from waiting for each other.
+  Seen once in CI, a DELETE during writes, index rebuilds and a backup
+  (`all_at_once_test`). Every write transaction, the store's and the search index's,
+  now begins IMMEDIATE: it takes the write lock first, waiting for it. A test holds the
+  lock from another connection for 300 ms during each kind of write; begun deferred,
+  the delete, the compare-and-delete, the compare-and-swap update and the transaction
+  fail as in CI. (A create read nothing first, and the index's writes each began with a
+  write: they waited already.)
 - **`/health` and the metrics say an index rebuild is over at its switch.** They said
   "rebuilding" (and `sazare_index_rebuild_active` 1) for a moment after the new
   generation was in use and writes had resumed into it; they now say it is over at the

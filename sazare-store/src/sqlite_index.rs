@@ -369,10 +369,10 @@ impl V1Index {
         text: &ResourceText,
     ) -> Result<()> {
         self.note(resource_type, resource_id);
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::write_transaction(&self.conn)?;
         self.write_resource_index(resource_type, resource_id, entries)?;
         tx.commit()?;
-        let tx = self.text.unchecked_transaction()?;
+        let tx = crate::write_transaction(&self.text)?;
         self.write_text(resource_type, resource_id, text)?;
         tx.commit()?;
         Ok(())
@@ -384,12 +384,12 @@ impl V1Index {
         for u in items {
             self.note(&u.resource_type, &u.resource_id);
         }
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = crate::write_transaction(&self.conn)?;
         for u in items {
             self.write_resource_index(&u.resource_type, &u.resource_id, &u.entries)?;
         }
         tx.commit()?;
-        let tx = self.text.unchecked_transaction()?;
+        let tx = crate::write_transaction(&self.text)?;
         for u in items {
             self.write_text(&u.resource_type, &u.resource_id, &u.text)?;
         }
@@ -583,6 +583,7 @@ impl V1Index {
             "CREATE TEMP TABLE IF NOT EXISTS search_scope (sid TEXT PRIMARY KEY) WITHOUT ROWID;
              DELETE FROM temp.search_scope;",
         )?;
+        // (Deferred: it writes the connection's temp table only.)
         let tx = self.conn.unchecked_transaction()?;
         {
             let mut ins = tx.prepare_cached("INSERT OR IGNORE INTO temp.search_scope (sid) VALUES (?1)")?;

@@ -20,6 +20,19 @@ pub use sqlite_audit::{AuditLog, Operation};
 pub use search_executor::{SearchExecutor, V1Executor, INDEX_NOT_READY};
 pub use index_builder::{resource_text, IndexBuilder, COMPARTMENT_PARAM, INDEX_FORMAT};
 
+/// A write transaction, begun IMMEDIATE: it takes the write lock at once,
+/// waiting (`busy_timeout`) while another connection holds it. Begun deferred,
+/// a write that reads first (a delete, a compare-and-swap) opened a read
+/// transaction, and SQLite answers its upgrade to a write at once with
+/// SQLITE_BUSY, without waiting, when another connection holds the lock for a
+/// moment (a 500 "database is locked" under load). Every write transaction
+/// is begun this way, the index's too (each of its writes now begins with a
+/// write, so it waits either way; begun so, one that comes to read first
+/// still does).
+pub(crate) fn write_transaction(conn: &rusqlite::Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
+    rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+}
+
 /// WAL mode for each database, with the log cut back to 64 MiB after a
 /// checkpoint: an `$import` or a rebuild grows it to gigabytes, and SQLite
 /// otherwise keeps the file at its largest size.
