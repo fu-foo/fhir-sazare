@@ -403,6 +403,11 @@ async fn build_and_switch(state: &Arc<AppState>, old_path: PathBuf, new_path: Pa
     drop(writer);
     let old_readers = state.index_readers.replace(readers);
     state.set_index_path(new_path.clone());
+    // Done, as /health and the metrics say, at the switch and under the gate:
+    // a write stored after "rebuilding" stopped being said is in the new
+    // generation, and one stored before it is either replayed or was read.
+    // (`run_begun` ends it again, for a rebuild that fails or is stopped.)
+    state.rebuild.end();
     drop(gate);
     drop(old_writer);
     tracing::info!("Switched to search index generation {generation} after {:?}", started.elapsed());

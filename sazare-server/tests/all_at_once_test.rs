@@ -192,13 +192,16 @@ struct Shared {
     seen: Mutex<HashMap<usize, Seen>>,
 }
 
-/// One rebuild, as /health answered: times are when a request was sent, so
-/// what the server answered held at some point after it.
+/// One rebuild, as /health answered. What the server answered held at some
+/// point between the request's sending and its answer: a bound that holds
+/// after it is taken at the answer, one that holds until it at the sending.
 struct Seen {
-    /// The first request answered with `done > 0`: the rebuild had read its
-    /// first batch by then.
+    /// The first answer with `done > 0` (when it was received): the rebuild
+    /// had read its first batch by then.
     read_first_batch: Option<Instant>,
-    /// The last request answered "rebuilding": it had not switched by then.
+    /// The last request answered "rebuilding" (when it was sent): it had not
+    /// switched by then (the server ends "rebuilding" at the switch, under
+    /// the write gate, before any write after it is stored).
     last_rebuilding: Instant,
     /// Seen to end before the stop (switched).
     switched: bool,
@@ -236,6 +239,17 @@ struct Pending {
 impl Shared {
     fn stopping(&self) -> bool {
         self.stop_sent.load(SeqCst)
+    }
+
+    /// Whether a write, sent and answered at `made`, while rebuild `r` ran,
+    /// reached `r`'s generation through the replay, `r` having switched since:
+    /// sent after an answer said `r` had read its first batch, answered
+    /// before a request still answered "rebuilding". Bounded by what the
+    /// server answered, not by how soon the watcher saw it.
+    fn through_replay(&self, r: usize, (sent, answered): (Instant, Instant)) -> bool {
+        self.seen.lock().unwrap().get(&r).is_some_and(|seen| {
+            seen.switched && seen.read_first_batch.is_some_and(|read| read <= sent) && answered < seen.last_rebuilding
+        })
     }
 
     /// Record a write by `writer` to `rid` (holding `initial` before any
@@ -328,6 +342,7 @@ async fn watch_rebuilds(base: String, sh: Arc<Shared>) {
             Err(e) if sh.stopping() => return drop(e),
             Err(e) => panic!("/health: {e}"),
         };
+        let answered = Instant::now();
         let now = index["state"] == "rebuilding";
         let done = index["done"].as_u64().unwrap_or(0);
         if was && (!now || done < last_done) && !sh.stopping() {
@@ -346,7 +361,7 @@ async fn watch_rebuilds(base: String, sh: Arc<Shared>) {
             });
             this.last_rebuilding = asked;
             if done > 0 && this.read_first_batch.is_none() {
-                this.read_first_batch = Some(asked);
+                this.read_first_batch = Some(answered);
             }
         }
         sh.rebuilding.store(now, SeqCst);
@@ -445,16 +460,7 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
         let (made, made_in) = (known.id.clone().unwrap(), known.made_in);
         assert_eq!(code, 200, "{key} ({made}, made in rebuild {made_in:?}): {op:?} answered {code}, made another: {got}");
         assert_eq!(id, made, "{key}: {op:?} matched another resource than the one made");
-        // Across a switch, and through the replay: made after the rebuild had
-        // read its first batch (sent after a /health that said so) and before
-        // it switched (answered before a /health that said it still ran), in
-        // a rebuild that has switched since. Bounded by what the server
-        // answered, not by how soon the watcher saw it.
-        let across = made_in.zip(known.made_between).is_some_and(|(r, (sent, answered))| {
-            sh.seen.lock().unwrap().get(&r).is_some_and(|seen| {
-                seen.switched && seen.read_first_batch.is_some_and(|read| read <= sent) && answered < seen.last_rebuilding
-            })
-        });
+        let across = made_in.zip(known.made_between).is_some_and(|(r, made)| sh.through_replay(r, made));
         match op {
             Conditional::CreateAgain => {
                 assert_eq!(Some(&got_family), known.acked.as_ref(), "{key}: sent again, it answered another state");
@@ -472,7 +478,8 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
 // (Why a match across a switch tests the replay: a conditional create's id is
 // a UUID, lowercase hex, which sorts before the seeds' `s…` and the writers'
 // `w…`; a rebuild reads ids in order, so it has read them all within its first
-// batch (1,000: more than the conditions made), and one made after that
+// batch (`BATCH` in index_generation.rs, 1,000: more than the conditions made,
+// asserted), and one made after that
 // reaches the new generation only through the replay. Ids that sort after the
 // seeds, or more conditions than a batch, would weaken this.)
 
@@ -769,6 +776,10 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     let conditions = std::mem::take(&mut *sh.conditions.lock().unwrap());
     let (again_across, updated_across) = (sh.again_across.load(SeqCst), sh.updated_across.load(SeqCst));
     let switched = sh.seen.lock().unwrap().values().filter(|s| s.switched).count();
+    // A rebuild's first batch (the server's `BATCH`) holds every condition's
+    // resource: else one made after it may be read later, not replayed, and
+    // still be counted as across a switch.
+    assert!(conditions.len() < 1000, "{} conditions: more than a rebuild's first batch", conditions.len());
     eprintln!(
         "{} conditions; matched after the rebuild they were made in switched: {again_across} sent again, {updated_across} updated; {switched} rebuilds switched",
         conditions.len()
