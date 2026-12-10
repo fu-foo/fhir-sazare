@@ -30,7 +30,10 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   rebuild doesn't replay the writes made while it ran, and when a conditional update
   that creates leaves the index out. A match counts as across a switch only when the
   server's own answers bound it: made after the rebuild had read its first batch, and
-  before it switched.
+  before it switched. Conditional deletes too: each answers 204 and leaves nothing under the
+  id (410) or found by the condition, also across a switch (counted); shown to fail when
+  a conditional delete leaves the index entry, and when one with a match answers 204
+  doing nothing.
 - A test that a conditional update matching nothing, its body naming a deleted id,
   creates the resource again under it with its versions going on from the delete's.
 
