@@ -14,7 +14,9 @@
 //! - a conditional create sent again, or a conditional update, matches the
 //!   one resource its condition made, before a rebuild's switch or after it,
 //!   and never makes a second (each condition written by one writer, one
-//!   request at a time: two sent at once may both create, a stated limit);
+//!   request at a time: two sent at once may both create, a stated limit),
+//!   sent as a request of its own or as a transaction's `ifNoneExist`, in
+//!   either way made and in either way sent again;
 //! - the backup, taken while writes are answered, starts as a data directory
 //!   of its own and holds one moment's copy: every write answered before it
 //!   began, none sent after it ended, and of the writes in between, each
@@ -188,6 +190,10 @@ struct Shared {
     /// again and sent again after the switch, matching the one made again
     /// only (an index row the delete left would be a second match).
     deleted_across: AtomicUsize,
+    /// Of those: made by a transaction (and then sent again or updated); and
+    /// sent again in a transaction after the rebuild it was made in switched.
+    made_in_transaction_across: AtomicUsize,
+    sent_in_transaction_across: AtomicUsize,
     /// Rebuilds seen started (the one running, if any), and whether one
     /// runs.
     rebuild: AtomicUsize,
@@ -225,6 +231,8 @@ struct Condition {
     /// making was sent and answered.
     made_in: Option<usize>,
     made_between: Option<(Instant, Instant)>,
+    /// Made by a transaction's `ifNoneExist` (the last time it was made).
+    made_by_transaction: bool,
     /// What the last write answered 2xx gave it: a family, or nothing
     /// (deleted; or, with no `id`, not made yet).
     acked: State,
@@ -246,6 +254,7 @@ impl Default for Condition {
             ids: Vec::new(),
             made_in: None,
             made_between: None,
+            made_by_transaction: false,
             acked: None,
             unknown: None,
             sent: vec![None],
@@ -441,6 +450,13 @@ enum Conditional {
 /// four, a conditional delete of it (its last write): each must match the one
 /// resource made, whatever rebuild ran or switched in between, never create a
 /// second nor miss it.
+///
+/// A conditional create is sent as a transaction's entry with `ifNoneExist`
+/// instead (one entry: the transaction's own way, the store written before the
+/// index, under the gate for the whole Bundle) for more than half the new
+/// conditions (half those sent again, and of the others those updated and
+/// deleted) and a quarter of those made again (by `k`), and, by writer 1, every
+/// one sent again: each kind made one way is sent again both ways.
 async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
     let client = reqwest::Client::builder().timeout(Duration::from_secs(90)).build().unwrap();
     for n in 0usize.. {
@@ -464,6 +480,13 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
             _ => (format!("c{c}-{}", k / 2), Conditional::Update),
         };
         let family = format!("C{c}x{n}");
+        let in_transaction = match op {
+            // (`k % 8 == 4`: of those sent again, made at `k ≡ 0 mod 4`.)
+            Conditional::Create => k % 2 == 1 || k % 8 == 4,
+            Conditional::Recreate => k % 8 == 5,
+            Conditional::CreateAgain => c == 1,
+            _ => false,
+        };
         let known = {
             let mut conditions = sh.conditions.lock().unwrap();
             let condition = conditions.entry(key.clone()).or_default();
@@ -483,29 +506,54 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
             "name": [{"family": family}],
         })
         .to_string();
+        let condition = format!("identifier={SYSTEM}|{key}");
         let request = match op {
+            _ if in_transaction => client.post(&base).header("Content-Type", "application/fhir+json").body(
+                json!({
+                    "resourceType": "Bundle",
+                    "type": "transaction",
+                    "entry": [{
+                        "fullUrl": format!("urn:uuid:{}", uuid::Uuid::new_v4()),
+                        "resource": serde_json::from_str::<Value>(&body).unwrap(),
+                        "request": {"method": "POST", "url": "Patient", "ifNoneExist": condition},
+                    }],
+                })
+                .to_string(),
+            ),
             Conditional::Create | Conditional::CreateAgain | Conditional::Recreate => client
                 .post(format!("{base}/Patient"))
-                .header("If-None-Exist", format!("identifier={SYSTEM}|{key}")),
+                .header("If-None-Exist", &condition),
             Conditional::Update | Conditional::UpdateCreate => {
                 client.put(format!("{base}/Patient?identifier={SYSTEM}|{key}"))
             }
             Conditional::Delete => client.delete(format!("{base}/Patient?identifier={SYSTEM}|{key}")),
         };
         let request = match op {
+            _ if in_transaction => request,
             Conditional::Delete => request,
             _ => request.header("Content-Type", "application/fhir+json").body(body),
         };
         let sent_at = Instant::now();
         let answer = request.send().await;
         let stopping = sh.stopping();
-        let (code, got) = match answer {
+        let (mut code, mut got) = match answer {
             Ok(r) => {
                 let code = r.status().as_u16();
                 (code, r.json::<Value>().await.ok())
             }
             Err(_) => (0, None),
         };
+        // A transaction's answer: its one entry's status, and the resource it
+        // names (`location`: the id; the family isn't answered, so not checked
+        // here, but after the restart and in the backup).
+        if in_transaction && code == 200 {
+            let response = got.as_ref().map(|b| b["entry"][0]["response"].clone()).unwrap_or_default();
+            let status = response["status"].as_str().unwrap_or_else(|| panic!("{key}: a transaction answered {got:?}"));
+            code = status.split(' ').next().unwrap().parse().unwrap();
+            let location = response["location"].as_str().unwrap_or_else(|| panic!("{key}: no location: {got:?}"));
+            let id = location.split('/').nth(1).unwrap();
+            got = Some(json!({"id": id}));
+        }
         if !(200..300).contains(&code) {
             assert!(stopping, "{key}: {op:?} answered {code} before the stop: {got:?}");
             if op != Conditional::CreateAgain {
@@ -546,10 +594,14 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
         }
         let got = got.unwrap_or_else(|| panic!("{key}: {op:?} answered {code} without a resource"));
         let id = got["id"].as_str().unwrap().to_string();
-        let got_family = got["name"][0]["family"].as_str().unwrap().to_string();
+        let got_family = match got["name"][0]["family"].as_str() {
+            Some(family) => family.to_string(),
+            None if in_transaction => String::new(),
+            None => panic!("{key}: {op:?} answered no family: {got}"),
+        };
         if matches!(op, Conditional::Create | Conditional::UpdateCreate | Conditional::Recreate) {
             assert_eq!(code, 201, "{key}: {op:?} of a condition matching nothing answered {code}: {got}");
-            assert_eq!(got_family, family, "{key}: {op:?} answered another state");
+            assert!(in_transaction || got_family == family, "{key}: {op:?} answered another state: {got}");
             assert!(!known.ids.contains(&id), "{key}: made again, it answered the deleted resource {id}");
             let made_in = sh.rebuilding.load(SeqCst).then(|| sh.rebuild.load(SeqCst));
             let mut conditions = sh.conditions.lock().unwrap();
@@ -557,6 +609,7 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
             condition.ids.push(id.clone());
             (condition.id, condition.acked, condition.acked_at) = (Some(id), Some(family), known.acked_at);
             (condition.made_in, condition.made_between) = (made_in, Some((sent_at, Instant::now())));
+            condition.made_by_transaction = in_transaction;
             continue;
         }
         // (Checked holding no lock: a failure here is the one reported.)
@@ -564,10 +617,19 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
         assert_eq!(code, 200, "{key} ({made}, made in rebuild {made_in:?}): {op:?} answered {code}, made another: {got}");
         assert_eq!(id, made, "{key}: {op:?} matched another resource than the one made");
         let across = made_in.zip(known.made_between).is_some_and(|(r, made)| sh.through_replay(r, made));
+        sh.made_in_transaction_across.fetch_add((across && known.made_by_transaction) as usize, SeqCst);
         match op {
             Conditional::CreateAgain => {
-                assert_eq!(Some(&got_family), known.acked.as_ref(), "{key}: sent again, it answered another state");
+                assert!(
+                    in_transaction || Some(&got_family) == known.acked.as_ref(),
+                    "{key}: sent again, it answered another state than {:?}: {got}",
+                    known.acked
+                );
                 sh.again_across.fetch_add(across as usize, SeqCst);
+                // Sent in a transaction after the switch (so it searched the
+                // new generation).
+                let after = known.made_in.is_some_and(|r| sh.after_switch(r, sent_at));
+                sh.sent_in_transaction_across.fetch_add((across && after && in_transaction) as usize, SeqCst);
                 // Made again after a delete made through a rebuild's replay,
                 // and sent again after that rebuild switched.
                 if let Some((Some(r), deleted)) = known.deleted {
@@ -797,6 +859,8 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
             && sh.again_across.load(SeqCst) > 0
             && sh.updated_across.load(SeqCst) > 0
             && sh.deleted_across.load(SeqCst) > 0
+            && sh.made_in_transaction_across.load(SeqCst) > 0
+            && sh.sent_in_transaction_across.load(SeqCst) > 0
     };
     while !(logs(dir.path()).contains("Switched to search index generation") && counted()) {
         if waited.elapsed() > Duration::from_secs(120) {
@@ -904,6 +968,13 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     assert!(
         again_across > 0 && updated_across > 0 && deleted_across > 0,
         "no conditional create sent again, conditional update or conditional delete matched across a switch"
+    );
+    let (made_in_transaction, sent_in_transaction) =
+        (sh.made_in_transaction_across.load(SeqCst), sh.sent_in_transaction_across.load(SeqCst));
+    eprintln!("of those: {made_in_transaction} made by a transaction, {sent_in_transaction} sent again in one after the switch");
+    assert!(
+        made_in_transaction > 0 && sent_in_transaction > 0,
+        "no condition made by a transaction, or none sent again in one, matched across a switch"
     );
     // The seeds written; the others hold what they were imported as.
     let seeds_written = ledger.keys().filter(|rid| rid.starts_with('s')).count() as u64;
