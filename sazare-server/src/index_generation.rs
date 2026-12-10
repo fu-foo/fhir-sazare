@@ -142,6 +142,10 @@ struct Progress {
     total: u64,
     started: Instant,
     reason: String,
+    /// The new generation is in use: /health and the metrics say the rebuild
+    /// is over, while it finishes (the old generation closed, its deletion
+    /// scheduled) and, till `end`, keeps another from starting.
+    switched: bool,
 }
 
 impl RebuildStatus {
@@ -163,7 +167,7 @@ impl RebuildStatus {
         if g.is_some() {
             return false;
         }
-        *g = Some(Progress { done: 0, total, started: Instant::now(), reason: reason.to_string() });
+        *g = Some(Progress { done: 0, total, started: Instant::now(), reason: reason.to_string(), switched: false });
         true
     }
     fn set_total(&self, total: u64) {
@@ -176,19 +180,36 @@ impl RebuildStatus {
             p.done += n;
         }
     }
+    /// The new generation is in use (called at the switch, under the write
+    /// gate).
+    fn switched(&self) {
+        if let Some(p) = self.inner.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            p.switched = true;
+        }
+    }
+    /// The rebuild is over, its generation's switch included (or it failed
+    /// or was stopped): another may begin. Called once, by the rebuild that
+    /// began it.
     fn end(&self) {
         *self.inner.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
+    /// A rebuild has begun and not ended (switched or not): none other may
+    /// begin, and a stop waits for it.
     pub fn is_running(&self) -> bool {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).is_some()
     }
-    /// `(done, total)` while a rebuild runs.
+    /// A rebuild is building, not yet switched: what /health and the metrics
+    /// call rebuilding.
+    pub fn is_building(&self) -> bool {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| !p.switched)
+    }
+    /// `(done, total)` while a rebuild builds.
     pub fn progress(&self) -> Option<(u64, u64)> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|p| (p.done, p.total))
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|p| !p.switched).map(|p| (p.done, p.total))
     }
     /// For `/health`.
     pub fn to_json(&self) -> Value {
-        match self.inner.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        match self.inner.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|p| !p.switched) {
             None => json!({"state": "ready"}),
             Some(p) => json!({
                 "state": "rebuilding",
@@ -403,11 +424,12 @@ async fn build_and_switch(state: &Arc<AppState>, old_path: PathBuf, new_path: Pa
     drop(writer);
     let old_readers = state.index_readers.replace(readers);
     state.set_index_path(new_path.clone());
-    // Done, as /health and the metrics say, at the switch and under the gate:
+    // Over, as /health and the metrics say, at the switch and under the gate:
     // a write stored after "rebuilding" stopped being said is in the new
     // generation, and one stored before it is either replayed or was read.
-    // (`run_begun` ends it again, for a rebuild that fails or is stopped.)
-    state.rebuild.end();
+    // Not ended: another rebuild begins only once this one has finished
+    // (`run_begun` ends it, the one place).
+    state.rebuild.switched();
     drop(gate);
     drop(old_writer);
     tracing::info!("Switched to search index generation {generation} after {:?}", started.elapsed());
