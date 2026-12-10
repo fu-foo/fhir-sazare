@@ -801,23 +801,26 @@ mod tests {
             let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
         }
         let store = SqliteStore::open(&path).unwrap();
-        let body = |v: &str| format!(r#"{{"resourceType":"Patient","id":"a","meta":{{"versionId":"{v}"}}}}"#);
-        store.put_with_version("Patient", "a", "1", body("1").as_bytes(), "PUT").unwrap();
-        store.put_with_version("Patient", "b", "1", body("1").as_bytes(), "PUT").unwrap();
-        store.put_with_version("Patient", "d", "1", body("1").as_bytes(), "PUT").unwrap();
+        let body = |id: &str, v: &str| format!(r#"{{"resourceType":"Patient","id":"{id}","meta":{{"versionId":"{v}"}}}}"#);
+        // Each write its own resource (one failing leaves the next as it was),
+        // and each must have written (true): a compare-and-swap that found its
+        // resource changed would answer false without reaching its write.
+        for id in ["deleted", "deleted-if", "updated", "in-tx"] {
+            store.put_with_version("Patient", id, "1", body(id, "1").as_bytes(), "PUT").unwrap();
+        }
         type Write = Box<dyn Fn(&SqliteStore) -> Result<bool>>;
         let writes: [(&str, Write); 6] = [
-            ("delete", Box::new(|s| s.delete("Patient", "a"))),
-            ("delete_if_version", Box::new(|s| s.delete_if_version("Patient", "b", "1"))),
-            // (Made again after the delete above: its versions go on.)
-            ("put_with_version_cas", Box::new(move |s| s.put_with_version_cas("Patient", "a", None, "3", body("3").as_bytes(), "PUT"))),
-            ("put_with_version_cas (update)", Box::new(move |s| s.put_with_version_cas("Patient", "d", Some("1"), "2", body("2").as_bytes(), "PUT"))),
-            ("put_with_version", Box::new(move |s| s.put_with_version("Patient", "c", "1", body("1").as_bytes(), "PUT").map(|_| true))),
+            ("delete", Box::new(|s| s.delete("Patient", "deleted"))),
+            ("delete_if_version", Box::new(|s| s.delete_if_version("Patient", "deleted-if", "1"))),
+            // (A create: REST's, and a PUT of an id not there.)
+            ("put_with_version_cas (create)", Box::new(move |s| s.put_with_version_cas("Patient", "created", None, "1", body("created", "1").as_bytes(), "POST"))),
+            ("put_with_version_cas (update)", Box::new(move |s| s.put_with_version_cas("Patient", "updated", Some("1"), "2", body("updated", "2").as_bytes(), "PUT"))),
+            ("put_with_version", Box::new(move |s| s.put_with_version("Patient", "put", "1", body("put", "1").as_bytes(), "PUT").map(|_| true))),
             // (A transaction Bundle's: it reads, then writes.)
             ("in_transaction", Box::new(move |s| {
                 s.in_transaction(|ops| {
-                    ops.get("Patient", "c")?;
-                    ops.put_with_version("Patient", "c", "2", body("2").as_bytes(), "PUT").map(|_| true)
+                    ops.get("Patient", "in-tx")?;
+                    ops.put_with_version("Patient", "in-tx", "2", body("in-tx", "2").as_bytes(), "PUT").map(|_| true)
                 })
             })),
         ];
@@ -838,8 +841,10 @@ mod tests {
             hold.recv().unwrap();
             let written = write(&store);
             other.join().unwrap();
-            if let Err(e) = written {
-                failed.push(format!("{what}: {e}"));
+            match written {
+                Ok(true) => {}
+                Ok(false) => failed.push(format!("{what}: not written")),
+                Err(e) => failed.push(format!("{what}: {e}")),
             }
         }
         assert!(failed.is_empty(), "{failed:#?}");

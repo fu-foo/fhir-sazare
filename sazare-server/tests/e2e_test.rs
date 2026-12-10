@@ -2909,14 +2909,22 @@ async fn test_writes_at_once_to_one_resource_lose_none() {
             let mut versions: Vec<usize> = written.iter().map(|(_, _, v)| *v).collect();
             versions.sort();
             assert_eq!(versions, (2..=1 + n).collect::<Vec<_>>(), "{first}/{second}: {written:?}");
+            let names_at = |version: usize| {
+                let (c, base, id) = (c.clone(), base.clone(), id.clone());
+                async move {
+                    let v: Value = c.get(format!("{base}/Patient/{id}/_history/{version}")).send().await.unwrap().json().await.unwrap();
+                    v["name"].as_array().unwrap().iter().map(|n| n["family"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+                }
+            };
             for (kind, family, version) in &written {
-                let v: Value = c.get(format!("{base}/Patient/{id}/_history/{version}")).send().await.unwrap().json().await.unwrap();
-                let names: Vec<&str> = v["name"].as_array().unwrap().iter().map(|n| n["family"].as_str().unwrap()).collect();
-                let held = match *kind {
-                    "patch" | "conditional patch" => names.last() == Some(&family.as_str()),
-                    _ => names == [family.as_str()],
+                let names = names_at(*version).await;
+                // A PATCH applied to the version before it: that one's names
+                // and its own (not to one another write had replaced).
+                let expected = match *kind {
+                    "patch" | "conditional patch" => [names_at(version - 1).await, vec![family.clone()]].concat(),
+                    _ => vec![family.clone()],
                 };
-                assert!(held, "{first}/{second}: version {version}, by a {kind} of {family}, holds {names:?}");
+                assert_eq!(names, expected, "{first}/{second}: version {version}, by a {kind} of {family}");
             }
         }
     }
