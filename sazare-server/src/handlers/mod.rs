@@ -165,8 +165,17 @@ pub fn index_update(
     }
 }
 
+/// The write gate, held shared: the proof every index write of a resource
+/// asks for, so that letting the gate go before the index is written doesn't
+/// compile. (Held across both writes, store and index, a switch never falls
+/// between them; let go between them, one could, and mark the index as
+/// matching the store up to a write it doesn't hold yet: lost after a crash,
+/// until the next rebuild.)
+pub type Gate<'a> = tokio::sync::RwLockReadGuard<'a, ()>;
+
 /// Update search index for a resource (synchronous — must not be async)
 pub fn update_search_index(
+    _gate: &Gate<'_>,
     index: &SearchIndex,
     registry: &SearchParamRegistry,
     resource_type: &str,
@@ -178,4 +187,18 @@ pub fn update_search_index(
     if let Err(e) = index.replace_resource_index(resource_type, id, &indices, &text) {
         tracing::warn!("search index update failed for {resource_type}/{id}: {e}");
     }
+}
+
+/// Index many resources at once (the gate held, as for
+/// `update_search_index`).
+pub fn replace_search_index_many(_gate: &Gate<'_>, index: &SearchIndex, updates: &[sazare_store::IndexUpdate]) {
+    if let Err(e) = index.replace_many(updates) {
+        tracing::warn!("search index update failed for {} resources: {e}", updates.len());
+    }
+}
+
+/// Remove a resource from the search index (the gate held, as for
+/// `update_search_index`).
+pub fn remove_search_index(_gate: &Gate<'_>, index: &SearchIndex, resource_type: &str, id: &str) {
+    let _ = index.remove_index(resource_type, id);
 }

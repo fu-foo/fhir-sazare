@@ -419,7 +419,7 @@ pub async fn process_bundle(
     let base_url = crate::handlers::base_url_from_headers(&headers);
     // Index and store writes happen under the write gate (shared), so an index
     // switch never finds a write between its two steps.
-    let _write_gate = state.write_gate.read().await;
+    let gate = state.write_gate.read().await;
     let auth_user = auth_user.map(|axum::extract::Extension(u)| u);
     let user_id = auth_user.as_ref().map(|u| u.user_id.clone());
     let audit_ctx = AuditContext::new(user_id, addr.ip().to_string());
@@ -498,9 +498,9 @@ pub async fn process_bundle(
     }
 
     let response = if bundle_type == "transaction" {
-        transaction::process_transaction(&state, &audit_ctx, auth_user.as_ref(), entries).await
+        transaction::process_transaction(&gate, &state, &audit_ctx, auth_user.as_ref(), entries).await
     } else {
-        batch::process_batch(&state, &audit_ctx, auth_user.as_ref(), entries, &base_url).await
+        batch::process_batch(&gate, &state, &audit_ctx, auth_user.as_ref(), entries, &base_url).await
     };
 
     // Fire the BundleCreated lifecycle webhook on a successful bundle.

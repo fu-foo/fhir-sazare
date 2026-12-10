@@ -49,7 +49,7 @@ pub async fn conditional_update(
     // switch never finds a write between its two steps. Taken once the body
     // is in: a slow upload must not hold up a switch (or, behind a waiting
     // switch, every other write).
-    let _write_gate = state.write_gate.read().await;
+    let gate = state.write_gate.read().await;
 
     let mut body_value: Value = serde_json::from_slice(&bytes).map_err(|e| {
         (
@@ -182,7 +182,7 @@ pub async fn conditional_update(
         let resource_value = serde_json::to_value(&resource).unwrap_or_default();
         {
             let index = state.index.lock().await;
-            update_search_index(&index, &state.search_param_registry, &resource_type, &id, &resource_value);
+            update_search_index(&gate, &index, &state.search_param_registry, &resource_type, &id, &resource_value);
         }
 
         audit::log_operation_success(&audit_ctx, "CREATE", &resource_type, &id, &state.audit);
@@ -246,7 +246,7 @@ pub async fn conditional_update(
         let resource_value = serde_json::to_value(&resource).unwrap_or_default();
         {
             let index = state.index.lock().await;
-            update_search_index(&index, &state.search_param_registry, &resource_type, &id, &resource_value);
+            update_search_index(&gate, &index, &state.search_param_registry, &resource_type, &id, &resource_value);
         }
 
         audit::log_operation_success(&audit_ctx, "UPDATE", &resource_type, &id, &state.audit);
@@ -267,7 +267,7 @@ pub async fn conditional_delete(
 ) -> Result<StatusCode, (StatusCode, Json<Value>)> {
     // Index and store writes happen under the write gate (shared), so an index
     // switch never finds a write between its two steps.
-    let _write_gate = state.write_gate.read().await;
+    let gate = state.write_gate.read().await;
     let audit_ctx = AuditContext::from_request(&request);
     let auth_user = request.extensions().get::<AuthUser>().cloned();
 
@@ -320,7 +320,7 @@ pub async fn conditional_delete(
 
             // Remove from index
             let index = state.index.lock().await;
-            let _ = index.remove_index(&resource_type, id);
+            crate::handlers::remove_search_index(&gate, &index, &resource_type, id);
 
             audit::log_operation_success(&audit_ctx, "DELETE", &resource_type, id, &state.audit);
             Ok(StatusCode::NO_CONTENT)

@@ -164,7 +164,7 @@ fn resources_from_dataset(value: Value) -> Vec<Value> {
 async fn load_resources_into(state: &AppState, resources: &[Value]) -> (usize, Vec<String>) {
     // Index and store writes happen under the write gate (shared), so an index
     // switch never finds a write between its two steps.
-    let _write_gate = state.write_gate.read().await;
+    let gate = state.write_gate.read().await;
     let mut loaded = 0;
     let mut errors: Vec<String> = Vec::new();
 
@@ -221,7 +221,7 @@ async fn load_resources_into(state: &AppState, resources: &[Value]) -> (usize, V
         {
             let index = state.index.lock().await;
             crate::handlers::update_search_index(
-                &index,
+                &gate, &index,
                 &state.search_param_registry,
                 &rt,
                 &id,

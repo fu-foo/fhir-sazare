@@ -384,7 +384,7 @@ impl SubscriptionManager {
     async fn update_subscription_status(state: &AppState, subscription: &Value, new_status: &str) {
         // Index and store writes happen under the write gate (shared), so an index
         // switch never finds a write between its two steps.
-        let _write_gate = state.write_gate.read().await;
+        let gate = state.write_gate.read().await;
         let id = match subscription.get("id").and_then(|v| v.as_str()) {
             Some(id) => id,
             None => return,
@@ -418,7 +418,7 @@ impl SubscriptionManager {
                 if wrote {
                     let index = state.index.lock().await;
                     crate::handlers::update_search_index(
-                        &index,
+                        &gate, &index,
                         &state.search_param_registry,
                         "Subscription",
                         id,

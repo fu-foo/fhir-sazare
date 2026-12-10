@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 /// Process a batch Bundle (each entry independent).
 pub(super) async fn process_batch(
+    gate: &crate::handlers::Gate<'_>,
     state: &Arc<AppState>,
     audit_ctx: &AuditContext,
     auth_user: Option<&crate::auth::AuthUser>,
@@ -31,7 +32,7 @@ pub(super) async fn process_batch(
             response_entries.push(batch_search(state, audit_ctx, auth_user, entry, base_url).await);
             continue;
         }
-        let result = process_batch_entry(state, auth_user, entry, i).await;
+        let result = process_batch_entry(gate, state, auth_user, entry, i).await;
         response_entries.push(result);
     }
 
@@ -100,6 +101,7 @@ async fn batch_search(
 }
 
 async fn process_batch_entry(
+    gate: &crate::handlers::Gate<'_>,
     state: &Arc<AppState>,
     auth_user: Option<&crate::auth::AuthUser>,
     entry: &mut BundleEntry,
@@ -176,7 +178,7 @@ async fn process_batch_entry(
                     {
                         let idx = state.index.lock().await;
                         crate::handlers::update_search_index(
-                            &idx,
+                            gate, &idx,
                             &state.search_param_registry,
                             &entry.resource_type,
                             &id,
@@ -274,7 +276,7 @@ async fn process_batch_entry(
                     {
                         let idx = state.index.lock().await;
                         crate::handlers::update_search_index(
-                            &idx,
+                            gate, &idx,
                             &state.search_param_registry,
                             &entry.resource_type,
                             &id,
@@ -329,7 +331,7 @@ async fn process_batch_entry(
                 Ok(_) => {
                     // Remove indices
                     let idx = state.index.lock().await;
-                    let _ = idx.remove_index(&entry.resource_type, &id);
+                    crate::handlers::remove_search_index(gate, &idx, &entry.resource_type, &id);
 
                     json!({
                         "response": { "status": "204 No Content" }
