@@ -30,7 +30,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   rebuild doesn't replay the writes made while it ran, and when a conditional update
   that creates leaves the index out. A match counts as across a switch only when the
   server's own answers bound it: made after the rebuild had read its first batch, and
-  before it switched. Conditional deletes too: each answers 204 and leaves nothing under the
+  before it switched, and matched by a request sent after it switched. Conditional deletes too: each answers 204 and leaves nothing under the
   id (410) or found by the condition; the condition, made again, then matches only the
   resource made again, also when the delete went through a rebuild's replay (counted);
   shown to fail when a conditional delete leaves the index entry, when one with a match
@@ -42,6 +42,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   (a conditional update then makes a second resource).
 - A test that a conditional update matching nothing, its body naming a deleted id,
   creates the resource again under it with its versions going on from the delete's.
+- A test that a reference to a conditional create's `fullUrl`, in a transaction, names
+  the resource its `ifNoneExist` found, or the one it made.
 
 ### Fixed
 - **`/health` and the metrics say an index rebuild is over at its switch.** They said
@@ -55,6 +57,12 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   the first, and fails it.
 
 ### Changed
+- Every write of a resource to the search index takes the write gate (held shared) as an
+  argument, so a write path that lets the gate go before its index write doesn't
+  compile. Held across both writes, store and index, an index switch never falls
+  between them; let go between them, a switch could mark the index as matching the
+  store up to a write it doesn't hold yet, a resource then missing from searches after
+  a crash until the next rebuild. (No write path did; nothing changes in behavior.)
 - The README's build from source uses `cargo build --locked --release`, and the examples'
   `cargo run --locked -- start`, as CI, the release and the Docker image do.
 

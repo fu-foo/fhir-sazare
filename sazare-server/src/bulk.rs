@@ -173,7 +173,7 @@ pub async fn import(
         staged_versions.insert(staged_key, version_id.parse().unwrap_or(1));
         staged.push(Staged { line: line_num + 1, resource_type, id, version_id, data, resource });
         if staged.len() >= BATCH {
-            flush(&state, &mut staged, &mut created, &mut errors).await;
+            flush(write_gate.as_ref().expect("held while a batch is staged"), &state, &mut staged, &mut created, &mut errors).await;
             staged_versions.clear();
             write_gate = None;
             // The server is stopping and its grace is over: stop here, at a
@@ -187,7 +187,7 @@ pub async fn import(
         }
     }
     if stopped_at.is_none() {
-        flush(&state, &mut staged, &mut created, &mut errors).await;
+        flush(write_gate.as_ref().expect("held while a batch is staged"), &state, &mut staged, &mut created, &mut errors).await;
     }
     drop(write_gate);
     // Lines not reached because the server stopped: not imported, so counted
@@ -351,7 +351,7 @@ struct Staged {
 
 /// Write `staged` to the store in one transaction, then index what was
 /// written (one transaction) and notify subscriptions once it is searchable.
-async fn flush(state: &Arc<AppState>, staged: &mut Vec<Staged>, created: &mut usize, errors: &mut Vec<Value>) {
+async fn flush(gate: &crate::handlers::Gate<'_>, state: &Arc<AppState>, staged: &mut Vec<Staged>, created: &mut usize, errors: &mut Vec<Value>) {
     if staged.is_empty() {
         return;
     }
@@ -385,9 +385,7 @@ async fn flush(state: &Arc<AppState>, staged: &mut Vec<Staged>, created: &mut us
     {
         let updates: Vec<sazare_store::IndexUpdate> = pending.iter().map(|(u, _)| u.clone()).collect();
         let index = state.index.lock().await;
-        if let Err(e) = index.replace_many(&updates) {
-            tracing::warn!("search index update failed for an $import batch: {e}");
-        }
+        crate::handlers::replace_search_index_many(gate, &index, &updates);
     }
     // Subscription criteria are evaluated by searching, so notifications go
     // out only after their batch is indexed.

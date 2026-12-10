@@ -61,7 +61,7 @@ pub async fn create(
     // switch never finds a write between its two steps. Taken once the body
     // is in: a slow upload must not hold up a switch (or, behind a waiting
     // switch, every other write).
-    let _write_gate = state.write_gate.read().await;
+    let gate = state.write_gate.read().await;
 
     // Compartment check: patient-scoped tokens can only create resources in
     // their compartment — judged on what is stored: without the body's id,
@@ -159,7 +159,7 @@ pub async fn create(
     let resource_value = serde_json::to_value(&resource).unwrap_or_default();
     {
         let index = state.index.lock().await;
-        update_search_index(&index, &state.search_param_registry, &resource_type, &id, &resource_value);
+        update_search_index(&gate, &index, &state.search_param_registry, &resource_type, &id, &resource_value);
     }
 
     // Compare-and-swap on "absent": two creates racing for the same
@@ -176,7 +176,7 @@ pub async fn create(
     if !created {
         // Put the index back to what is stored (or nothing, if the winner of
         // the race was since deleted).
-        restore_index(&state, &resource_type, &id).await;
+        restore_index(&gate, &state, &resource_type, &id).await;
         return Err((
             StatusCode::CONFLICT,
             Json(json!(OperationOutcome::error(
@@ -274,7 +274,7 @@ pub async fn update(
     // switch never finds a write between its two steps. Taken once the body
     // is in: a slow upload must not hold up a switch (or, behind a waiting
     // switch, every other write).
-    let _write_gate = state.write_gate.read().await;
+    let gate = state.write_gate.read().await;
 
     // The new content must be in the caller's compartment too (the existing
     // version is checked below) — this also covers update-as-create.
@@ -429,7 +429,7 @@ pub async fn update(
         let resource_value = serde_json::to_value(&resource).unwrap_or_default();
         {
             let index = state.index.lock().await;
-            update_search_index(&index, &state.search_param_registry, &resource_type, &id, &resource_value);
+            update_search_index(&gate, &index, &state.search_param_registry, &resource_type, &id, &resource_value);
         }
 
         // Compare-and-swap on the version we read: if a concurrent writer changed
@@ -450,7 +450,7 @@ pub async fn update(
         // A concurrent write got there first: put the index back to what is
         // stored, then read again (an If-Match named a version no longer
         // current: 412).
-        restore_index(&state, &resource_type, &id).await;
+        restore_index(&gate, &state, &resource_type, &id).await;
         if if_match.is_some() {
             return Err((
                 StatusCode::PRECONDITION_FAILED,
@@ -543,7 +543,7 @@ pub(crate) async fn patch_by_id(
     // switch never finds a write between its two steps. Taken once the body
     // is in: a slow upload must not hold up a switch (or, behind a waiting
     // switch, every other write).
-    let _write_gate = state.write_gate.read().await;
+    let gate = state.write_gate.read().await;
 
     // A patch applies to the current version: one that loses the race to
     // another write (compare-and-swap below) is applied again to the new one.
@@ -673,7 +673,7 @@ pub(crate) async fn patch_by_id(
         // handler: either order is put right after a crash).
         {
             let index = state.index.lock().await;
-            update_search_index(&index, &state.search_param_registry, &resource_type, &id, &resource);
+            update_search_index(&gate, &index, &state.search_param_registry, &resource_type, &id, &resource);
         }
 
         // Compare-and-swap against the version the patch was applied to: a
@@ -693,7 +693,7 @@ pub(crate) async fn patch_by_id(
         // A concurrent write got there first: put the index back to what is
         // stored, then apply the patch to the new current version (an If-Match
         // named one no longer current: 412).
-        restore_index(&state, &resource_type, &id).await;
+        restore_index(&gate, &state, &resource_type, &id).await;
         if if_match.is_some() || found.is_some() {
             return Err((
                 StatusCode::PRECONDITION_FAILED,
@@ -738,7 +738,7 @@ pub async fn delete_resource(
 ) -> Result<StatusCode, (StatusCode, Json<Value>)> {
     // Index and store writes happen under the write gate (shared), so an index
     // switch never finds a write between its two steps.
-    let _write_gate = state.write_gate.read().await;
+    let gate = state.write_gate.read().await;
     let audit_ctx = AuditContext::from_request(&request);
     let auth_user = request.extensions().get::<AuthUser>().cloned();
 
@@ -757,7 +757,7 @@ pub async fn delete_resource(
         Ok(true) => {
             // Remove search index
             let index = state.index.lock().await;
-            let _ = index.remove_index(&resource_type, &id);
+            crate::handlers::remove_search_index(&gate, &index, &resource_type, &id);
             drop(index);
 
             audit::log_operation_success(&audit_ctx, "DELETE", &resource_type, &id, &state.audit);
@@ -801,7 +801,7 @@ pub(crate) fn deleted_content(state: &AppState, resource_type: &str, id: &str) -
     serde_json::from_slice(&data).ok()
 }
 
-pub(crate) async fn restore_index(state: &Arc<AppState>, resource_type: &str, id: &str) {
+pub(crate) async fn restore_index(gate: &super::Gate<'_>, state: &Arc<AppState>, resource_type: &str, id: &str) {
     let stored = state
         .store
         .get(resource_type, id)
@@ -810,9 +810,9 @@ pub(crate) async fn restore_index(state: &Arc<AppState>, resource_type: &str, id
         .and_then(|data| serde_json::from_slice::<Value>(&data).ok());
     let index = state.index.lock().await;
     match stored {
-        Some(current) => update_search_index(&index, &state.search_param_registry, resource_type, id, &current),
+        Some(current) => update_search_index(gate, &index, &state.search_param_registry, resource_type, id, &current),
         None => {
-            let _ = index.remove_index(resource_type, id);
+            crate::handlers::remove_search_index(gate, &index, resource_type, id);
         }
     }
 }

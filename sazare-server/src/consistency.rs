@@ -45,8 +45,11 @@ pub async fn catch_up(state: &Arc<AppState>) -> Result<usize, String> {
     keys.extend(recent);
     keys.sort();
     keys.dedup();
-    for (resource_type, id) in &keys {
-        crate::handlers::crud::restore_index(state, resource_type, id).await;
+    {
+        let gate = state.write_gate.read().await;
+        for (resource_type, id) in &keys {
+            crate::handlers::crud::restore_index(&gate, state, resource_type, id).await;
+        }
     }
     if !keys.is_empty() {
         tracing::warn!(

@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 /// Process a transaction Bundle (all-or-nothing).
 pub(super) async fn process_transaction(
+    gate: &crate::handlers::Gate<'_>,
     state: &Arc<AppState>,
     audit_ctx: &AuditContext,
     auth_user: Option<&crate::auth::AuthUser>,
@@ -384,9 +385,9 @@ pub(super) async fn process_transaction(
         for (resource_type, id) in touched {
             let stored = state.store.get(resource_type, id).ok().flatten().and_then(|d| serde_json::from_slice::<Value>(&d).ok());
             match stored {
-                Some(resource) => crate::handlers::update_search_index(&index, &state.search_param_registry, resource_type, id, &resource),
+                Some(resource) => crate::handlers::update_search_index(gate, &index, &state.search_param_registry, resource_type, id, &resource),
                 None => {
-                    let _ = index.remove_index(resource_type, id);
+                    crate::handlers::remove_search_index(gate, &index, resource_type, id);
                 }
             }
         }

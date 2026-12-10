@@ -181,9 +181,9 @@ struct Shared {
     stop_sent: AtomicBool,
     /// The conditions, by identifier value.
     conditions: Mutex<HashMap<String, Condition>>,
-    /// Conditional creates sent again, and conditional updates, answered
-    /// (matching) after the rebuild that ran when the condition's resource
-    /// was made had switched.
+    /// Conditional creates sent again, and conditional updates, matching a
+    /// resource made through a rebuild's replay, sent after that rebuild
+    /// switched.
     again_across: AtomicUsize,
     updated_across: AtomicUsize,
     /// Deletes made through a rebuild's replay, the condition then made
@@ -191,7 +191,7 @@ struct Shared {
     /// only (an index row the delete left would be a second match).
     deleted_across: AtomicUsize,
     /// Of those: made by a transaction (and then sent again or updated); and
-    /// sent again in a transaction after the rebuild it was made in switched.
+    /// sent again in a transaction.
     made_in_transaction_across: AtomicUsize,
     sent_in_transaction_across: AtomicUsize,
     /// Rebuilds seen started (the one running, if any), and whether one
@@ -329,9 +329,20 @@ impl Shared {
             None => client.delete(&url).send().await,
         };
         let stopping = self.stopping();
+        let answer = match answer {
+            Ok(r) => {
+                let code = r.status().as_u16();
+                Ok((code, r.text().await.unwrap_or_default()))
+            }
+            Err(e) => Err(e),
+        };
+        // (Checked holding no lock: a failure here is the one reported.)
+        if !matches!(answer, Ok((code, _)) if (200..300).contains(&code)) {
+            assert!(stopping, "{}: write {:?} answered {answer:?} before the stop", p.rid, p.state);
+        }
         let mut ledger = self.ledger.lock().unwrap();
         let writes = ledger.get_mut(&p.rid).unwrap();
-        match answer.map(|r| r.status().as_u16()) {
+        match answer.map(|(code, _)| code) {
             Ok(code) if (200..300).contains(&code) => {
                 writes.acked = p.state.clone();
                 writes.acked_at = p.at;
@@ -344,8 +355,7 @@ impl Shared {
                 };
                 true
             }
-            other => {
-                assert!(stopping, "{}: write {:?} answered {other:?} before the stop", p.rid, p.state);
+            _ => {
                 // Refused at the stop (503) or cut off: may or may not be made.
                 writes.unknown = Some(p.state);
                 false
@@ -616,7 +626,10 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
         let (made, made_in) = (known.id.clone().unwrap(), known.made_in);
         assert_eq!(code, 200, "{key} ({made}, made in rebuild {made_in:?}): {op:?} answered {code}, made another: {got}");
         assert_eq!(id, made, "{key}: {op:?} matched another resource than the one made");
-        let across = made_in.zip(known.made_between).is_some_and(|(r, made)| sh.through_replay(r, made));
+        // Made through `r`'s replay, and matched by a request sent after `r`
+        // switched (so it searched the new generation; one sent before searched
+        // the old, where the making was indexed as any write).
+        let across = made_in.zip(known.made_between).is_some_and(|(r, made)| sh.through_replay(r, made) && sh.after_switch(r, sent_at));
         sh.made_in_transaction_across.fetch_add((across && known.made_by_transaction) as usize, SeqCst);
         match op {
             Conditional::CreateAgain => {
@@ -626,10 +639,7 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
                     known.acked
                 );
                 sh.again_across.fetch_add(across as usize, SeqCst);
-                // Sent in a transaction after the switch (so it searched the
-                // new generation).
-                let after = known.made_in.is_some_and(|r| sh.after_switch(r, sent_at));
-                sh.sent_in_transaction_across.fetch_add((across && after && in_transaction) as usize, SeqCst);
+                sh.sent_in_transaction_across.fetch_add((across && in_transaction) as usize, SeqCst);
                 // Made again after a delete made through a rebuild's replay,
                 // and sent again after that rebuild switched.
                 if let Some((Some(r), deleted)) = known.deleted {
@@ -863,6 +873,13 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
             && sh.sent_in_transaction_across.load(SeqCst) > 0
     };
     while !(logs(dir.path()).contains("Switched to search index generation") && counted()) {
+        // Waited until the conditions near a rebuild's first batch (asserted
+        // below): stopped now, the counts below say which never came.
+        let conditions = sh.conditions.lock().unwrap().len();
+        if conditions >= 900 {
+            eprintln!("waited {:?}, until {conditions} conditions: near a rebuild's first batch", waited.elapsed());
+            break;
+        }
         if waited.elapsed() > Duration::from_secs(120) {
             // Said by the checks below, if a rebuild has switched.
             assert!(logs(dir.path()).contains("Switched to search index generation"), "no rebuild finished:\n{}", logs(dir.path()));
@@ -925,6 +942,9 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
 
     // The rebuild was stopped, not finished, and left no partial generation.
     let log = logs(dir.path());
+    // Every rebuild seen to end switched (one that failed also ends, in
+    // "ready", and what was made in it would be counted as through a replay).
+    assert!(!log.contains("Index rebuild failed"), "a rebuild failed:\n{log}");
     let stopped_after: u64 = log
         .lines()
         .find_map(|l| l.split("Index rebuild stopped after ").nth(1))
@@ -971,7 +991,7 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     );
     let (made_in_transaction, sent_in_transaction) =
         (sh.made_in_transaction_across.load(SeqCst), sh.sent_in_transaction_across.load(SeqCst));
-    eprintln!("of those: {made_in_transaction} made by a transaction, {sent_in_transaction} sent again in one after the switch");
+    eprintln!("of those: {made_in_transaction} made by a transaction, {sent_in_transaction} sent again in one");
     assert!(
         made_in_transaction > 0 && sent_in_transaction > 0,
         "no condition made by a transaction, or none sent again in one, matched across a switch"

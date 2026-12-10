@@ -2777,6 +2777,45 @@ async fn test_transaction_names_a_resource_once() {
     assert_eq!(r.status(), 200);
 }
 
+/// A reference to a conditional create's fullUrl, in a transaction, names what
+/// it stands for (bundle.html, transaction processing): the resource its
+/// `ifNoneExist` found, or, finding nothing, the one it made.
+#[tokio::test]
+async fn test_transaction_reference_to_a_conditional_create() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    create(&c, &base, "Patient", &json!({"resourceType": "Patient", "id": "known",
+        "identifier": [{"system": "urn:x", "value": "known"}]})).await;
+    for (value, existing) in [("known", true), ("new", false)] {
+        let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
+            {"fullUrl": "urn:uuid:5f1c3b1e-0000-4000-8000-000000000001",
+             "resource": {"resourceType": "Patient", "identifier": [{"system": "urn:x", "value": value}]},
+             "request": {"method": "POST", "url": "Patient", "ifNoneExist": format!("identifier=urn:x|{value}")}},
+            {"resource": {"resourceType": "Observation", "status": "final", "code": {"text": value},
+                          "subject": {"reference": "urn:uuid:5f1c3b1e-0000-4000-8000-000000000001"}},
+             "request": {"method": "POST", "url": "Observation"}}]});
+        let r = c.post(&base).header("Content-Type", "application/fhir+json").body(bundle.to_string()).send().await.unwrap();
+        assert_eq!(r.status(), 200, "{value}");
+        let b: Value = r.json().await.unwrap();
+        let (status, location) = (&b["entry"][0]["response"]["status"], b["entry"][0]["response"]["location"].as_str().unwrap());
+        let patient = location.split('/').nth(1).unwrap();
+        if existing {
+            assert_eq!((status.as_str().unwrap(), patient), ("200 OK", "known"), "{b}");
+        } else {
+            assert_eq!(status, "201 Created", "{b}");
+            assert_ne!(patient, "known", "{b}");
+        }
+        let obs = b["entry"][1]["response"]["location"].as_str().unwrap().split('/').nth(1).unwrap().to_string();
+        let o: Value = c.get(format!("{base}/Observation/{obs}")).send().await.unwrap().json().await.unwrap();
+        assert_eq!(o["subject"]["reference"], format!("Patient/{patient}"), "{value}: {o}");
+        // And searched by it.
+        let s: Value = c.get(format!("{base}/Observation?subject=Patient/{patient}")).send().await.unwrap().json().await.unwrap();
+        assert_eq!(s["total"], 1, "{value}: {s}");
+    }
+    let s: Value = c.get(format!("{base}/Patient?identifier=urn:x|known")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(s["total"], 1, "the match made no second: {s}");
+}
+
 /// A PUT's body carries the URL's id (http.html, update: no id, or another, is
 /// a 400), as a REST update and as a Bundle entry; it was stored under the URL's.
 #[tokio::test]
