@@ -136,7 +136,7 @@ pub async fn metrics(State(state): State<Arc<AppState>>) -> Response {
     let _ = writeln!(out, "sazare_index_rebuild_remaining {remaining}");
     let _ = writeln!(out, "# HELP sazare_index_rebuild_active Whether an index rebuild is running.");
     let _ = writeln!(out, "# TYPE sazare_index_rebuild_active gauge");
-    let _ = writeln!(out, "sazare_index_rebuild_active {}", u8::from(state.rebuild.is_running()));
+    let _ = writeln!(out, "sazare_index_rebuild_active {}", u8::from(state.rebuild.is_building()));
 
     // With auth.jwt.jwk_url: how old the keys verifying tokens are. While
     // the identity provider can't be reached they are used up to a day old.

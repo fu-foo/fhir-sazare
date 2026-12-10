@@ -31,18 +31,24 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   that creates leaves the index out. A match counts as across a switch only when the
   server's own answers bound it: made after the rebuild had read its first batch, and
   before it switched. Conditional deletes too: each answers 204 and leaves nothing under the
-  id (410) or found by the condition, also across a switch (counted); shown to fail when
-  a conditional delete leaves the index entry, and when one with a match answers 204
-  doing nothing.
+  id (410) or found by the condition; the condition, made again, then matches only the
+  resource made again, also when the delete went through a rebuild's replay (counted);
+  shown to fail when a conditional delete leaves the index entry, when one with a match
+  answers 204 doing nothing, and when the replay leaves a deleted resource's rows (a
+  second match, 412).
 - A test that a conditional update matching nothing, its body naming a deleted id,
   creates the resource again under it with its versions going on from the delete's.
 
 ### Fixed
 - **`/health` and the metrics say an index rebuild is over at its switch.** They said
   "rebuilding" (and `sazare_index_rebuild_active` 1) for a moment after the new
-  generation was in use and writes had resumed into it; the rebuild now ends at the
+  generation was in use and writes had resumed into it; they now say it is over at the
   switch, under the write gate, so a write answered before "rebuilding" stopped being
-  said was made before the switch.
+  said was made before the switch. The rebuild still ends (and another may begin) only
+  once it has finished. A test sends `$reindex` with no pause for 10 s and checks that no
+  rebuild fails, no generation is built twice, and searches answer
+  (`reindex_again_test`); ending the rebuild at the switch let a second begin beside
+  the first, and fails it.
 
 ### Changed
 - The README's build from source uses `cargo build --locked --release`, and the examples'
