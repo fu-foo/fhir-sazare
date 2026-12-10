@@ -1,18 +1,22 @@
 //! Hooks only tests use (the `test-hooks` feature); in any other build each is
 //! a no-op.
 
-/// A pause before a write's compare-and-swap in the store, after it has read
+/// Pauses before a write's compare-and-swap in the store, after it has read
 /// the version it writes against: writes to one resource at once then meet in
 /// the window the compare-and-swap guards, as they would on a busy server.
-/// Only for ids starting with the prefix set (tests run side by side).
+/// Each for ids starting with a prefix (tests run side by side, each with its
+/// own). The write holds the write gate (shared) while it waits: a rebuild's
+/// switch waits for it.
 #[cfg(feature = "test-hooks")]
-static PAUSE: std::sync::Mutex<Option<(String, std::time::Duration)>> = std::sync::Mutex::new(None);
+static PAUSES: std::sync::Mutex<Vec<(String, std::time::Duration)>> = std::sync::Mutex::new(Vec::new());
 
 /// Tests: pause each write to a resource whose id starts with `prefix`, for
 /// `by`, before its compare-and-swap.
 #[cfg(feature = "test-hooks")]
 pub fn pause_writes_to(prefix: &str, by: std::time::Duration) {
-    *PAUSE.lock().unwrap() = Some((prefix.to_string(), by));
+    let mut pauses = PAUSES.lock().unwrap();
+    pauses.retain(|(p, _)| p != prefix);
+    pauses.push((prefix.to_string(), by));
 }
 
 /// Called by each write before its compare-and-swap.
@@ -20,7 +24,7 @@ pub fn pause_writes_to(prefix: &str, by: std::time::Duration) {
 pub(crate) async fn before_compare_and_swap(_id: &str) {
     #[cfg(feature = "test-hooks")]
     {
-        let pause = PAUSE.lock().unwrap().as_ref().filter(|(prefix, _)| _id.starts_with(prefix.as_str())).map(|(_, by)| *by);
+        let pause = PAUSES.lock().unwrap().iter().find(|(prefix, _)| _id.starts_with(prefix.as_str())).map(|(_, by)| *by);
         if let Some(by) = pause {
             tokio::time::sleep(by).await;
         }

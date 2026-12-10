@@ -51,6 +51,7 @@ const SYSTEM: &str = "urn:sazare-test";
 /// At most this many conditions: their resources all fall in a rebuild's
 /// first batch (`BATCH` in index_generation.rs, 1,000).
 const CONDITIONS: usize = 900;
+const _: () = assert!(CONDITIONS < 1000, "a rebuild's first batch holds every condition's resource");
 
 /// The server process, killed if a failed assertion leaves it running.
 struct Guard(std::process::Child);
@@ -318,7 +319,8 @@ impl Shared {
     /// `answered`) before the next rebuild switched: known once a request
     /// still answered "rebuilding" for it was sent later, or if none has been
     /// seen (one is seen rebuilding, asked every 10 ms, long before it can
-    /// switch). Counted by `across`, when it is known.
+    /// switch: a rebuild of the `SEED` resources takes seconds). Counted by
+    /// `across`, when it is known.
     fn maybe_across(&self, what: Across, r: usize, answered: Instant) {
         self.across.lock().unwrap().push((what, r, answered));
     }
@@ -1044,7 +1046,9 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     // A rebuild's first batch (the server's `BATCH`) holds every condition's
     // resource: else one made after it may be read later, not replayed, and
     // still be counted as across a switch.
-    assert!(conditions.len() < 1000, "{} conditions: more than a rebuild's first batch", conditions.len());
+    // (At most one more than `CONDITIONS`: each conditional writer checks,
+    // then makes one.)
+    assert!(conditions.len() <= CONDITIONS + CONDITIONAL, "{} conditions: more than a rebuild's first batch", conditions.len());
     eprintln!(
         "{} conditions; matched after the rebuild they were made in switched: {again_across} sent again, {updated_across} updated, {patched_across} patched, {deleted_across} deleted; {switched} rebuilds switched",
         conditions.len()

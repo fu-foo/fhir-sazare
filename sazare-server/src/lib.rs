@@ -651,7 +651,13 @@ async fn detach_writes(
     let running = state.detached.enter(state.clone());
     tokio::spawn(async move {
         let _running = running;
+        let started = std::time::Instant::now();
         let resp = next.run(req).await;
+        // How long a write took to fail tells a lock refused at once (a
+        // transaction's upgrade) from a wait that ran out (`busy_timeout`).
+        if resp.status() == axum::http::StatusCode::INTERNAL_SERVER_ERROR {
+            tracing::warn!("{what}: answered 500 after {:?}", started.elapsed());
+        }
         if let Err(resp) = tx.send(resp) {
             tracing::warn!("{what}: the client left before the answer (status {})", resp.status());
         }
