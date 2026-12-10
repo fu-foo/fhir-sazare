@@ -11,7 +11,8 @@
 //! - the search index agrees with the store, resource by resource, and the
 //!   stop was clean (nothing indexed again at the restart), seeds a rebuild
 //!   had read and then saw deleted or changed included;
-//! - a conditional create sent again, or a conditional update, matches the
+//! - a conditional create sent again, a conditional update or a conditional
+//!   patch matches the
 //!   one resource its condition made, before a rebuild's switch or after it,
 //!   and never makes a second (each condition written by one writer, one
 //!   request at a time: two sent at once may both create, a stated limit),
@@ -186,6 +187,8 @@ struct Shared {
     /// switched.
     again_across: AtomicUsize,
     updated_across: AtomicUsize,
+    /// Conditional patches, likewise.
+    patched_across: AtomicUsize,
     /// Deletes made through a rebuild's replay, the condition then made
     /// again and sent again after the switch, matching the one made again
     /// only (an index row the delete left would be a second match).
@@ -440,6 +443,9 @@ enum Conditional {
     CreateAgain,
     /// A conditional update: it matches and updates it (200, the same id).
     Update,
+    /// A conditional patch (a JSON Patch of the family): it matches and
+    /// patches it (200, the same id, the family patched).
+    Patch,
     /// A conditional update of a new condition: it creates (201).
     UpdateCreate,
     /// A conditional delete: it matches and deletes it (204), and then
@@ -457,7 +463,8 @@ enum Conditional {
 /// states). In turn, a conditional create of a new condition, one sent
 /// again for the condition made `AGAIN` before, and a conditional update of
 /// one made long before (half as many conditions back as made), or, one in
-/// four, a conditional delete of it (its last write): each must match the one
+/// four, a conditional delete of it (its last write), or, for the odd ones, a
+/// conditional patch instead of the update: each must match the one
 /// resource made, whatever rebuild ran or switched in between, never create a
 /// second nor miss it.
 ///
@@ -487,6 +494,8 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
             // `k / 2` is updated from `k` even, then deleted from `k` odd; sent
             // again (from `k / 2 + AGAIN`) before that, if `k / 2 >= AGAIN`.
             _ if k % 4 == 1 && k / 2 >= AGAIN => (format!("c{c}-{}", k / 2), Conditional::Delete),
+            // `k / 2` odd: patched instead (half made by a transaction).
+            _ if k % 4 == 2 => (format!("c{c}-{}", k / 2), Conditional::Patch),
             _ => (format!("c{c}-{}", k / 2), Conditional::Update),
         };
         let family = format!("C{c}x{n}");
@@ -537,9 +546,14 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
                 client.put(format!("{base}/Patient?identifier={SYSTEM}|{key}"))
             }
             Conditional::Delete => client.delete(format!("{base}/Patient?identifier={SYSTEM}|{key}")),
+            Conditional::Patch => client
+                .patch(format!("{base}/Patient?identifier={SYSTEM}|{key}"))
+                .header("Content-Type", "application/json-patch+json")
+                .body(json!([{"op": "replace", "path": "/name/0/family", "value": family}]).to_string()),
         };
         let request = match op {
             _ if in_transaction => request,
+            Conditional::Patch => request,
             Conditional::Delete => request,
             _ => request.header("Content-Type", "application/fhir+json").body(body),
         };
@@ -648,12 +662,17 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
                 }
             }
             _ => {
-                assert_eq!(got_family, family, "{key}: the update answered another state");
+                assert_eq!(got_family, family, "{key}: the {op:?} answered another state");
+                // (A patch changes the family only.)
+                assert_eq!(got["identifier"][0]["value"], key.as_str(), "{key}: the {op:?} answered another identifier: {got}");
                 let mut conditions = sh.conditions.lock().unwrap();
                 let condition = conditions.get_mut(&key).unwrap();
                 (condition.acked, condition.acked_at) = (Some(family), known.acked_at);
                 drop(conditions);
-                sh.updated_across.fetch_add(across as usize, SeqCst);
+                match op {
+                    Conditional::Patch => sh.patched_across.fetch_add(across as usize, SeqCst),
+                    _ => sh.updated_across.fetch_add(across as usize, SeqCst),
+                };
             }
         }
     }
@@ -868,6 +887,7 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
         sh.read_then_changed.load(SeqCst) > 0
             && sh.again_across.load(SeqCst) > 0
             && sh.updated_across.load(SeqCst) > 0
+            && sh.patched_across.load(SeqCst) > 0
             && sh.deleted_across.load(SeqCst) > 0
             && sh.made_in_transaction_across.load(SeqCst) > 0
             && sh.sent_in_transaction_across.load(SeqCst) > 0
@@ -974,20 +994,24 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     assert!(read_then_changed > 0, "no seed was deleted or changed after a rebuild that switched had read it");
     let order = std::mem::take(&mut *sh.order.lock().unwrap());
     let conditions = std::mem::take(&mut *sh.conditions.lock().unwrap());
-    let (again_across, updated_across, deleted_across) =
-        (sh.again_across.load(SeqCst), sh.updated_across.load(SeqCst), sh.deleted_across.load(SeqCst));
+    let (again_across, updated_across, patched_across, deleted_across) = (
+        sh.again_across.load(SeqCst),
+        sh.updated_across.load(SeqCst),
+        sh.patched_across.load(SeqCst),
+        sh.deleted_across.load(SeqCst),
+    );
     let switched = sh.seen.lock().unwrap().values().filter(|s| s.switched).count();
     // A rebuild's first batch (the server's `BATCH`) holds every condition's
     // resource: else one made after it may be read later, not replayed, and
     // still be counted as across a switch.
     assert!(conditions.len() < 1000, "{} conditions: more than a rebuild's first batch", conditions.len());
     eprintln!(
-        "{} conditions; matched after the rebuild they were made in switched: {again_across} sent again, {updated_across} updated, {deleted_across} deleted; {switched} rebuilds switched",
+        "{} conditions; matched after the rebuild they were made in switched: {again_across} sent again, {updated_across} updated, {patched_across} patched, {deleted_across} deleted; {switched} rebuilds switched",
         conditions.len()
     );
     assert!(
-        again_across > 0 && updated_across > 0 && deleted_across > 0,
-        "no conditional create sent again, conditional update or conditional delete matched across a switch"
+        again_across > 0 && updated_across > 0 && patched_across > 0 && deleted_across > 0,
+        "no conditional create sent again, conditional update, conditional patch or conditional delete matched across a switch"
     );
     let (made_in_transaction, sent_in_transaction) =
         (sh.made_in_transaction_across.load(SeqCst), sh.sent_in_transaction_across.load(SeqCst));
