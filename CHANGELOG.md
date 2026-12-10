@@ -34,6 +34,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 - A test that a conditional update matching nothing, its body naming a deleted id,
   creates the resource again under it with its versions going on from the delete's.
 
+### Fixed
+- **`/health` and the metrics say an index rebuild is over at its switch.** They said
+  "rebuilding" (and `sazare_index_rebuild_active` 1) for a moment after the new
+  generation was in use and writes had resumed into it; the rebuild now ends at the
+  switch, under the write gate, so a write answered before "rebuilding" stopped being
+  said was made before the switch.
+
 ### Changed
 - The README's build from source uses `cargo build --locked --release`, and the examples'
   `cargo run --locked -- start`, as CI, the release and the Docker image do.

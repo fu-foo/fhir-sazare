@@ -152,7 +152,8 @@ pub async fn create(
     // falls between them (both under the write gate). The order matters only
     // for that moment while running: a search may find the resource by its
     // new contents and return what is stored (an update: the old contents; a
-    // create: nothing, the match dropped). Conditional update writes the
+    // create: nothing, the match dropped, though the total still counts it).
+    // Conditional update writes the
     // store first (an update: found by its old contents, returned with the
     // new; a create: not found yet).
     let resource_value = serde_json::to_value(&resource).unwrap_or_default();
