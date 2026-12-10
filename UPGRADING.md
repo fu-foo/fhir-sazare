@@ -48,6 +48,14 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Unreleased
+
+- **Nothing on disk changes from 0.32.6.**
+- `/health`'s `"rebuilding"` and the `sazare_index_rebuild_active` metric end at the
+  rebuild's switch to the new index (under the write gate), no longer a moment after
+  it, once the rebuild had wound up: a rebuild timed by them ends slightly earlier. A
+  new `$reindex` is still refused (409) until the rebuild has finished.
+
 ### To 0.32.6
 
 - **Nothing on disk changes from 0.32.5.** What is stored is served as it was, and

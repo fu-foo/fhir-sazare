@@ -230,6 +230,7 @@ pub async fn conditional_update(
             )
         })?;
 
+        crate::test_hooks::before_compare_and_swap(&id).await;
         let written = state
             .store
             .put_with_version_cas(&resource_type, &id, Some(&found), &new_version, &json_bytes, "PUT")

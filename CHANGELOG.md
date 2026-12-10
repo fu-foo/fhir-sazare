@@ -30,7 +30,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   rebuild doesn't replay the writes made while it ran, and when a conditional update
   that creates leaves the index out. A match counts as across a switch only when the
   server's own answers bound it: made after the rebuild had read its first batch, and
-  before it switched, and matched by a request sent after it switched. Conditional deletes too: each answers 204 and leaves nothing under the
+  before it switched, and matched by a request sent after it switched and answered
+  before the next one switched. Conditional deletes too: each answers 204 and leaves nothing under the
   id (410) or found by the condition; the condition, made again, then matches only the
   resource made again, also when the delete went through a rebuild's replay (counted);
   shown to fail when a conditional delete leaves the index entry, when one with a match
@@ -42,7 +43,20 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   (a conditional update then makes a second resource). Conditional patches too (a JSON
   Patch of the family, by the condition): each matches the one resource made, also
   across a switch (counted), and the patched family is what is then found; shown to fail
-  when a conditional patch leaves the index out.
+  when a conditional patch leaves the index out. Shown to fail, too, when an update lets
+  the write gate go between its index and store writes, even for a millisecond (the
+  switch replays the store as it was: the update is then missing from searches). The
+  conditional writers stop at 900 conditions, under a rebuild's first batch whatever
+  their pace.
+- **A test of writes to one resource at once** (`test_writes_at_once_to_one_resource_lose_none`):
+  PATCHes, conditional PATCHes, conditional updates, updates with If-Match, and updates
+  and PATCHes by id against conditional updates, eight at once, ten rounds each. Each
+  answers 200 or the loss of the race (412, or 409 after the retries of a write by id
+  without If-Match); those answered 200 made the versions 2 to 1 + their count, one
+  each, and each version holds its write. Shown to fail when the conditional update,
+  the PATCH or the update writes without its compare-and-swap. A hook only tests build
+  with (`test-hooks`) pauses a write after it read its version, so that the writes
+  meet there.
 - A test that a conditional update matching nothing, its body naming a deleted id,
   creates the resource again under it with its versions going on from the delete's.
 - A test that a reference to a conditional create's `fullUrl`, in a transaction, names
@@ -74,7 +88,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ### Changed
 - Every write of a resource to the search index takes the write gate (held shared) as an
   argument, so a write path that lets the gate go before its index write doesn't
-  compile. Held across both writes, store and index, an index switch never falls
+  compile (the type holds it to the index write; holding it across the store write
+  too is the code's). Held across both writes, store and index, an index switch never falls
   between them; let go between them, a switch could mark the index as matching the
   store up to a write it doesn't hold yet, a resource then missing from searches after
   a crash until the next rebuild. (No write path did; nothing changes in behavior.)
