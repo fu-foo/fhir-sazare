@@ -146,12 +146,15 @@ pub async fn create(
     // The search index, then the store. They are separate SQLite databases,
     // so the two writes can't share a transaction; a crash between them, in
     // either order, is put right at the next start (`consistency::catch_up`:
-    // the index notes what it wrote, the store numbers its changes), and a
-    // switch of index generations never falls between them (both under the
-    // write gate). The order matters only for that moment while running: a
-    // search may find the resource by its new contents and return what is
-    // stored. Conditional update writes the store first (the opposite moment:
-    // found by its old contents, returned with the new).
+    // the index notes what it wrote, the store numbers its changes; an index
+    // from before those records, met only while it is rebuilt from the store,
+    // is put right by that rebuild), and a switch of index generations never
+    // falls between them (both under the write gate). The order matters only
+    // for that moment while running: a search may find the resource by its
+    // new contents and return what is stored (an update: the old contents; a
+    // create: nothing, the match dropped). Conditional update writes the
+    // store first (an update: found by its old contents, returned with the
+    // new; a create: not found yet).
     let resource_value = serde_json::to_value(&resource).unwrap_or_default();
     {
         let index = state.index.lock().await;
