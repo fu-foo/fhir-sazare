@@ -184,11 +184,12 @@ struct Shared {
     /// was made had switched.
     again_across: AtomicUsize,
     updated_across: AtomicUsize,
-    /// Rebuilds seen started (the one running, if any), whether one runs,
-    /// and the last seen to end before the stop (switched).
+    /// Rebuilds seen started (the one running, if any), and whether one
+    /// runs.
     rebuild: AtomicUsize,
     rebuilding: AtomicBool,
-    switched: AtomicUsize,
+    /// When each rebuild was seen to end before the stop (switched).
+    switched_at: Mutex<HashMap<usize, Instant>>,
 }
 
 /// A condition (an identifier) and the one resource it must match.
@@ -196,8 +197,10 @@ struct Shared {
 struct Condition {
     /// The resource the conditional create made (none: not answered yet).
     id: Option<String>,
-    /// The rebuild running when it was made, if one was.
+    /// The rebuild running when it was made, if one was, and when its
+    /// making was answered.
     made_in: Option<usize>,
+    made_at: Option<Instant>,
     /// The family the last write answered 2xx gave it.
     acked: Option<String>,
     /// A write whose answer never came: its family (the create's or an
@@ -304,14 +307,19 @@ async fn watch_rebuilds(base: String, sh: Arc<Shared>) {
     let (mut was, mut last_done) = (false, 0u64);
     while !sh.stopping() {
         let index = match client.get(format!("{base}/health")).send().await {
-            Ok(r) => r.json::<Value>().await.unwrap()["index"].clone(),
+            Ok(r) => match r.json::<Value>().await {
+                Ok(health) => health["index"].clone(),
+                Err(e) if sh.stopping() => return drop(e),
+                Err(e) => panic!("/health: {e}"),
+            },
             Err(e) if sh.stopping() => return drop(e),
             Err(e) => panic!("/health: {e}"),
         };
         let now = index["state"] == "rebuilding";
         let done = index["done"].as_u64().unwrap_or(0);
         if was && (!now || done < last_done) && !sh.stopping() {
-            sh.switched.store(sh.rebuild.load(SeqCst), SeqCst);
+            let ended = sh.rebuild.load(SeqCst);
+            sh.switched_at.lock().unwrap().insert(ended, Instant::now());
         }
         if now && (!was || done < last_done) {
             sh.rebuild.fetch_add(1, SeqCst);
@@ -330,6 +338,8 @@ enum Conditional {
     CreateAgain,
     /// A conditional update: it matches and updates it (200, the same id).
     Update,
+    /// A conditional update of a new condition: it creates (201).
+    UpdateCreate,
 }
 
 /// One writer of conditional writes, on conditions of its own, one at a
@@ -343,12 +353,16 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
     let client = reqwest::Client::builder().timeout(Duration::from_secs(90)).build().unwrap();
     for n in 0usize.. {
         let k = n / 3;
-        let (k, op) = match n % 3 {
-            0 => (k, Conditional::Create),
-            1 => (k.saturating_sub(AGAIN), Conditional::CreateAgain),
-            _ => (k / 2, Conditional::Update),
+        // One in four slots of the second and third kinds go to conditions a
+        // conditional update made (`u`): made by it, then sent again.
+        let made_by_update = k % 4 == 3;
+        let (key, op) = match n % 3 {
+            0 => (format!("c{c}-{k}"), Conditional::Create),
+            1 if made_by_update && k >= AGAIN => (format!("c{c}-u{}", k - AGAIN), Conditional::CreateAgain),
+            1 => (format!("c{c}-{}", k.saturating_sub(AGAIN)), Conditional::CreateAgain),
+            _ if made_by_update => (format!("c{c}-u{k}"), Conditional::UpdateCreate),
+            _ => (format!("c{c}-{}", k / 2), Conditional::Update),
         };
-        let key = format!("c{c}-{k}");
         let family = format!("C{c}x{n}");
         let known = {
             let mut conditions = sh.conditions.lock().unwrap();
@@ -368,7 +382,9 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
             Conditional::Create | Conditional::CreateAgain => client
                 .post(format!("{base}/Patient"))
                 .header("If-None-Exist", format!("identifier={SYSTEM}|{key}")),
-            Conditional::Update => client.put(format!("{base}/Patient?identifier={SYSTEM}|{key}")),
+            Conditional::Update | Conditional::UpdateCreate => {
+                client.put(format!("{base}/Patient?identifier={SYSTEM}|{key}"))
+            }
         };
         let answer = request.header("Content-Type", "application/fhir+json").body(body).send().await;
         let stopping = sh.stopping();
@@ -389,19 +405,28 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
         let got = got.unwrap_or_else(|| panic!("{key}: {op:?} answered {code} without a resource"));
         let id = got["id"].as_str().unwrap().to_string();
         let got_family = got["name"][0]["family"].as_str().unwrap().to_string();
-        if op == Conditional::Create {
-            assert_eq!(code, 201, "{key}: a conditional create of a new condition answered {code}: {got}");
+        if matches!(op, Conditional::Create | Conditional::UpdateCreate) {
+            assert_eq!(code, 201, "{key}: {op:?} of a new condition answered {code}: {got}");
+            assert_eq!(got_family, family, "{key}: {op:?} answered another state");
             let made_in = sh.rebuilding.load(SeqCst).then(|| sh.rebuild.load(SeqCst));
             let mut conditions = sh.conditions.lock().unwrap();
             let condition = conditions.get_mut(&key).unwrap();
-            (condition.id, condition.acked, condition.made_in) = (Some(id), Some(family), made_in);
+            (condition.id, condition.acked) = (Some(id), Some(family));
+            (condition.made_in, condition.made_at) = (made_in, Some(Instant::now()));
             continue;
         }
         // (Checked holding no lock: a failure here is the one reported.)
         let (made, made_in) = (known.id.clone().unwrap(), known.made_in);
         assert_eq!(code, 200, "{key} ({made}, made in rebuild {made_in:?}): {op:?} answered {code}, made another: {got}");
         assert_eq!(id, made, "{key}: {op:?} matched another resource than the one made");
-        let across = made_in.is_some_and(|r| sh.switched.load(SeqCst) >= r);
+        // Across a switch: made while a rebuild ran, answered well before
+        // that rebuild was seen to switch (the watcher sees it up to a
+        // /health late: one answered within that is counted only if 50 ms
+        // before; one made after the switch doesn't go through the replay).
+        let across = made_in.is_some_and(|r| {
+            let switched = sh.switched_at.lock().unwrap().get(&r).copied();
+            switched.zip(known.made_at).is_some_and(|(at, made)| made + Duration::from_millis(50) <= at)
+        });
         match op {
             Conditional::CreateAgain => {
                 assert_eq!(Some(&got_family), known.acked.as_ref(), "{key}: sent again, it answered another state");
@@ -415,6 +440,12 @@ async fn conditional_writer(base: String, c: usize, sh: Arc<Shared>) {
         }
     }
 }
+
+// (Why a match across a switch tests the replay: a conditional create's id is
+// a UUID, lowercase hex, which sorts before the seeds' `s…` and the writers'
+// `w…`; a rebuild reads ids in order, so it has read them all within its first
+// batch, and one made later reaches the new generation only through the
+// replay. Ids that sort after the seeds would weaken this.)
 
 /// What a server holds for a condition: the resources its identifier finds
 /// (at most one), each also read and searched as `held` does.
@@ -450,7 +481,11 @@ async fn seed_writer(base: String, sh: Arc<Shared>) {
     let mut answered_in: Option<u64> = None;
     for k in 0.. {
         let index = match client.get(format!("{base}/health")).send().await {
-            Ok(r) => r.json::<Value>().await.unwrap()["index"].clone(),
+            Ok(r) => match r.json::<Value>().await {
+                Ok(health) => health["index"].clone(),
+                Err(e) if sh.stopping() => return drop(e),
+                Err(e) => panic!("/health: {e}"),
+            },
             Err(e) if sh.stopping() => return drop(e),
             Err(e) => panic!("/health: {e}"),
         };
@@ -605,9 +640,18 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     // The stop, writes still running and a rebuild under way (begun, less
     // than half done: a new one starts within 300 ms of the last one's end),
     // after one has switched (the writes made while it was built caught up).
+    // Also once what the checks count has happened (on a slow machine, it
+    // takes longer, not fails).
     let waited = Instant::now();
-    while !logs(dir.path()).contains("Switched to search index generation") {
-        assert!(waited.elapsed() < Duration::from_secs(120), "no rebuild finished:\n{}", logs(dir.path()));
+    let counted = || {
+        sh.read_then_changed.load(SeqCst) > 0 && sh.again_across.load(SeqCst) > 0 && sh.updated_across.load(SeqCst) > 0
+    };
+    while !(logs(dir.path()).contains("Switched to search index generation") && counted()) {
+        if waited.elapsed() > Duration::from_secs(120) {
+            // Said by the checks below, if a rebuild has switched.
+            assert!(logs(dir.path()).contains("Switched to search index generation"), "no rebuild finished:\n{}", logs(dir.path()));
+            break;
+        }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     let waited = Instant::now();
