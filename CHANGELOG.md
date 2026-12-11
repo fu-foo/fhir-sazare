@@ -4,6 +4,18 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Added
+- **What held the store's lock when a write answered 500 "database is locked"** (fixed
+  in 0.32.7) is found: the store has one write connection, so it was a reader. A
+  read-only connection takes the write lock for a moment, as when it reads the WAL
+  index again, and a write begun deferred that had read first was refused at once. A
+  test reads through eight read-only connections while updates, each reading its
+  version first, run for 3 s, each required to have written; begun deferred, it fails
+  with the error CI saw (4 runs in 5 on 12 cores, every run on 4), and with no readers
+  it never did.
+
 ## 0.32.7 — 2026-12-11
 
 ### Behavior changes
