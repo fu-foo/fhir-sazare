@@ -14,7 +14,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   begun deferred that had read first was refused at once. A test reads through eight
   read-only connections while updates, each reading its version first, run for 3 s,
   each required to have written; begun deferred, it fails with the error CI saw on
-  most runs, and with no readers it never did.
+  most local runs, and with no readers it never did in the runs tried.
 
 ## 0.32.7 — 2026-12-11
 
