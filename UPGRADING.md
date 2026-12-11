@@ -48,7 +48,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
-### Unreleased
+### To 0.32.7
 
 - **Nothing on disk changes from 0.32.6.**
 - `/health`'s `"rebuilding"` and the `sazare_index_rebuild_active` metric end at the

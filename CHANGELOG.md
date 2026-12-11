@@ -4,7 +4,18 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
-## Unreleased
+## 0.32.7 — 2026-12-11
+
+### Behavior changes
+- **`/health` and the metrics say an index rebuild is over at its switch.** They said
+  "rebuilding" (and `sazare_index_rebuild_active` 1) for a moment after the new
+  generation was in use and writes had resumed into it; they now say it is over at the
+  switch, under the write gate, so a write answered before "rebuilding" stopped being
+  said was made before the switch. The rebuild still ends (and another may begin) only
+  once it has finished. A test sends `$reindex` with no pause for 10 s and checks that no
+  rebuild fails, no generation is built twice, and searches answer
+  (`reindex_again_test`); ending the rebuild at the switch let a second begin beside
+  the first, and fails it.
 
 ### Added
 - **A test of writes, index rebuilds, a backup and a stop at once**
@@ -80,15 +91,6 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   and waited already. A conditional update that creates writes first too.) A write
   answered 500 is logged with how long the request took, waits for the write gate and
   locks included.
-- **`/health` and the metrics say an index rebuild is over at its switch.** They said
-  "rebuilding" (and `sazare_index_rebuild_active` 1) for a moment after the new
-  generation was in use and writes had resumed into it; they now say it is over at the
-  switch, under the write gate, so a write answered before "rebuilding" stopped being
-  said was made before the switch. The rebuild still ends (and another may begin) only
-  once it has finished. A test sends `$reindex` with no pause for 10 s and checks that no
-  rebuild fails, no generation is built twice, and searches answer
-  (`reindex_again_test`); ending the rebuild at the switch let a second begin beside
-  the first, and fails it.
 
 ### Changed
 - Every write of a resource to the search index takes the write gate (held shared) as an
