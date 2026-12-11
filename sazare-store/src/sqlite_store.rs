@@ -855,13 +855,15 @@ mod tests {
     }
 
     /// The store has one write connection, so what held the lock in CI could
-    /// only be a reader (the read pool's, a backup's): a read-only connection
-    /// takes the WAL write lock for a moment, as when it reads the WAL index's
-    /// header again after finding it changing (SQLite's `walIndexReadHdr`). A
-    /// write begun deferred, reading first, met that moment as SQLITE_BUSY at
-    /// once. Begun deferred, this fails within the 3 s here (4 runs in 5 on 12
-    /// cores, every run on 4), with the "database is locked" CI saw; with no
-    /// readers, it never did.
+    /// only be a reader (the read pool's, a backup's): when the two copies of
+    /// the WAL-index header a reader reads disagree (a writer is updating
+    /// them), it takes the write lock to read them again (SQLite's
+    /// `walIndexReadHdr`). A write begun deferred, reading first, met that
+    /// moment as SQLITE_BUSY at once: the busy handler is called only while no
+    /// transaction is open (`sqlite3BtreeBeginTrans`). Begun deferred, this
+    /// fails within the 3 s here, with the "database is locked" CI saw, on most
+    /// runs (5 in 6 on 2 cores, every run on 4, 4 in 5 on 12, debug builds);
+    /// with no readers, it never did.
     #[test]
     fn writes_wait_for_readers_rereading_the_wal_index() {
         let path = std::env::temp_dir().join(format!("sazare-busy-readers-{}.sqlite", std::process::id()));
