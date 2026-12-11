@@ -2900,7 +2900,10 @@ async fn test_writes_at_once_to_one_resource_lose_none() {
             let n = written.len();
             assert!(n >= 1, "{first}/{second}: none of {AT_ONCE} written");
             assert_eq!(b["meta"]["versionId"], (1 + n).to_string(), "{first}/{second}: {n} answered 200: {b}");
-            // (The current resource is its last version.)
+            // The current resource is its last version. Shown to fail alone: a store whose
+            // PUT kept the current row's names (versionId and history right) fails only
+            // here in the rounds of updates alone (conditional update, if-match); with
+            // this check left out, only a mixed round caught it, by a PATCH's names.
             let last: Value = c.get(format!("{base}/Patient/{id}/_history/{}", 1 + n)).send().await.unwrap().json().await.unwrap();
             assert_eq!(b["name"], last["name"], "{first}/{second}: the current resource is not its last version");
             assert_eq!(h["total"], 1 + n, "{first}/{second}: {n} answered 200: {h}");
