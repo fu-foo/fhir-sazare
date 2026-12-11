@@ -854,6 +854,55 @@ mod tests {
         }
     }
 
+    /// The store has one write connection, so what held the lock in CI could
+    /// only be a reader (the read pool's, a backup's): a read-only connection
+    /// takes the WAL write lock for a moment, as when it reads the WAL index's
+    /// header again after finding it changing (SQLite's `walIndexReadHdr`). A
+    /// write begun deferred, reading first, met that moment as SQLITE_BUSY at
+    /// once. Begun deferred, this fails within the 3 s here (4 runs in 5 on 12
+    /// cores, every run on 4), with the "database is locked" CI saw; with no
+    /// readers, it never did.
+    #[test]
+    fn writes_wait_for_readers_rereading_the_wal_index() {
+        let path = std::env::temp_dir().join(format!("sazare-busy-readers-{}.sqlite", std::process::id()));
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+        let store = SqliteStore::open(&path).unwrap();
+        let body = |v: u64| format!(r#"{{"resourceType":"Patient","id":"p","meta":{{"versionId":"{v}"}}}}"#);
+        store.put_with_version("Patient", "p", "1", body(1).as_bytes(), "PUT").unwrap();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let (written, failed) = std::thread::scope(|s| {
+            // Read-only connections, as the read pool's and a backup's.
+            for _ in 0..8 {
+                s.spawn(|| {
+                    let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).unwrap();
+                    conn.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+                    while !stop.load(Ordering::Relaxed) {
+                        conn.query_row("SELECT 1 FROM resources WHERE resource_type = 'Patient' AND id = 'p'", [], |_| Ok(())).unwrap();
+                    }
+                });
+            }
+            // Updates, each reading its version first, for 3 s.
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            let (mut v, mut failed) = (1u64, Vec::new());
+            while std::time::Instant::now() < end && failed.len() < 5 {
+                match store.put_with_version_cas("Patient", "p", Some(&v.to_string()), &(v + 1).to_string(), body(v + 1).as_bytes(), "PUT") {
+                    Ok(true) => v += 1,
+                    Ok(false) => failed.push(format!("version {v}: not written")),
+                    Err(e) => failed.push(format!("version {v}: {e}")),
+                }
+            }
+            stop.store(true, Ordering::Relaxed);
+            (v - 1, failed)
+        });
+        assert!(failed.is_empty(), "{written} written, then {failed:#?}");
+        drop(store);
+        for ext in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{ext}", path.display()));
+        }
+    }
+
     #[test]
     fn test_has_any() {
         let store = SqliteStore::open(":memory:").unwrap();
