@@ -25,8 +25,9 @@ pub use index_builder::{resource_text, IndexBuilder, COMPARTMENT_PARAM, INDEX_FO
 /// a write that reads first (a delete, a compare-and-swap) opened a read
 /// transaction, and SQLite answers its upgrade to a write at once with
 /// SQLITE_BUSY, without waiting, when another connection holds the lock for a
-/// moment (a 500 "database is locked" under load): a read-only one does, as
-/// when it reads the WAL index again, so the server's own readers were enough
+/// moment (a 500 "database is locked" under load): a read-only one does, when
+/// the two copies of the WAL-index header it reads disagree and it takes the
+/// lock to read them again, so the server's own readers were enough
 /// (`writes_wait_for_readers_rereading_the_wal_index`). Every write transaction
 /// is begun this way, the index's too (each of its writes now begins with a
 /// write, so it waits either way; begun so, one that comes to read first
