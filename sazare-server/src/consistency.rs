@@ -48,7 +48,7 @@ pub async fn catch_up(state: &Arc<AppState>) -> Result<usize, String> {
     {
         let gate = state.write_gate.read().await;
         for (resource_type, id) in &keys {
-            crate::handlers::crud::restore_index(&gate, state, resource_type, id).await;
+            crate::handlers::index_as_stored(&gate, state, resource_type, id).await;
         }
     }
     if !keys.is_empty() {

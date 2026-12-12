@@ -173,8 +173,37 @@ pub fn index_update(
 /// until the next rebuild.)
 pub type Gate<'a> = tokio::sync::RwLockReadGuard<'a, ()>;
 
-/// Update search index for a resource (synchronous — must not be async)
-pub fn update_search_index(
+/// Make the index hold what the store holds for one resource, once a write
+/// to the store has committed: every write of a resource calls it after its
+/// store write. The store is read under the index's lock, so of the writes to
+/// one resource the last to take the lock indexes the last version stored,
+/// whatever order their writes to the store and to the index came in. (A
+/// write that indexed what it had written put back an earlier version when
+/// another write stored a later one between its two writes, or took a
+/// resource a PUT had just made again out of the index: so until a rebuild.)
+pub(crate) async fn index_as_stored(gate: &Gate<'_>, state: &crate::AppState, resource_type: &str, id: &str) {
+    crate::test_hooks::before_index_write(id).await;
+    let index = state.index.lock().await;
+    index_as_stored_locked(gate, &index, state, resource_type, id);
+}
+
+/// [`index_as_stored`], the index's lock held by the caller.
+pub(crate) fn index_as_stored_locked(gate: &Gate<'_>, index: &SearchIndex, state: &crate::AppState, resource_type: &str, id: &str) {
+    match state.store.get(resource_type, id) {
+        Ok(Some(data)) => match serde_json::from_slice::<Value>(&data) {
+            Ok(resource) => update_search_index(gate, index, &state.search_param_registry, resource_type, id, &resource),
+            Err(e) => tracing::warn!("search index not updated for {resource_type}/{id}: stored resource unreadable: {e}"),
+        },
+        Ok(None) => remove_search_index(gate, index, resource_type, id),
+        // Left as it was: a store that can't be read says nothing of the resource.
+        Err(e) => tracing::warn!("search index not updated for {resource_type}/{id}: {e}"),
+    }
+}
+
+/// Update search index for a resource (synchronous — must not be async).
+/// Only from what the store holds (`index_as_stored`): private, so that a
+/// write path can't index the copy it has.
+fn update_search_index(
     _gate: &Gate<'_>,
     index: &SearchIndex,
     registry: &SearchParamRegistry,
@@ -190,8 +219,9 @@ pub fn update_search_index(
 }
 
 /// Index many resources at once (the gate held, as for
-/// `update_search_index`).
-pub fn replace_search_index_many(_gate: &Gate<'_>, index: &SearchIndex, updates: &[sazare_store::IndexUpdate]) {
+/// `update_search_index`). Only for updates checked against the store under
+/// the same lock, as `$import` does.
+pub(crate) fn replace_search_index_many(_gate: &Gate<'_>, index: &SearchIndex, updates: &[sazare_store::IndexUpdate]) {
     if let Err(e) = index.replace_many(updates) {
         tracing::warn!("search index update failed for {} resources: {e}", updates.len());
     }
@@ -199,6 +229,6 @@ pub fn replace_search_index_many(_gate: &Gate<'_>, index: &SearchIndex, updates:
 
 /// Remove a resource from the search index (the gate held, as for
 /// `update_search_index`).
-pub fn remove_search_index(_gate: &Gate<'_>, index: &SearchIndex, resource_type: &str, id: &str) {
+fn remove_search_index(_gate: &Gate<'_>, index: &SearchIndex, resource_type: &str, id: &str) {
     let _ = index.remove_index(resource_type, id);
 }

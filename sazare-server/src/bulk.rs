@@ -364,13 +364,13 @@ async fn flush(gate: &crate::handlers::Gate<'_>, state: &Arc<AppState>, staged: 
         Err(e) => vec![Err(e.to_string()); rows.len()],
     };
     drop(rows);
-    let mut pending: Vec<(sazare_store::IndexUpdate, Value)> = Vec::new();
+    let mut pending: Vec<(sazare_store::IndexUpdate, Value, Vec<u8>)> = Vec::new();
     for (s, result) in staged.drain(..).zip(results) {
         match result {
             Ok(()) => {
                 state.webhook.maybe_task_completed(&s.resource);
                 let update = crate::handlers::index_update(&state.search_param_registry, &s.resource_type, &s.id, &s.resource);
-                pending.push((update, s.resource));
+                pending.push((update, s.resource, s.data));
                 *created += 1;
             }
             Err(e) => errors.push(json!({
@@ -382,15 +382,32 @@ async fn flush(gate: &crate::handlers::Gate<'_>, state: &Arc<AppState>, staged: 
             })),
         }
     }
+    // The index follows the store, as every write's (`index_as_stored`): under
+    // the index's lock, each resource still stored as written is indexed from
+    // what was prepared, in one transaction; one another write changed since
+    // (or deleted) is indexed from what the store holds.
+    for (u, _, _) in &pending {
+        crate::test_hooks::before_index_write(&u.resource_id).await;
+    }
     {
-        let updates: Vec<sazare_store::IndexUpdate> = pending.iter().map(|(u, _)| u.clone()).collect();
         let index = state.index.lock().await;
-        crate::handlers::replace_search_index_many(gate, &index, &updates);
+        let mut as_written = Vec::with_capacity(pending.len());
+        let mut changed = Vec::new();
+        for (u, _, data) in &pending {
+            match state.store.get(&u.resource_type, &u.resource_id) {
+                Ok(Some(stored)) if stored == *data => as_written.push(u.clone()),
+                _ => changed.push((u.resource_type.as_str(), u.resource_id.as_str())),
+            }
+        }
+        crate::handlers::replace_search_index_many(gate, &index, &as_written);
+        for (resource_type, id) in changed {
+            crate::handlers::index_as_stored_locked(gate, &index, state, resource_type, id);
+        }
     }
     // Subscription criteria are evaluated by searching, so notifications go
     // out only after their batch is indexed.
     if crate::subscription::SubscriptionManager::any(state) {
-        for (u, resource) in pending {
+        for (u, resource, _) in pending {
             let state = state.clone();
             tokio::spawn(async move {
                 crate::subscription::SubscriptionManager::notify(&state, &u.resource_type, &u.resource_id, &resource).await;

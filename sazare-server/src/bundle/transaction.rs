@@ -383,13 +383,7 @@ pub(super) async fn process_transaction(
         }
         let index = state.index.lock().await;
         for (resource_type, id) in touched {
-            let stored = state.store.get(resource_type, id).ok().flatten().and_then(|d| serde_json::from_slice::<Value>(&d).ok());
-            match stored {
-                Some(resource) => crate::handlers::update_search_index(gate, &index, &state.search_param_registry, resource_type, id, &resource),
-                None => {
-                    crate::handlers::remove_search_index(gate, &index, resource_type, id);
-                }
-            }
+            crate::handlers::index_as_stored_locked(gate, &index, state, resource_type, id);
         }
     }
 

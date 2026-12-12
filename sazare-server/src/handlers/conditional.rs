@@ -12,7 +12,7 @@ use sazare_store::SearchExecutor;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-use super::{base_url_from_headers, response_with_etag, response_with_headers, update_search_index, version_location};
+use super::{base_url_from_headers, response_with_etag, response_with_headers, version_location};
 use crate::audit::{self, AuditContext};
 use crate::auth::AuthUser;
 use crate::compartment_check::check_compartment_write;
@@ -180,10 +180,7 @@ pub async fn conditional_update(
             })?;
 
         let resource_value = serde_json::to_value(&resource).unwrap_or_default();
-        {
-            let index = state.index.lock().await;
-            update_search_index(&gate, &index, &state.search_param_registry, &resource_type, &id, &resource_value);
-        }
+        super::index_as_stored(&gate, &state, &resource_type, &id).await;
 
         audit::log_operation_success(&audit_ctx, "CREATE", &resource_type, &id, &state.audit);
         super::crud::after_write(&state, &resource_type, &id, &resource_value);
@@ -245,10 +242,7 @@ pub async fn conditional_update(
         }
 
         let resource_value = serde_json::to_value(&resource).unwrap_or_default();
-        {
-            let index = state.index.lock().await;
-            update_search_index(&gate, &index, &state.search_param_registry, &resource_type, &id, &resource_value);
-        }
+        super::index_as_stored(&gate, &state, &resource_type, &id).await;
 
         audit::log_operation_success(&audit_ctx, "UPDATE", &resource_type, &id, &state.audit);
         super::crud::after_write(&state, &resource_type, &id, &resource_value);
@@ -319,9 +313,7 @@ pub async fn conditional_delete(
                 return Err(changed_since_matched(&resource_type, id));
             }
 
-            // Remove from index
-            let index = state.index.lock().await;
-            crate::handlers::remove_search_index(&gate, &index, &resource_type, id);
+            super::index_as_stored(&gate, &state, &resource_type, id).await;
 
             audit::log_operation_success(&audit_ctx, "DELETE", &resource_type, id, &state.audit);
             Ok(StatusCode::NO_CONTENT)

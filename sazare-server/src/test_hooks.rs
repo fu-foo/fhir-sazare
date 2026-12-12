@@ -36,3 +36,32 @@ pub(crate) async fn before_compare_and_swap(_id: &str) {
         }
     }
 }
+
+/// Pauses the next write of one resource's index entries, once: a write to the
+/// store and the index's then lie apart, as when the server is busy, and
+/// another write to the resource can come between them.
+#[cfg(feature = "test-hooks")]
+static INDEX_PAUSES: std::sync::Mutex<Vec<(String, std::time::Duration)>> = std::sync::Mutex::new(Vec::new());
+
+/// Tests: pause the next index write of the resource whose id is `id`, for
+/// `by` (once).
+#[cfg(feature = "test-hooks")]
+pub fn pause_next_index_write(id: &str, by: std::time::Duration) {
+    INDEX_PAUSES.lock().unwrap().push((id.to_string(), by));
+}
+
+/// Called by each write before it takes the index to write a resource's
+/// entries.
+#[cfg_attr(not(feature = "test-hooks"), inline(always))]
+pub(crate) async fn before_index_write(_id: &str) {
+    #[cfg(feature = "test-hooks")]
+    {
+        let pause = {
+            let mut pauses = INDEX_PAUSES.lock().unwrap();
+            pauses.iter().position(|(id, _)| id == _id).map(|i| pauses.remove(i).1)
+        };
+        if let Some(by) = pause {
+            tokio::time::sleep(by).await;
+        }
+    }
+}

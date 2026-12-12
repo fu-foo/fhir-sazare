@@ -286,9 +286,10 @@ open SQLite file can't be removed.
 5. When fewer than a few hundred entries remain, the switch takes the **write gate** — a
    `RwLock` that every write handler holds (shared) across *both* its index and store
    writes. With the gate held exclusively no write is between its two steps (the handlers
-   write the index first, then the store, so without the gate a resource could be
-   recorded, replayed before it reached the store, and then be missing from the new
-   index). The rest of `pending` is replayed, `ready = 1` is committed, readers and the
+   write the store, then the index from what the store holds; let go between them, a
+   switch could mark the new index as matching the store up to a write it doesn't hold
+   yet, missing after a crash: `Gate` in `handlers/mod.rs`. They wrote the index first
+   until 0.32.7). The rest of `pending` is replayed, `ready = 1` is committed, readers and the
    writer move to the new files, the old connections are closed, then the old files are
    deleted. Only this last step blocks writes, for a moment. Searches still running on
    the old generation keep it open; it is closed and its files deleted when the last of

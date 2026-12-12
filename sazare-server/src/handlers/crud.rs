@@ -18,7 +18,7 @@ use crate::subscription::SubscriptionManager;
 use crate::{AppState, ConditionalResult};
 use super::{
     base_url_from_headers, extract_version, response_with_etag, response_with_headers,
-    update_search_index, version_location,
+    version_location,
 };
 
 /// Extract headers and JSON body from a Request
@@ -143,24 +143,18 @@ pub async fn create(
         )
     })?;
 
-    // The search index, then the store. They are separate SQLite databases,
-    // so the two writes can't share a transaction; a crash between them, in
-    // either order, is put right at the next start (`consistency::catch_up`:
-    // the index notes what it wrote, the store numbers its changes; an index
-    // from before those records, met only while it is rebuilt from the store,
-    // is put right by that rebuild), and a switch of index generations never
-    // falls between them (both under the write gate). The order matters only
-    // for that moment while running: a search may find the resource by its
-    // new contents and return what is stored (an update: the old contents; a
-    // create: nothing, the match dropped, though the total still counts it).
-    // Conditional update writes the
-    // store first (an update: found by its old contents, returned with the
-    // new; a create: not found yet).
+    // The store, then the search index, as every write: the index is written
+    // from what the store then holds (`index_as_stored`), so writes to one
+    // resource at once leave it holding the last version stored. They are
+    // separate SQLite databases, so the two writes can't share a transaction;
+    // a crash between them is put right at the next start
+    // (`consistency::catch_up`: the store numbers its changes; an index from
+    // before those records, met only while it is rebuilt from the store, is
+    // put right by that rebuild), and a switch of index generations never
+    // falls between them (both under the write gate). While running, a search
+    // between them finds the resource by its old contents (a create: not yet)
+    // and returns what is stored.
     let resource_value = serde_json::to_value(&resource).unwrap_or_default();
-    {
-        let index = state.index.lock().await;
-        update_search_index(&gate, &index, &state.search_param_registry, &resource_type, &id, &resource_value);
-    }
 
     // Compare-and-swap on "absent": two creates racing for the same
     // client-chosen id can't both succeed.
@@ -174,9 +168,6 @@ pub async fn create(
             )
         })?;
     if !created {
-        // Put the index back to what is stored (or nothing, if the winner of
-        // the race was since deleted).
-        restore_index(&gate, &state, &resource_type, &id).await;
         return Err((
             StatusCode::CONFLICT,
             Json(json!(OperationOutcome::error(
@@ -185,6 +176,8 @@ pub async fn create(
             ))),
         ));
     }
+
+    super::index_as_stored(&gate, &state, &resource_type, &id).await;
 
     // Audit log
     audit::log_operation_success(&audit_ctx, "CREATE", &resource_type, &id, &state.audit);
@@ -424,17 +417,11 @@ pub async fn update(
             )
         })?;
 
-        // The index, then the store (see the create handler: either order is
-        // put right after a crash).
         let resource_value = serde_json::to_value(&resource).unwrap_or_default();
-        {
-            let index = state.index.lock().await;
-            update_search_index(&gate, &index, &state.search_param_registry, &resource_type, &id, &resource_value);
-        }
 
         // Compare-and-swap on the version we read: if a concurrent writer changed
-        // the resource since, the write is refused (no lost update). On refusal,
-        // restore the index to reflect the actually-stored resource before returning.
+        // the resource since, the write is refused (no lost update). The index
+        // follows the store once written (see the create handler).
         crate::test_hooks::before_compare_and_swap(&id).await;
         let written = state
             .store
@@ -448,10 +435,8 @@ pub async fn update(
         if written {
             break (new_version, is_create, resource_value);
         }
-        // A concurrent write got there first: put the index back to what is
-        // stored, then read again (an If-Match named a version no longer
-        // current: 412).
-        restore_index(&gate, &state, &resource_type, &id).await;
+        // A concurrent write got there first: read again (an If-Match named a
+        // version no longer current: 412).
         if if_match.is_some() {
             return Err((
                 StatusCode::PRECONDITION_FAILED,
@@ -468,6 +453,7 @@ pub async fn update(
             ));
         }
     };
+    super::index_as_stored(&gate, &state, &resource_type, &id).await;
 
     audit::log_operation_success(&audit_ctx, "UPDATE", &resource_type, &id, &state.audit);
 
@@ -670,13 +656,6 @@ pub(crate) async fn patch_by_id(
             )
         })?;
 
-        // The index, then the store, as create and update (see the create
-        // handler: either order is put right after a crash).
-        {
-            let index = state.index.lock().await;
-            update_search_index(&gate, &index, &state.search_param_registry, &resource_type, &id, &resource);
-        }
-
         // Compare-and-swap against the version the patch was applied to: a
         // concurrent update in between makes this a 409, not a lost update.
         crate::test_hooks::before_compare_and_swap(&id).await;
@@ -692,10 +671,8 @@ pub(crate) async fn patch_by_id(
         if written {
             break resource;
         }
-        // A concurrent write got there first: put the index back to what is
-        // stored, then apply the patch to the new current version (an If-Match
-        // named one no longer current: 412).
-        restore_index(&gate, &state, &resource_type, &id).await;
+        // A concurrent write got there first: apply the patch to the new
+        // current version (an If-Match named one no longer current: 412).
         if if_match.is_some() || found.is_some() {
             return Err((
                 StatusCode::PRECONDITION_FAILED,
@@ -712,6 +689,7 @@ pub(crate) async fn patch_by_id(
             ));
         }
     };
+    super::index_as_stored(&gate, &state, &resource_type, &id).await;
 
     audit::log_operation_success(&audit_ctx, "PATCH", &resource_type, &id, &state.audit);
 
@@ -757,10 +735,7 @@ pub async fn delete_resource(
 
     match state.store.delete(&resource_type, &id) {
         Ok(true) => {
-            // Remove search index
-            let index = state.index.lock().await;
-            crate::handlers::remove_search_index(&gate, &index, &resource_type, &id);
-            drop(index);
+            super::index_as_stored(&gate, &state, &resource_type, &id).await;
 
             audit::log_operation_success(&audit_ctx, "DELETE", &resource_type, &id, &state.audit);
             Ok(StatusCode::NO_CONTENT)
@@ -775,8 +750,6 @@ pub async fn delete_resource(
     }
 }
 
-/// After a lost compare-and-swap: make the index match what is stored again —
-/// the stored resource's entries, or none if it no longer exists.
 /// After a resource was written: Subscription notifications (in the
 /// background) and the lifecycle webhook. Every write path calls it.
 pub(crate) fn after_write(state: &Arc<AppState>, resource_type: &str, id: &str, resource: &Value) {
@@ -803,18 +776,4 @@ pub(crate) fn deleted_content(state: &AppState, resource_type: &str, id: &str) -
     serde_json::from_slice(&data).ok()
 }
 
-pub(crate) async fn restore_index(gate: &super::Gate<'_>, state: &Arc<AppState>, resource_type: &str, id: &str) {
-    let stored = state
-        .store
-        .get(resource_type, id)
-        .ok()
-        .flatten()
-        .and_then(|data| serde_json::from_slice::<Value>(&data).ok());
-    let index = state.index.lock().await;
-    match stored {
-        Some(current) => update_search_index(gate, &index, &state.search_param_registry, resource_type, id, &current),
-        None => {
-            crate::handlers::remove_search_index(gate, &index, resource_type, id);
-        }
-    }
-}
+

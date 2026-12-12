@@ -416,14 +416,7 @@ impl SubscriptionManager {
                     .unwrap_or(false);
                 // Keep the search index in step (status is an indexed param).
                 if wrote {
-                    let index = state.index.lock().await;
-                    crate::handlers::update_search_index(
-                        &gate, &index,
-                        &state.search_param_registry,
-                        "Subscription",
-                        id,
-                        &sub,
-                    );
+                    crate::handlers::index_as_stored(&gate, state, "Subscription", id).await;
                 }
             }
         }
