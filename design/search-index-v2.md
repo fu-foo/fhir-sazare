@@ -282,7 +282,9 @@ open SQLite file can't be removed.
 **Drain and switch.**
 4. While building, and afterwards, `pending` is drained *without* blocking anyone:
    de-duplicated batches are replayed from the store (a resource that is gone is removed
-   from the new generation).
+   from the new generation; one the store can't be read for, or the new generation
+   refuses, goes again with the next batch, and if the last still can't, the switch
+   doesn't happen: the generation in use stays).
 5. When fewer than a few hundred entries remain, the switch takes the **write gate** — a
    `RwLock` that every write handler holds (shared) across *both* its index and store
    writes. With the gate held exclusively no write is between its two steps (the handlers
