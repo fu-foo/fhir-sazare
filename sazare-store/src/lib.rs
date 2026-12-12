@@ -28,14 +28,14 @@ pub use index_builder::{resource_text, IndexBuilder, COMPARTMENT_PARAM, INDEX_FO
 /// SQLITE_BUSY at once, without waiting, when another connection held the
 /// lock for a moment: a 500 "database is locked" under load.
 ///
-/// A read-only connection does hold it for a moment: when the two copies of
-/// the WAL-index header it reads disagree, it takes the lock to read them
-/// again. So the server's own readers were enough
+/// A read-only connection does hold the write lock for a moment: when the
+/// two copies of the WAL-index header it reads disagree, it takes the lock
+/// to read them again. So the server's own readers were enough
 /// (`writes_wait_for_readers_rereading_the_wal_index_header`).
 ///
-/// Every write transaction is begun this way, the index's too: each of its
-/// writes begins with a write and waits either way, and one that comes to
-/// read first still will.
+/// Every write transaction is begun this way, the index's too. Each of its
+/// writes begins with a write statement, so it would wait even begun
+/// deferred; begun IMMEDIATE, one changed to read first will still wait.
 pub(crate) fn write_transaction(conn: &rusqlite::Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
     rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
 }
