@@ -862,10 +862,10 @@ mod tests {
     /// moment as SQLITE_BUSY at once: the busy handler is called only while no
     /// transaction is open (`sqlite3BtreeBeginTrans`). Begun deferred, this
     /// fails within the 3 s here, with the "database is locked" CI saw, on most
-    /// runs (5 in 6 on 2 cores, every run on 4, 4 in 5 on 12, debug builds);
-    /// with no readers, it never did.
+    /// runs (5 in 6 on 2 cores, 3 in 3 on 4, 4 in 5 on 12, debug builds); with
+    /// no readers, it never did in the runs tried.
     #[test]
-    fn writes_wait_for_readers_rereading_the_wal_index() {
+    fn writes_wait_for_readers_rereading_the_wal_index_header() {
         let path = std::env::temp_dir().join(format!("sazare-busy-readers-{}.sqlite", std::process::id()));
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", path.display()));

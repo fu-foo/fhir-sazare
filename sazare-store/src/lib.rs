@@ -20,18 +20,22 @@ pub use sqlite_audit::{AuditLog, Operation};
 pub use search_executor::{SearchExecutor, V1Executor, INDEX_NOT_READY};
 pub use index_builder::{resource_text, IndexBuilder, COMPARTMENT_PARAM, INDEX_FORMAT};
 
-/// A write transaction, begun IMMEDIATE: it takes the write lock at once,
-/// waiting (`busy_timeout`) while another connection holds it. Begun deferred,
-/// a write that reads first (a delete, a compare-and-swap) opened a read
-/// transaction, and SQLite answers its upgrade to a write at once with
-/// SQLITE_BUSY, without waiting, when another connection holds the lock for a
-/// moment (a 500 "database is locked" under load): a read-only one does, when
-/// the two copies of the WAL-index header it reads disagree and it takes the
-/// lock to read them again, so the server's own readers were enough
-/// (`writes_wait_for_readers_rereading_the_wal_index`). Every write transaction
-/// is begun this way, the index's too (each of its writes now begins with a
-/// write, so it waits either way; begun so, one that comes to read first
-/// still does).
+/// A write transaction, begun IMMEDIATE: it takes the write lock first,
+/// waiting (`busy_timeout`) while another connection holds it.
+///
+/// Begun deferred, a write that reads first (a delete, a compare-and-swap)
+/// opened a read transaction, and SQLite answered its upgrade to a write with
+/// SQLITE_BUSY at once, without waiting, when another connection held the
+/// lock for a moment: a 500 "database is locked" under load.
+///
+/// A read-only connection does hold it for a moment: when the two copies of
+/// the WAL-index header it reads disagree, it takes the lock to read them
+/// again. So the server's own readers were enough
+/// (`writes_wait_for_readers_rereading_the_wal_index_header`).
+///
+/// Every write transaction is begun this way, the index's too: each of its
+/// writes begins with a write and waits either way, and one that comes to
+/// read first still will.
 pub(crate) fn write_transaction(conn: &rusqlite::Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
     rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
 }
