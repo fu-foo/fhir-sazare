@@ -9,14 +9,14 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ### Added
 - **What held the store's lock when a write answered 500 "database is locked"** (fixed
   in 0.32.7) is identified, by elimination: the server opens the store with one write
-  connection, so it was a reader, the server's or the backup's taken at the same time
-  (`sazare-server backup`, a process of its own). A read-only connection whose two
-  copies of the WAL-index header disagree (a writer is updating them) takes the write
-  lock for a moment to read them again, and a write begun deferred that had read first
-  was refused at once. A test reads through eight read-only connections while updates,
-  each reading its version first, run for 3 s, each required to have written; begun
-  deferred, it fails on most local runs with the error CI saw, and with no readers it
-  never did in the runs tried.
+  connection, so it was a reader, the server's own or that of the backup taken
+  alongside the writes (`sazare-server backup`, a process of its own). A read-only
+  connection whose two copies of the WAL-index header disagree (a writer is updating
+  them) takes the write lock for a moment to read them again, and a write begun
+  deferred that had read first was refused at once. A test reads through eight
+  read-only connections while updates, each reading its version first, run for 3 s,
+  each required to have written; begun deferred, it fails on most local runs with the
+  error CI saw, and with no readers it never did in the runs tried.
 
 ### Fixed
 - **A search index built by 0.15 or earlier (v1, used until its rebuild to v2 finishes)
