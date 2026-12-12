@@ -81,6 +81,9 @@ rule is in the change that taught it (CHANGELOG, the PR named).
 - A count of zero states what it covered, and a test is shown to fail on the defect it
   guards (break the code, watch it fail): "nothing refused by sazare alone" was once said
   of ground never tried, and a test that compared only statuses passed on a bug.
+- The dashboard's script (`sazare-server/src/dashboard.js`, in the page at `/`):
+  `node --test sazare-server/tests/dashboard.test.mjs` (the CI `dashboard` job),
+  against a page and a server of the test's own.
 - After a rebase, look for conflict markers before committing.
 
 ## Releases and compatibility

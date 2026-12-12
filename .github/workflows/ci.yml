@@ -32,6 +32,19 @@ jobs:
       - uses: actions/checkout@v4
       - run: ci/regenerate.sh "$RUNNER_TEMP/regen"
 
+  # The dashboard's script (sazare-server/src/dashboard.js) against a page and
+  # a server of the test's own: an open list and resource following writes, a
+  # page empty below its count, a panel closed meanwhile, a failed or slow
+  # reading. Node's own test runner, no packages.
+  dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test sazare-server/tests/dashboard.test.mjs
+
   # Known vulnerabilities in the dependencies (RustSec). Fails on an advisory;
   # "unmaintained" notices are shown, not failed on.
   audit:
