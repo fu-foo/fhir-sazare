@@ -31,11 +31,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   read again while the last reading still ran, one more every 5 s on a slow server.
   Closing a panel now counts as a request of its own, an unchanged list is left as
   is, a failed refresh leaves what is shown, and a refresh doesn't read again while
-  the last reading runs. Checked in headless Firefox (a script outside the repository,
-  not in CI): the dashboard of 0.32.8 asked 1,447 times in 2 s for a page of two
-  resources made unreadable, opened the closed list again, wrote the list unchanged,
-  showed the 500s, and sent 6 requests for 3 refreshes of a slow reading; it now asks
-  once, stays closed, keeps the list and what was shown, and sends 2.
+  the last reading runs. Checked in headless Firefox: the dashboard of 0.32.8 asked
+  1,447 times in 2 s for a page of two resources made unreadable, opened the closed
+  list again, wrote the list unchanged, showed the 500s, and sent 6 requests for 3
+  refreshes of a slow reading; it now asks once, stays closed, keeps the list and
+  what was shown, and sends 2. The dashboard's script is now checked in CI: it is a
+  file of its own (`src/dashboard.js`, put in the page as before), run by
+  `node --test` against a page and a server of the test's own, in a new CI job; a
+  test for each of the five, and for an open list and resource following writes.
+  On 0.32.8's script the five fail (200 requests in 200 turns for the one page); on
+  the script before 0.32.8, the following.
 
 ## 0.32.8 — 2026-12-12
 
