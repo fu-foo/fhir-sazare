@@ -65,3 +65,32 @@ pub(crate) async fn before_index_write(_id: &str) {
         }
     }
 }
+
+/// Fails the next index writes of one resource, `times` of them: the store
+/// then holds a write the index doesn't, as when the index (or a read of the
+/// store) fails.
+#[cfg(feature = "test-hooks")]
+static INDEX_FAILURES: std::sync::Mutex<Vec<(String, usize)>> = std::sync::Mutex::new(Vec::new());
+
+/// Tests: fail the next `times` index writes of the resource whose id is `id`.
+#[cfg(feature = "test-hooks")]
+pub fn fail_index_writes(id: &str, times: usize) {
+    INDEX_FAILURES.lock().unwrap().push((id.to_string(), times));
+}
+
+/// Whether this index write of the resource is to fail (a test said so).
+#[cfg_attr(not(feature = "test-hooks"), inline(always))]
+pub(crate) fn index_write_fails(_id: &str) -> bool {
+    #[cfg(feature = "test-hooks")]
+    {
+        let mut failures = INDEX_FAILURES.lock().unwrap();
+        if let Some(i) = failures.iter().position(|(id, _)| id == _id) {
+            failures[i].1 -= 1;
+            if failures[i].1 == 0 {
+                failures.remove(i);
+            }
+            return true;
+        }
+    }
+    false
+}

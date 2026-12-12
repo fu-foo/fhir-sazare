@@ -381,6 +381,9 @@ pub(super) async fn process_transaction(
                 touched.push((rt, id));
             }
         }
+        for (_, id) in &touched {
+            crate::test_hooks::before_index_write(id).await;
+        }
         let index = state.index.lock().await;
         for (resource_type, id) in touched {
             crate::handlers::index_as_stored_locked(gate, &index, state, resource_type, id);

@@ -13,6 +13,9 @@
 //! Every minute and at shutdown, with no write in flight (the write gate held
 //! exclusively), the index records the store's last change number as the
 //! point it matches ([`mark`]); the notes and the older changes are dropped.
+//! Not while a resource a write couldn't index is left ([`crate::Unindexed`]):
+//! the mark indexes those again first, and stays where it was if any still
+//! can't be.
 //! At startup, [`catch_up`] indexes again, from the store, the resources
 //! changed after that point and those the index noted since: whatever a crash
 //! cut in two is put back to what is stored.
@@ -63,13 +66,33 @@ pub async fn catch_up(state: &Arc<AppState>) -> Result<usize, String> {
 }
 
 /// Record that the index matches the store as of now. Takes the write gate
-/// exclusively for a moment (no write in flight).
+/// exclusively for a moment (no write in flight). The resources a write
+/// couldn't index ([`crate::Unindexed`]) are indexed again first; while any
+/// still can't be, the point stays where it is, with the store's changes
+/// since, so that a start after a crash indexes them again.
 pub async fn mark(state: &Arc<AppState>) -> Result<(), String> {
+    let unindexed = state.unindexed.list();
+    if !unindexed.is_empty() {
+        let gate = state.write_gate.read().await;
+        let index = state.index.lock().await;
+        for (resource_type, id) in &unindexed {
+            crate::handlers::index_as_stored_locked(&gate, &index, state, resource_type, id);
+        }
+    }
     let seq = {
         let _gate = state.write_gate.write().await;
         let index = state.index.lock().await;
         if index.is_v1() {
             return Ok(());
+        }
+        let left = state.unindexed.list();
+        if !left.is_empty() {
+            return Err(format!(
+                "{} resources could not be indexed from the store (first {}/{}); the point the index matches stays until they are",
+                left.len(),
+                left[0].0,
+                left[0].1
+            ));
         }
         let seq = state.store.change_seq().map_err(|e| e.to_string())?;
         let moved = index.synced().map_err(|e| e.to_string())? != Some(seq);

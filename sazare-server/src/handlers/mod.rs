@@ -187,17 +187,26 @@ pub(crate) async fn index_as_stored(gate: &Gate<'_>, state: &crate::AppState, re
     index_as_stored_locked(gate, &index, state, resource_type, id);
 }
 
-/// [`index_as_stored`], the index's lock held by the caller.
+/// [`index_as_stored`], the index's lock held by the caller. One that can't
+/// be done (the store unreadable, the index refusing the write) is noted in
+/// [`crate::Unindexed`], to be done again; one done is no longer.
 pub(crate) fn index_as_stored_locked(gate: &Gate<'_>, index: &SearchIndex, state: &crate::AppState, resource_type: &str, id: &str) {
-    match state.store.get(resource_type, id) {
-        Ok(Some(data)) => match serde_json::from_slice::<Value>(&data) {
-            Ok(resource) => update_search_index(gate, index, &state.search_param_registry, resource_type, id, &resource),
-            Err(e) => tracing::warn!("search index not updated for {resource_type}/{id}: stored resource unreadable: {e}"),
+    let done = match crate::test_hooks::index_write_fails(id) {
+        true => Err("failed by a test".to_string()),
+        false => match state.store.get(resource_type, id) {
+            Ok(Some(data)) => match serde_json::from_slice::<Value>(&data) {
+                Ok(resource) => update_search_index(gate, index, &state.search_param_registry, resource_type, id, &resource),
+                Err(e) => Err(format!("stored resource unreadable: {e}")),
+            },
+            Ok(None) => remove_search_index(gate, index, resource_type, id),
+            // Left as it was: a store that can't be read says nothing of the resource.
+            Err(e) => Err(e.to_string()),
         },
-        Ok(None) => remove_search_index(gate, index, resource_type, id),
-        // Left as it was: a store that can't be read says nothing of the resource.
-        Err(e) => tracing::warn!("search index not updated for {resource_type}/{id}: {e}"),
+    };
+    if let Err(e) = &done {
+        tracing::warn!("search index not updated for {resource_type}/{id} (tried again each minute): {e}");
     }
+    state.unindexed.set(resource_type, id, done.is_err());
 }
 
 /// Update search index for a resource (synchronous — must not be async).
@@ -210,25 +219,27 @@ fn update_search_index(
     resource_type: &str,
     id: &str,
     resource: &Value,
-) {
+) -> Result<(), String> {
     let indices = IndexBuilder::extract_indices_with_registry(registry, resource_type, resource);
     let text = sazare_store::resource_text(resource);
-    if let Err(e) = index.replace_resource_index(resource_type, id, &indices, &text) {
-        tracing::warn!("search index update failed for {resource_type}/{id}: {e}");
-    }
+    index.replace_resource_index(resource_type, id, &indices, &text).map_err(|e| e.to_string())
 }
 
 /// Index many resources at once (the gate held, as for
 /// `update_search_index`). Only for updates checked against the store under
 /// the same lock, as `$import` does.
-pub(crate) fn replace_search_index_many(_gate: &Gate<'_>, index: &SearchIndex, updates: &[sazare_store::IndexUpdate]) {
-    if let Err(e) = index.replace_many(updates) {
-        tracing::warn!("search index update failed for {} resources: {e}", updates.len());
+pub(crate) fn replace_search_index_many(_gate: &Gate<'_>, index: &SearchIndex, state: &crate::AppState, updates: &[sazare_store::IndexUpdate]) {
+    let done = index.replace_many(updates);
+    if let Err(e) = &done {
+        tracing::warn!("search index update failed for {} resources (tried again each minute): {e}", updates.len());
+    }
+    for u in updates {
+        state.unindexed.set(&u.resource_type, &u.resource_id, done.is_err());
     }
 }
 
 /// Remove a resource from the search index (the gate held, as for
 /// `update_search_index`).
-fn remove_search_index(_gate: &Gate<'_>, index: &SearchIndex, resource_type: &str, id: &str) {
-    let _ = index.remove_index(resource_type, id);
+fn remove_search_index(_gate: &Gate<'_>, index: &SearchIndex, resource_type: &str, id: &str) -> Result<(), String> {
+    index.remove_index(resource_type, id).map_err(|e| e.to_string())
 }

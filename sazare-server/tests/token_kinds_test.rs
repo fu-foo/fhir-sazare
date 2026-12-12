@@ -176,6 +176,7 @@ async fn state_with(key: &str) -> (Arc<AppState>, TempDir) {
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
         seen_jti: std::sync::Mutex::new(std::collections::HashMap::new()),
         resource_locks: Default::default(),
+        unindexed: Default::default(),
     });
     (state, dir)
 }

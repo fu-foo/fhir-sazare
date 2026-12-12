@@ -9,9 +9,11 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ### Behavior changes
 - **A search during a create, update or PATCH finds the resource by its old contents**
   until the write is done, as a conditional update's always did: every write now stores
-  first, then indexes (below). It found it by the new contents and returned the old
-  (a create: not at all, though the total counted it). For a moment only; the answer
-  once the write is answered is unchanged.
+  first, then indexes (below), and returns what is stored: the new contents, which
+  the search's criteria may not match (found by `family=Old`, a body whose family is
+  New). It found it by the new contents and returned the old (a create: not at all,
+  though the total counted it). For a moment only; the answer once the write is
+  answered is unchanged.
 
 ### Added
 - **What held the store's lock when a write answered 500 "database is locked"** (fixed
@@ -31,19 +33,45 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   delete and a PUT that made the resource again (it was then missing from searches), a
   conditional update or delete and an update by id, a batch's write and another, and
   the index put back after a lost compare-and-swap. Each write indexed what it had
-  written, and the two writes' store and index steps could come in different orders. A
-  restart did not put it right. Every write now writes the store, then indexes what the
-  store holds, read under the index's lock (`index_as_stored`): the last write to take
-  the lock indexes the last version stored. A write can't index its own copy any more:
-  the functions that do are private to it. `$import` indexes what it prepared where the
-  store still holds what it wrote, else what the store holds. A test pauses each kind
-  of write (a delete, a conditional delete or update, an update, a PATCH, a batch's
-  update or delete, an `$import`) between its store and index writes while another
-  write stores a later version, then searches: the index holds the later one. A delete
+  written, and the two writes' store and index steps could come in different orders.
+  Nor did a restart put it right, once the index had marked the point it matched (each
+  minute, and at a stop). Every write now writes the store, then indexes what the store
+  holds, read under the index's lock (`index_as_stored`): the last write to take the
+  lock indexes the last version stored. A write indexes only what the store holds: the
+  per-resource index helpers are private to the handlers (a rule kept by the code, not
+  enforced: the index's own methods stay public). `$import` indexes what it prepared
+  where the store still holds what it wrote, else what the store holds. A test pauses
+  each kind of write (a delete, a conditional delete or update, an update, a PATCH, a
+  batch's update or delete, a transaction, an `$import`) between its store and index
+  writes while another write stores a later version, checks that the two met (the
+  paused write still waiting when the other is answered), then searches: the index
+  holds the later one. A delete
   then a PUT, and a conditional update then an update, failed it before; reading the
   store outside the index's lock fails it for each kind but `$import`, and `$import`
-  indexing what it prepared regardless fails it for that one. The test of writes at
+  indexing what it prepared regardless fails it for that one, and a transaction indexing
+  what it read before the pause fails it for a transaction. The test of writes at
   once also searches each round's resource by its names. Reported by an outside review.
+- **A write the search index couldn't take was missing from searches until the next
+  rebuild**, even after a crash and restart: a failed write to the index, or (since the
+  index follows the store, above) a failed read of the store, was logged as a warning
+  only, and the next mark of the point the index matches (each minute, and at a stop)
+  moved past it, dropping the store's record of the change. Such a resource is now
+  noted, indexed again by the next write to it or by the next mark, and the mark doesn't
+  move past it while it is left (it says so in the log, each minute); a rebuild's switch
+  indexes it in the new generation too. A test fails a write's index step, and the
+  mark's next try: the mark leaves the point and the change where they were, and the
+  next mark indexes it. Retrying nothing, holding nothing back, or noting nothing, it
+  fails. Reported by an outside review.
+- **A batch's PUT without `ifMatch`, and a conditional update creating under its body's
+  id, answered 500 when another write to the resource came at the same moment**: each
+  wrote the version it had computed without checking it was still the next, and the
+  second write's history row clashed with the first's. The batch's PUT now writes
+  against the version it read, reading again when another write came first, as an
+  update by id does; the conditional create only while nothing is stored under the id,
+  else 409, as when the id named an existing resource. A test sends two of each at
+  once, paused between reading and writing: both batches' PUTs stored one after the
+  other, one create and one 409. Writing unchecked, each answered a 500. Reported by an
+  outside review.
 - **A search index built by 0.15 or earlier (v1, used until its rebuild to v2 finishes)
   could keep a resource's full-text key without its text** when a stop came between the
   two deletes of the resource's removal, or of clearing the index: the key was still

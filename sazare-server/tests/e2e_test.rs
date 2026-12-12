@@ -15,6 +15,11 @@ use tokio::sync::Mutex;
 
 /// Start a test server on a random port, returns (base_url, _temp_dir)
 async fn start_test_server() -> (String, TempDir) {
+    let (base, dir, _) = start_test_server_with_state().await;
+    (base, dir)
+}
+
+async fn start_test_server_with_state() -> (String, TempDir, Arc<AppState>) {
     let temp_dir = TempDir::new().unwrap();
 
     let store = SqliteStore::open(temp_dir.path().join("resources.sqlite")).unwrap();
@@ -42,9 +47,10 @@ async fn start_test_server() -> (String, TempDir) {
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
         seen_jti: std::sync::Mutex::new(std::collections::HashMap::new()),
         resource_locks: Default::default(),
+        unindexed: Default::default(),
     });
 
-    let app = build_router(state);
+    let app = build_router(state.clone());
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -58,7 +64,7 @@ async fn start_test_server() -> (String, TempDir) {
         .unwrap();
     });
 
-    (format!("http://{}", addr), temp_dir)
+    (format!("http://{}", addr), temp_dir, state)
 }
 
 /// Sink endpoint that forwards received webhook bodies to a channel.
@@ -120,6 +126,7 @@ async fn test_webhook_task_completed_fires() {
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
         seen_jti: std::sync::Mutex::new(std::collections::HashMap::new()),
         resource_locks: Default::default(),
+        unindexed: Default::default(),
     });
     let app = build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -459,6 +466,7 @@ async fn test_smart_backend_services_token_flow() {
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
         seen_jti: std::sync::Mutex::new(std::collections::HashMap::new()),
         resource_locks: Default::default(),
+        unindexed: Default::default(),
     });
     let app = build_router(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2992,6 +3000,7 @@ async fn test_the_index_follows_the_store_when_writes_meet() {
         "patch",
         "batch update",
         "batch delete",
+        "transaction",
         "import",
     ];
     for kind in kinds {
@@ -2999,13 +3008,14 @@ async fn test_the_index_follows_the_store_when_writes_meet() {
         let (by_id, by_condition) = (format!("{base}/Patient/{id}"), format!("{base}/Patient?identifier=urn:follows|{id}"));
         let r = c.put(&by_id).header("Content-Type", fhir).body(patient(&id, "First").to_string()).send().await.unwrap();
         assert_eq!(r.status(), 201, "{kind}");
-        let entry = |method: &str, body: Option<Value>| {
+        let entry_in = |kind: &str, method: &str, body: Option<Value>| {
             let mut e = json!({"request": {"method": method, "url": format!("Patient/{id}")}});
             if let Some(b) = body {
                 e["resource"] = b;
             }
-            json!({"resourceType": "Bundle", "type": "batch", "entry": [e]}).to_string()
+            json!({"resourceType": "Bundle", "type": kind, "entry": [e]}).to_string()
         };
+        let entry = |method: &str, body: Option<Value>| entry_in("batch", method, body);
         let paused = match kind {
             "delete" => c.delete(&by_id),
             "conditional delete" => c.delete(&by_condition),
@@ -3017,6 +3027,7 @@ async fn test_the_index_follows_the_store_when_writes_meet() {
                 .body(json!([{"op": "add", "path": "/name/-", "value": {"family": "Paused"}}]).to_string()),
             "batch update" => c.post(&base).header("Content-Type", fhir).body(entry("PUT", Some(patient(&id, "Paused")))),
             "batch delete" => c.post(&base).header("Content-Type", fhir).body(entry("DELETE", None)),
+            "transaction" => c.post(&base).header("Content-Type", fhir).body(entry_in("transaction", "PUT", Some(patient(&id, "Paused")))),
             _ => c.post(format!("{base}/$import")).header("Content-Type", "application/fhir+ndjson").body(format!("{}\n", patient(&id, "Paused"))),
         };
         sazare_server::test_hooks::pause_next_index_write(&id, pause);
@@ -3031,6 +3042,9 @@ async fn test_the_index_follows_the_store_when_writes_meet() {
         };
         let later = later.header("Content-Type", fhir).body(last).send().await.unwrap();
         assert!(later.status().is_success(), "{kind}: the later write answered {}", later.status());
+        // They met: the later write was stored while the paused one waited
+        // (else this passes on a defect it guards, with a late later write).
+        assert!(!paused.is_finished(), "{kind}: the paused write was done before the later one was answered: they didn't meet");
         let paused = paused.await.unwrap().unwrap();
         assert!(paused.status().is_success(), "{kind}: the paused write answered {}", paused.status());
         let b: Value = c.get(&by_id).send().await.unwrap().json().await.unwrap();
@@ -3041,6 +3055,97 @@ async fn test_the_index_follows_the_store_when_writes_meet() {
             "{kind}: the index holds what the store holds"
         );
     }
+}
+
+/// A write the index couldn't take (a read of the store or the index's write
+/// failed) is indexed again by the next mark, which doesn't move the point the
+/// index matches past it until it is: a crash meanwhile finds it again by the
+/// store's changes. (It was a warning only, and the mark moved past it,
+/// forgetting the changes: missing until a rebuild.)
+#[tokio::test]
+async fn test_a_write_the_index_missed_is_indexed_again() {
+    let (base, _dir, state) = start_test_server_with_state().await;
+    let c = reqwest::Client::new();
+    let id = "missed";
+    let put = |family: &str| {
+        c.put(format!("{base}/Patient/{id}"))
+            .header("Content-Type", "application/fhir+json")
+            .body(json!({"resourceType": "Patient", "id": id, "name": [{"family": family}]}).to_string())
+            .send()
+    };
+    let found = |family: &str| {
+        let (c, url) = (c.clone(), format!("{base}/Patient?_id={id}&family={family}"));
+        async move {
+            let s: Value = c.get(url).send().await.unwrap().json().await.unwrap();
+            s["total"].as_u64().unwrap()
+        }
+    };
+    assert_eq!(put("First").await.unwrap().status(), 201);
+    sazare_server::consistency::mark(&state).await.unwrap();
+    let synced = state.index.lock().await.synced().unwrap();
+
+    // Its index write fails, and the next one (the mark's) too.
+    sazare_server::test_hooks::fail_index_writes(id, 2);
+    assert_eq!(put("Second").await.unwrap().status(), 200);
+    assert_eq!((found("Second").await, found("First").await), (0, 1), "the index missed the write");
+    assert!(sazare_server::consistency::mark(&state).await.is_err(), "a mark with a resource left unindexed says so");
+    assert_eq!(state.index.lock().await.synced().unwrap(), synced, "the point stays before the missed write");
+    let changed = state.store.changed_since(synced.unwrap()).unwrap();
+    assert!(changed.contains(&("Patient".to_string(), id.to_string())), "the store's change is kept: {changed:?}");
+    assert_eq!(found("Second").await, 0);
+
+    // The next mark indexes it, then moves on.
+    sazare_server::consistency::mark(&state).await.unwrap();
+    assert_eq!((found("Second").await, found("First").await), (1, 0), "indexed again from the store");
+    assert_ne!(state.index.lock().await.synced().unwrap(), synced);
+    assert!(state.unindexed.list().is_empty());
+}
+
+/// A batch's PUT without `ifMatch`, and a conditional update creating under
+/// its body's id, write against the version they read (compare-and-swap):
+/// two at once to one resource, the batch's second reads again and writes
+/// the next version, the second create is refused as one naming an existing
+/// resource (409). Each wrote unchecked, and the second's history row
+/// clashed with the first's: a 500.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_batch_puts_and_conditional_creates_at_once() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    let fhir = "application/fhir+json";
+    let patient = |id: &str, family: &str| {
+        json!({"resourceType": "Patient", "id": id, "identifier": [{"system": "urn:clash", "value": id}],
+            "name": [{"family": family}]})
+    };
+    // Both read the version before either writes.
+    sazare_server::test_hooks::pause_writes_to("clash-", std::time::Duration::from_millis(300));
+
+    let id = "clash-batch";
+    let r = c.put(format!("{base}/Patient/{id}")).header("Content-Type", fhir).body(patient(id, "First").to_string()).send().await.unwrap();
+    assert_eq!(r.status(), 201);
+    let batch = |family: &str| {
+        let b = json!({"resourceType": "Bundle", "type": "batch", "entry": [
+            {"request": {"method": "PUT", "url": format!("Patient/{id}")}, "resource": patient(id, family)}]});
+        c.post(&base).header("Content-Type", fhir).body(b.to_string()).send()
+    };
+    let (a, b) = tokio::join!(batch("A"), batch("B"));
+    for r in [a, b] {
+        let r: Value = r.unwrap().json().await.unwrap();
+        assert_eq!(r["entry"][0]["response"]["status"], "200 OK", "{r}");
+    }
+    let now: Value = c.get(format!("{base}/Patient/{id}")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(now["meta"]["versionId"], "3", "both stored, one after the other: {now}");
+
+    let id = "clash-cond";
+    let create = || {
+        c.put(format!("{base}/Patient?identifier=urn:clash|{id}"))
+            .header("Content-Type", fhir)
+            .body(patient(id, "Created").to_string())
+            .send()
+    };
+    let (a, b) = tokio::join!(create(), create());
+    let mut statuses = [a.unwrap().status().as_u16(), b.unwrap().status().as_u16()];
+    statuses.sort();
+    assert_eq!(statuses, [201, 409], "one creates, the other is refused");
 }
 
 /// A PUT's body carries the URL's id (http.html, update: no id, or another, is
