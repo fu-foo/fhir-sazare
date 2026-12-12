@@ -4,6 +4,26 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Fixed
+- **The dashboard's list asked for one page again and again, without end** (0.32.8),
+  when its count was above what the page held: a stored resource that isn't readable
+  JSON, or a search index apart from the store. A page found empty went to the last
+  page there is, which was the same page. It now goes back only to an earlier page.
+  Also from the review of that change: a list closed by Back was opened again by a
+  refresh's reading of an emptied page; each refresh wrote the list again, unchanged,
+  clearing a selection and moving the row under the pointer; a refresh whose reading
+  failed (a 500) replaced the list or the resource shown with the error; and a refresh
+  read again while the last reading still ran, one more every 5 s on a slow server.
+  Closing a panel now counts as a request of its own, an unchanged list is left as
+  is, a failed refresh leaves what is shown, and a refresh doesn't read again while
+  the last reading runs. Checked in headless Firefox (a script outside the repository,
+  not in CI): the dashboard of 0.32.8 asked 1,447 times in 2 s for a page of two
+  resources made unreadable, opened the closed list again, wrote the list unchanged,
+  showed the 500s, and sent 6 requests for 3 refreshes of a slow reading; it now asks
+  once, stays closed, keeps the list and what was shown, and sends 2.
+
 ## 0.32.8 — 2026-12-12
 
 ### Behavior changes
@@ -86,8 +106,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   contents, or, deleted, a note saying so above what it last held. Checked in headless
   Firefox: a delete leaves the open list and its count, an emptied second page goes
   back to the first, an update shows, a delete is noted. The dashboard as it was fails
-  the list's checks, and without reading the resource again, the resource's (no
-  browser runs in CI).
+  the list's checks, and without reading the resource again, the resource's. These
+  checks are a script outside the repository, not in CI: no browser runs there
+  (reworded in NEXT; 0.32.8 said "the resource's (no browser runs in CI)").
 
 ## 0.32.7 — 2026-12-11
 

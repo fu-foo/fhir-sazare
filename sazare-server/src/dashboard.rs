@@ -481,8 +481,14 @@ async function refresh() {
 
     // An open list or resource follows the store too (a write or a delete
     // since it was opened), without a click.
-    if (isOpen('resource-list') && currentType) showResourceList(currentType, currentOffset, true);
-    if (isOpen('resource-detail') && detailType) showResource(detailType, detailId, true);
+    if (isOpen('resource-list') && currentType && !listBusy) {
+      listBusy = true;
+      showResourceList(currentType, currentOffset, true).finally(() => { listBusy = false; });
+    }
+    if (isOpen('resource-detail') && detailType && !detailBusy) {
+      detailBusy = true;
+      showResource(detailType, detailId, true).finally(() => { detailBusy = false; });
+    }
   } catch (err) {
     noteEl.textContent = t('footer.fetchFailed') + ': ' + err.message + ' (' + new Date().toLocaleTimeString() + ')';
   }
@@ -552,45 +558,62 @@ async function runSearch() {
 let currentType = '';
 let currentOffset = 0;
 const PAGE_SIZE = 20;
-// Each list or detail shown counts one up: an answer to an earlier request
-// (a refresh, a click before) is not shown over a later one.
+// Each list or detail shown, or closed, counts one up: an answer to an
+// earlier request (a refresh, a click before) is not shown over a later one,
+// nor opens again a panel closed since.
 let listShown = 0;
 let detailShown = 0;
+// A refresh's reading again still running: the next refresh doesn't add
+// another (a slow server would otherwise get one more every 5 s).
+let listBusy = false;
+let detailBusy = false;
+let listHtml = '';
 
 function isOpen(id) {
   return !document.getElementById(id).classList.contains('hidden');
 }
 
 // `quiet`: the auto-refresh reading an open list again (a resource written or
-// deleted meanwhile), with no "Loading" in between and the detail left as is.
+// deleted meanwhile): no "Loading" in between, the detail left as is, and
+// what is shown kept when nothing changed or the reading failed.
 async function showResourceList(type, offset, quiet) {
   const shown = ++listShown;
   currentType = type;
   currentOffset = offset || 0;
-  document.getElementById('resource-list-title').textContent = type;
-  document.getElementById('resource-list').classList.remove('hidden');
 
   const body = document.getElementById('resource-list-body');
+  const pag = document.getElementById('resource-list-pagination');
   if (!quiet) {
+    listHtml = '';
+    document.getElementById('resource-list-title').textContent = type;
+    document.getElementById('resource-list').classList.remove('hidden');
     document.getElementById('resource-detail').classList.add('hidden');
     body.innerHTML = '<tr><td colspan="3" style="color:#bbb">' + t('list.loading') + '</td></tr>';
+    pag.innerHTML = '';
   }
 
   try {
     const res = await fetch('/$browse/' + encodeURIComponent(type) + '?_count=' + PAGE_SIZE + '&_offset=' + currentOffset, { cache: 'no-store' });
+    if (shown !== listShown) return;
+    if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     if (shown !== listShown) return;
     const entries = data.entries || [];
     const total = data.total || 0;
-    // A page emptied by deletes: the last page there still is.
-    if (entries.length === 0 && currentOffset > 0 && total > 0) {
-      return showResourceList(type, Math.floor((total - 1) / PAGE_SIZE) * PAGE_SIZE, quiet);
+    // A page emptied by deletes: the last page there still is. Only an
+    // earlier one: the count (the store's) and the page (searched, then
+    // read) can disagree, and the same page would be asked for again and
+    // again.
+    const last = Math.floor((total - 1) / PAGE_SIZE) * PAGE_SIZE;
+    if (entries.length === 0 && currentOffset > 0 && total > 0 && last < currentOffset) {
+      return showResourceList(type, last, quiet);
     }
 
+    let rows;
     if (entries.length === 0) {
-      body.innerHTML = '<tr><td colspan="3" style="color:#bbb">' + t('list.none') + '</td></tr>';
+      rows = '<tr><td colspan="3" style="color:#bbb">' + t('list.none') + '</td></tr>';
     } else {
-      body.innerHTML = entries.map(e => {
+      rows = entries.map(e => {
         const id = e.id || '-';
         const updated = e.lastUpdated ? new Date(e.lastUpdated).toLocaleString() : '-';
         const summary = getSummary(e.resource);
@@ -600,14 +623,18 @@ async function showResourceList(type, offset, quiet) {
     }
 
     // Pagination
-    const pag = document.getElementById('resource-list-pagination');
     const showing = Math.min(currentOffset + PAGE_SIZE, total);
-    pag.innerHTML =
+    const pages =
       '<button ' + (currentOffset === 0 ? 'disabled' : 'data-list-type="' + esc(type) + '" data-offset="' + (currentOffset - PAGE_SIZE) + '"') + '>' + t('list.prev') + '</button>' +
       '<span>' + (currentOffset + 1) + '–' + showing + ' ' + t('list.of') + ' ' + esc(total) + '</span>' +
       '<button ' + (currentOffset + PAGE_SIZE >= total ? 'disabled' : 'data-list-type="' + esc(type) + '" data-offset="' + (currentOffset + PAGE_SIZE) + '"') + '>' + t('list.next') + '</button>';
+    // Unchanged: left as is (a selection, the row under the pointer).
+    if (rows + pages === listHtml) return;
+    listHtml = rows + pages;
+    body.innerHTML = rows;
+    pag.innerHTML = pages;
   } catch (err) {
-    if (shown !== listShown) return;
+    if (shown !== listShown || quiet) return;
     body.innerHTML = '<tr><td colspan="3" style="color:#c00">Error: ' + esc(err.message) + '</td></tr>';
   }
 }
@@ -654,7 +681,7 @@ let detailId = '';
 let detailText = '';
 
 // `quiet`: the auto-refresh reading an open resource again; deleted, it is
-// said so above what was last shown.
+// said so above what was last shown; failing, what is shown stays.
 async function showResource(type, id, quiet) {
   const shown = ++detailShown;
   const pre = document.getElementById('resource-detail-json');
@@ -673,18 +700,21 @@ async function showResource(type, id, quiet) {
   try {
     const res = await fetch('/$browse/' + encodeURIComponent(type) + '/' + encodeURIComponent(id), { cache: 'no-store' });
     if (shown !== detailShown) return;
-    if (res.status === 404) {
-      if (quiet && detailText) {
-        gone.classList.remove('hidden');
-        return;
-      }
+    if (quiet && res.status === 404 && detailText) {
+      gone.classList.remove('hidden');
+      return;
     }
+    if (quiet && !res.ok) return;
     const text = await res.text();
     if (shown !== detailShown) return;
+    if (text === detailText) {
+      gone.classList.add('hidden');
+      return;
+    }
+    const html = highlightJson(JSON.parse(text), 0);
     gone.classList.add('hidden');
-    if (text === detailText) return;
     detailText = text;
-    pre.innerHTML = highlightJson(JSON.parse(text), 0);
+    pre.innerHTML = html;
   } catch (err) {
     if (shown !== detailShown || quiet) return;
     pre.textContent = 'Error: ' + err.message;
@@ -692,10 +722,12 @@ async function showResource(type, id, quiet) {
 }
 
 function hideResourceList() {
+  listShown++;
   document.getElementById('resource-list').classList.add('hidden');
 }
 
 function hideResourceDetail() {
+  detailShown++;
   document.getElementById('resource-detail').classList.add('hidden');
 }
 
