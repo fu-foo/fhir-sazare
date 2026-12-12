@@ -36,7 +36,8 @@ pub use index_builder::{resource_text, IndexBuilder, COMPARTMENT_PARAM, INDEX_FO
 ///
 /// Every write transaction is begun this way, the index's too, whatever its
 /// first statement: some of the index's read first (the v1 index's full
-/// text looks its key up before it deletes).
+/// text looks its key up before it deletes). A statement run on its own,
+/// outside one, waits anyway: nothing is open before it.
 pub(crate) fn write_transaction(conn: &rusqlite::Connection) -> rusqlite::Result<rusqlite::Transaction<'_>> {
     rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
 }

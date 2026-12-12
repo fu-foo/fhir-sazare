@@ -9,13 +9,14 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ### Added
 - **What held the store's lock when a write answered 500 "database is locked"** (fixed
   in 0.32.7) is identified, by elimination: the server opens the store with one write
-  connection, so it was one of the server's readers. A
-  read-only connection whose two copies of the WAL-index header disagree (a writer is
-  updating them) takes the write lock for a moment to read them again, and a write
-  begun deferred that had read first was refused at once. A test reads through eight
-  read-only connections while updates, each reading its version first, run for 3 s,
-  each required to have written; begun deferred, it fails on most local runs with the
-  error CI saw, and with no readers it never did in the runs tried.
+  connection, so it was a reader, the server's or the backup's taken at the same time
+  (`sazare-server backup`, a process of its own). A read-only connection whose two
+  copies of the WAL-index header disagree (a writer is updating them) takes the write
+  lock for a moment to read them again, and a write begun deferred that had read first
+  was refused at once. A test reads through eight read-only connections while updates,
+  each reading its version first, run for 3 s, each required to have written; begun
+  deferred, it fails on most local runs with the error CI saw, and with no readers it
+  never did in the runs tried.
 
 ## 0.32.7 — 2026-12-11
 
@@ -102,9 +103,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   of its own and each required to have written; begun deferred, all but the plain
   write (which writes first) fail as in CI. The index's writes each began with a write,
   and waited already, all but the v1 index's full text, which looks its key up first
-  (corrected in NEXT; 0.32.7 said all of them). A conditional update that creates
-  writes first too. A write answered 500 is logged with how long the request took,
-  waits for the write gate and locks included.
+  (corrected in NEXT; 0.32.7 said "The index's writes each began with a write"). A
+  conditional update that creates writes first too. A write answered 500 is logged with
+  how long the request took, waits for the write gate and locks included.
 
 ### Changed
 - Every write of a resource to the search index takes the write gate (held shared) as an
