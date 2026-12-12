@@ -4,7 +4,7 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
-## Unreleased
+## 0.32.8 — 2026-12-12
 
 ### Behavior changes
 - **A search during a create, update or PATCH finds the resource by its old contents**
@@ -174,7 +174,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   of its own and each required to have written; begun deferred, all but the plain
   write (which writes first) fail as in CI. The index's writes each began with a write,
   and waited already, all but the v1 index's full text, which looks its key up first
-  (corrected in NEXT; 0.32.7 said "The index's writes each began with a write"). A
+  (corrected in 0.32.8; 0.32.7 said "The index's writes each began with a write"). A
   conditional update that creates writes first too. A write answered 500 is logged with
   how long the request took, waits for the write gate and locks included.
 

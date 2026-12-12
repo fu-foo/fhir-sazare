@@ -48,6 +48,14 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.32.8
+
+- **Nothing on disk changes from 0.32.7.**
+- A search during a create, update or PATCH finds the resource by its old contents until
+  the write is done (it found it by the new ones and returned the old): every write now
+  stores, then indexes what the store holds. The answer once the write is answered is
+  unchanged.
+
 ### To 0.32.7
 
 - **Nothing on disk changes from 0.32.6.**
