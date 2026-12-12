@@ -2932,6 +2932,22 @@ async fn test_writes_at_once_to_one_resource_lose_none() {
                 };
                 assert_eq!(names, expected, "{first}/{second}: version {version}, by a {kind} of {family}");
             }
+            // The index holds the last version: found by each of its names, and
+            // by none only an earlier version had. (Not shown to fail alone: the
+            // writes here meet at the compare-and-swap, and rarely between a
+            // write's store and index writes, even paused there; an index written
+            // from what a write had, not from the store, passed it.
+            // test_the_index_follows_the_store_when_writes_meet pauses one write
+            // there, and fails on that.)
+            let current = names_at(1 + n).await;
+            let mut earlier = Vec::new();
+            for version in 1..=n {
+                earlier.extend(names_at(version).await.into_iter().filter(|f| !current.contains(f)));
+            }
+            for (family, want) in current.iter().map(|f| (f, 1)).chain(earlier.iter().map(|f| (f, 0))) {
+                let s: Value = c.get(format!("{base}/Patient?_id={id}&family={family}")).send().await.unwrap().json().await.unwrap();
+                assert_eq!(s["total"], want, "{first}/{second}: the index, searched by {family} (last version's: {current:?})");
+            }
         }
     }
     // How often a write lost the race (else this tests little): each kind made
@@ -2939,6 +2955,91 @@ async fn test_writes_at_once_to_one_resource_lose_none() {
     eprintln!("lost the race, of {} each: {lost:?}", AT_ONCE * ROUNDS);
     for kinds in rounds.into_iter().filter(|kinds| *kinds != ("patch", "patch")) {
         assert!(lost.get(&kinds).copied().unwrap_or(0) > 0, "{kinds:?}: no write lost a race in {ROUNDS} rounds");
+    }
+}
+
+/// The index holds what the store holds, also when writes to one resource
+/// meet between a write to the store and its write to the index: each write
+/// indexes what the store holds once it has the index. A write paused there,
+/// of each kind, while another stores a later version: the index then holds
+/// the later one. (Each writing its own copy, a delete then a PUT left the
+/// resource out of searches, and a conditional update then an update left it
+/// found by the conditional update's contents, until a rebuild.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn test_the_index_follows_the_store_when_writes_meet() {
+    let (base, _dir) = start_test_server().await;
+    let c = reqwest::Client::new();
+    let found = |id: &str, family: &str| {
+        let (c, url) = (c.clone(), format!("{base}/Patient?_id={id}&family={family}"));
+        async move {
+            let s: Value = c.get(url).send().await.unwrap().json().await.unwrap();
+            s["total"].as_u64().unwrap()
+        }
+    };
+    let patient = |id: &str, family: &str| {
+        json!({"resourceType": "Patient", "id": id, "identifier": [{"system": "urn:follows", "value": id}],
+            "name": [{"family": family}]})
+    };
+    let fhir = "application/fhir+json";
+    let pause = std::time::Duration::from_millis(500);
+    let between = std::time::Duration::from_millis(150);
+    // Each kind of write, paused between its store and index writes.
+    let kinds = [
+        "delete",
+        "conditional delete",
+        "conditional update",
+        "update",
+        "patch",
+        "batch update",
+        "batch delete",
+        "import",
+    ];
+    for kind in kinds {
+        let id = format!("follows-{}", kind.replace(' ', "-"));
+        let (by_id, by_condition) = (format!("{base}/Patient/{id}"), format!("{base}/Patient?identifier=urn:follows|{id}"));
+        let r = c.put(&by_id).header("Content-Type", fhir).body(patient(&id, "First").to_string()).send().await.unwrap();
+        assert_eq!(r.status(), 201, "{kind}");
+        let entry = |method: &str, body: Option<Value>| {
+            let mut e = json!({"request": {"method": method, "url": format!("Patient/{id}")}});
+            if let Some(b) = body {
+                e["resource"] = b;
+            }
+            json!({"resourceType": "Bundle", "type": "batch", "entry": [e]}).to_string()
+        };
+        let paused = match kind {
+            "delete" => c.delete(&by_id),
+            "conditional delete" => c.delete(&by_condition),
+            "conditional update" => c.put(&by_condition).header("Content-Type", fhir).body(patient(&id, "Paused").to_string()),
+            "update" => c.put(&by_id).header("Content-Type", fhir).body(patient(&id, "Paused").to_string()),
+            "patch" => c
+                .patch(&by_id)
+                .header("Content-Type", "application/json-patch+json")
+                .body(json!([{"op": "add", "path": "/name/-", "value": {"family": "Paused"}}]).to_string()),
+            "batch update" => c.post(&base).header("Content-Type", fhir).body(entry("PUT", Some(patient(&id, "Paused")))),
+            "batch delete" => c.post(&base).header("Content-Type", fhir).body(entry("DELETE", None)),
+            _ => c.post(format!("{base}/$import")).header("Content-Type", "application/fhir+ndjson").body(format!("{}\n", patient(&id, "Paused"))),
+        };
+        sazare_server::test_hooks::pause_next_index_write(&id, pause);
+        let paused = tokio::spawn(paused.send());
+        tokio::time::sleep(between).await;
+        // The later write: by id, or by its condition where the paused write
+        // holds the resource by id (an update or PATCH by id, one at a time).
+        let last = patient(&id, "Last").to_string();
+        let later = match kind {
+            "update" | "patch" => c.put(&by_condition),
+            _ => c.put(&by_id),
+        };
+        let later = later.header("Content-Type", fhir).body(last).send().await.unwrap();
+        assert!(later.status().is_success(), "{kind}: the later write answered {}", later.status());
+        let paused = paused.await.unwrap().unwrap();
+        assert!(paused.status().is_success(), "{kind}: the paused write answered {}", paused.status());
+        let b: Value = c.get(&by_id).send().await.unwrap().json().await.unwrap();
+        assert_eq!(b["name"], json!([{"family": "Last"}]), "{kind}: the later write is stored last: {b}");
+        assert_eq!(
+            (found(&id, "Last").await, found(&id, "Paused").await, found(&id, "First").await),
+            (1, 0, 0),
+            "{kind}: the index holds what the store holds"
+        );
     }
 }
 

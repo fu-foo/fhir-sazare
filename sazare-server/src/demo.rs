@@ -218,16 +218,7 @@ async fn load_resources_into(state: &AppState, resources: &[Value]) -> (usize, V
             continue;
         }
 
-        {
-            let index = state.index.lock().await;
-            crate::handlers::update_search_index(
-                &gate, &index,
-                &state.search_param_registry,
-                &rt,
-                &id,
-                &stored,
-            );
-        }
+        crate::handlers::index_as_stored(&gate, state, &rt, &id).await;
         loaded += 1;
     }
 

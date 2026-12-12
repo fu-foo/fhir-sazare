@@ -174,17 +174,7 @@ async fn process_batch_entry(
                 .put_with_version(&entry.resource_type, &id, &version_id, &data, "POST")
             {
                 Ok(()) => {
-                    // Index
-                    {
-                        let idx = state.index.lock().await;
-                        crate::handlers::update_search_index(
-                            gate, &idx,
-                            &state.search_param_registry,
-                            &entry.resource_type,
-                            &id,
-                            resource,
-                        );
-                    }
+                    crate::handlers::index_as_stored(gate, state, &entry.resource_type, &id).await;
 
                     notify_change(state, &entry.resource_type, &id, resource);
                     json!({
@@ -272,17 +262,7 @@ async fn process_batch_entry(
             };
             match written {
                 Ok(()) => {
-                    // Re-index
-                    {
-                        let idx = state.index.lock().await;
-                        crate::handlers::update_search_index(
-                            gate, &idx,
-                            &state.search_param_registry,
-                            &entry.resource_type,
-                            &id,
-                            resource,
-                        );
-                    }
+                    crate::handlers::index_as_stored(gate, state, &entry.resource_type, &id).await;
 
                     notify_change(state, &entry.resource_type, &id, resource);
                     let status = if is_create {
@@ -329,9 +309,7 @@ async fn process_batch_entry(
             }
             match state.store.delete(&entry.resource_type, &id) {
                 Ok(_) => {
-                    // Remove indices
-                    let idx = state.index.lock().await;
-                    crate::handlers::remove_search_index(gate, &idx, &entry.resource_type, &id);
+                    crate::handlers::index_as_stored(gate, state, &entry.resource_type, &id).await;
 
                     json!({
                         "response": { "status": "204 No Content" }
