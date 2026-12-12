@@ -76,12 +76,20 @@ jobs:
           for _ in $(seq 120); do
             curl -sf http://localhost/hl7validatorapi/validator/version && break; sleep 5
           done
+          for _ in $(seq 60); do
+            docker compose -f docker-compose.background.yml exec -T redis redis-cli ping | grep -q PONG && break; sleep 1
+          done
           gem install foreman
           nohup bundle exec inferno start > "$RUNNER_TEMP/inferno-app.log" 2>&1 &
           for _ in $(seq 120); do
             curl -sf -o /dev/null http://localhost:4567/api/test_suites && break; sleep 2
           done
-          curl -sf -o /dev/null http://localhost:4567/api/test_suites
+          if ! curl -sf -o /dev/null http://localhost:4567/api/test_suites; then
+            echo "::group::first errors"
+            grep -n -v -E '\|\s+from ' "$RUNNER_TEMP/inferno-app.log" | head -60
+            echo "::endgroup::"
+            exit 1
+          fi
 
       - name: FHIR API group, then the FHIR API parts of Granular Scopes 1 and 2
         working-directory: ${{ runner.temp }}/us-core-test-kit
@@ -105,3 +113,11 @@ jobs:
         run: |
           tail -40 "$RUNNER_TEMP/sazare/server.log" || true
           tail -60 "$RUNNER_TEMP/inferno-app.log" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inferno-granular-logs
+          path: |
+            ${{ runner.temp }}/inferno-app.log
+            ${{ runner.temp }}/sazare/server.log
+            ${{ runner.temp }}/granular/granular_expected.json
