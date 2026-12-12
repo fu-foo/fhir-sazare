@@ -78,6 +78,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   counted as text, and never found. Both deletes are now one transaction. A test
   refuses the key's delete and checks that the text is still there and found; deleted
   apart, the text was gone with its key left.
+- **The dashboard's open list of a type, and an open resource, didn't follow writes
+  made after they were opened**: the auto-refresh (every 5 s) updated the counts and the
+  activity only, so a deleted resource stayed listed until the list was opened again,
+  while the count went down. Each refresh now reads the open list again (the same
+  page; one emptied by deletes, the last page there is), and the open resource: its new
+  contents, or, deleted, a note saying so above what it last held. Checked in headless
+  Firefox: a delete leaves the open list and its count, an emptied second page goes
+  back to the first, an update shows, a delete is noted. The dashboard as it was fails
+  the list's checks, and without reading the resource again, the resource's (no
+  browser runs in CI).
 
 ## 0.32.7 — 2026-12-11
 

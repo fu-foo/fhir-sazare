@@ -200,6 +200,7 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
   .stat .num { font-size: 28px; font-weight: 700; color: #2c3e50; }
   .stat .label { font-size: 12px; color: #95a5a6; margin-top: 2px; }
   .hidden { display: none; }
+  .gone-note { background: #f8d7da; color: #721c24; padding: 8px 12px; border-radius: 4px; font-size: 13px; margin: 0 0 8px; }
   .back-btn { background: none; border: 1px solid #ddd; border-radius: 4px; padding: 4px 12px;
               cursor: pointer; font-size: 13px; color: #555; margin-right: 12px; }
   .back-btn:hover { background: #f0f0f0; }
@@ -334,6 +335,7 @@ const DASHBOARD_HTML: &str = r##"<!DOCTYPE html>
       <button class="back-btn" data-i18n="detail.back" onclick="hideResourceDetail()">&larr; Back</button>
       <h2 id="resource-detail-title">Resource</h2>
     </div>
+    <p class="gone-note hidden" id="resource-detail-gone" data-i18n="detail.gone">Deleted: no longer stored. Last seen:</p>
     <pre class="json-view" id="resource-detail-json"></pre>
   </div>
 
@@ -407,7 +409,7 @@ const I18N = {
     "list.back": "← Back", "list.id": "ID", "list.updated": "Last Updated", "list.summary": "Summary",
     "list.loading": "Loading...", "list.none": "No resources",
     "list.prev": "← Prev", "list.next": "Next →", "list.of": "of",
-    "detail.back": "← Back",
+    "detail.back": "← Back", "detail.gone": "Deleted: no longer stored. Last seen:",
     "footer.auto": "Auto-refreshes every 5 seconds", "footer.updated": "Last updated:",
     "footer.fetchError": "Fetch error", "footer.fetchFailed": "Fetch failed"
   }
@@ -476,6 +478,11 @@ async function refresh() {
     }
 
     noteEl.textContent = t('footer.updated') + ' ' + new Date().toLocaleTimeString();
+
+    // An open list or resource follows the store too (a write or a delete
+    // since it was opened), without a click.
+    if (isOpen('resource-list') && currentType) showResourceList(currentType, currentOffset, true);
+    if (isOpen('resource-detail') && detailType) showResource(detailType, detailId, true);
   } catch (err) {
     noteEl.textContent = t('footer.fetchFailed') + ': ' + err.message + ' (' + new Date().toLocaleTimeString() + ')';
   }
@@ -545,22 +552,40 @@ async function runSearch() {
 let currentType = '';
 let currentOffset = 0;
 const PAGE_SIZE = 20;
+// Each list or detail shown counts one up: an answer to an earlier request
+// (a refresh, a click before) is not shown over a later one.
+let listShown = 0;
+let detailShown = 0;
 
-async function showResourceList(type, offset) {
+function isOpen(id) {
+  return !document.getElementById(id).classList.contains('hidden');
+}
+
+// `quiet`: the auto-refresh reading an open list again (a resource written or
+// deleted meanwhile), with no "Loading" in between and the detail left as is.
+async function showResourceList(type, offset, quiet) {
+  const shown = ++listShown;
   currentType = type;
   currentOffset = offset || 0;
   document.getElementById('resource-list-title').textContent = type;
   document.getElementById('resource-list').classList.remove('hidden');
-  document.getElementById('resource-detail').classList.add('hidden');
 
   const body = document.getElementById('resource-list-body');
-  body.innerHTML = '<tr><td colspan="3" style="color:#bbb">' + t('list.loading') + '</td></tr>';
+  if (!quiet) {
+    document.getElementById('resource-detail').classList.add('hidden');
+    body.innerHTML = '<tr><td colspan="3" style="color:#bbb">' + t('list.loading') + '</td></tr>';
+  }
 
   try {
-    const res = await fetch('/$browse/' + encodeURIComponent(type) + '?_count=' + PAGE_SIZE + '&_offset=' + currentOffset);
+    const res = await fetch('/$browse/' + encodeURIComponent(type) + '?_count=' + PAGE_SIZE + '&_offset=' + currentOffset, { cache: 'no-store' });
     const data = await res.json();
+    if (shown !== listShown) return;
     const entries = data.entries || [];
     const total = data.total || 0;
+    // A page emptied by deletes: the last page there still is.
+    if (entries.length === 0 && currentOffset > 0 && total > 0) {
+      return showResourceList(type, Math.floor((total - 1) / PAGE_SIZE) * PAGE_SIZE, quiet);
+    }
 
     if (entries.length === 0) {
       body.innerHTML = '<tr><td colspan="3" style="color:#bbb">' + t('list.none') + '</td></tr>';
@@ -582,6 +607,7 @@ async function showResourceList(type, offset) {
       '<span>' + (currentOffset + 1) + '–' + showing + ' ' + t('list.of') + ' ' + esc(total) + '</span>' +
       '<button ' + (currentOffset + PAGE_SIZE >= total ? 'disabled' : 'data-list-type="' + esc(type) + '" data-offset="' + (currentOffset + PAGE_SIZE) + '"') + '>' + t('list.next') + '</button>';
   } catch (err) {
+    if (shown !== listShown) return;
     body.innerHTML = '<tr><td colspan="3" style="color:#c00">Error: ' + esc(err.message) + '</td></tr>';
   }
 }
@@ -623,18 +649,44 @@ function highlightJson(obj, indent) {
   return '<span class="jp">{</span>\n' + entries.join('<span class="jp">,</span>\n') + '\n' + pad + '<span class="jp">}</span>';
 }
 
-async function showResource(type, id) {
-  document.getElementById('resource-detail-title').textContent = type + '/' + id;
-  document.getElementById('resource-detail').classList.remove('hidden');
+let detailType = '';
+let detailId = '';
+let detailText = '';
+
+// `quiet`: the auto-refresh reading an open resource again; deleted, it is
+// said so above what was last shown.
+async function showResource(type, id, quiet) {
+  const shown = ++detailShown;
   const pre = document.getElementById('resource-detail-json');
-  pre.textContent = t('list.loading');
-  document.getElementById('resource-detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const gone = document.getElementById('resource-detail-gone');
+  if (!quiet) {
+    detailType = type;
+    detailId = id;
+    detailText = '';
+    document.getElementById('resource-detail-title').textContent = type + '/' + id;
+    document.getElementById('resource-detail').classList.remove('hidden');
+    gone.classList.add('hidden');
+    pre.textContent = t('list.loading');
+    document.getElementById('resource-detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 
   try {
-    const res = await fetch('/$browse/' + encodeURIComponent(type) + '/' + encodeURIComponent(id));
-    const data = await res.json();
-    pre.innerHTML = highlightJson(data, 0);
+    const res = await fetch('/$browse/' + encodeURIComponent(type) + '/' + encodeURIComponent(id), { cache: 'no-store' });
+    if (shown !== detailShown) return;
+    if (res.status === 404) {
+      if (quiet && detailText) {
+        gone.classList.remove('hidden');
+        return;
+      }
+    }
+    const text = await res.text();
+    if (shown !== detailShown) return;
+    gone.classList.add('hidden');
+    if (text === detailText) return;
+    detailText = text;
+    pre.innerHTML = highlightJson(JSON.parse(text), 0);
   } catch (err) {
+    if (shown !== detailShown || quiet) return;
     pre.textContent = 'Error: ' + err.message;
   }
 }
