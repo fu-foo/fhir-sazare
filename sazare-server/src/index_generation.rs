@@ -223,26 +223,55 @@ impl RebuildStatus {
 }
 
 /// Re-index `ids` in `index` from the store (removing those that are gone).
-fn replay(state: &AppState, index: &SearchIndex, ids: Vec<(String, String)>) {
+/// Returns those it couldn't: the store unreadable, or the index refusing the
+/// write. Left as they were in `index`, to be replayed again (a store that
+/// can't be read says nothing of the resource: it used to be removed, then
+/// missing from the generation switched to).
+fn replay(state: &AppState, index: &SearchIndex, ids: Vec<(String, String)>) -> Vec<(String, String)> {
+    let mut failed = Vec::new();
     let mut updates = Vec::new();
+    let flush = |updates: &mut Vec<sazare_store::IndexUpdate>, failed: &mut Vec<(String, String)>| {
+        let batch = std::mem::take(updates);
+        if let Err(e) = index.replace_many(&batch) {
+            tracing::warn!("index replay failed for {} resources (replayed again): {e}", batch.len());
+            failed.extend(batch.into_iter().map(|u| (u.resource_type, u.resource_id)));
+        }
+    };
     for (rt, id) in ids {
-        match state.store.get(&rt, &id).ok().flatten().and_then(|d| serde_json::from_slice::<Value>(&d).ok()) {
-            Some(resource) => updates.push(crate::handlers::index_update(&state.search_param_registry, &rt, &id, &resource)),
-            None => {
-                let _ = index.remove_index(&rt, &id);
+        let stored = match crate::test_hooks::replay_read_fails(&id) {
+            true => Err("failed by a test".to_string()),
+            false => state.store.get(&rt, &id).map_err(|e| e.to_string()),
+        };
+        match stored {
+            // Unreadable JSON: not indexed, as `fill` does.
+            Ok(Some(data)) => match serde_json::from_slice::<Value>(&data) {
+                Ok(resource) => updates.push(crate::handlers::index_update(&state.search_param_registry, &rt, &id, &resource)),
+                Err(_) => {
+                    if let Err(e) = index.remove_index(&rt, &id) {
+                        tracing::warn!("index replay failed for {rt}/{id} (replayed again): {e}");
+                        failed.push((rt, id));
+                    }
+                }
+            },
+            Ok(None) => {
+                if let Err(e) = index.remove_index(&rt, &id) {
+                    tracing::warn!("index replay failed for {rt}/{id} (replayed again): {e}");
+                    failed.push((rt, id));
+                }
+            }
+            Err(e) => {
+                tracing::warn!("index replay failed for {rt}/{id}: the store couldn't be read (replayed again): {e}");
+                failed.push((rt, id));
             }
         }
-        if updates.len() >= BATCH
-            && let Err(e) = index.replace_many(&std::mem::take(&mut updates))
-        {
-            tracing::warn!("index replay failed: {e}");
+        if updates.len() >= BATCH {
+            flush(&mut updates, &mut failed);
         }
     }
-    if !updates.is_empty()
-        && let Err(e) = index.replace_many(&updates)
-    {
-        tracing::warn!("index replay failed: {e}");
+    if !updates.is_empty() {
+        flush(&mut updates, &mut failed);
     }
+    failed
 }
 
 /// Fill `index` from every current resource in the store (blocking).
@@ -373,25 +402,25 @@ async fn build_and_switch(state: &Arc<AppState>, old_path: PathBuf, new_path: Pa
     // Drain the writes that happened meanwhile, without stopping them. The
     // journal is taken under the gate (so every journaled write has reached
     // the store), replayed outside it.
+    crate::test_hooks::after_fill().await;
+    // One that couldn't be replayed goes again with the next round.
     let new_index = Arc::new(Mutex::new(new_index));
+    let mut again = Vec::new();
     loop {
-        let ids = {
+        let mut ids = {
             let _gate = state.write_gate.write().await;
             state.index.lock().await.take_journal()
         };
-        if ids.len() < FINAL_DRAIN {
-            let st = state.clone();
-            let ni = new_index.clone();
-            tokio::task::spawn_blocking(move || replay(&st, &ni.lock().unwrap_or_else(|e| e.into_inner()), ids))
-                .await
-                .map_err(|e| e.to_string())?;
-            break;
-        }
+        ids.append(&mut again);
+        let last = ids.len() < FINAL_DRAIN;
         let st = state.clone();
         let ni = new_index.clone();
-        tokio::task::spawn_blocking(move || replay(&st, &ni.lock().unwrap_or_else(|e| e.into_inner()), ids))
+        again = tokio::task::spawn_blocking(move || replay(&st, &ni.lock().unwrap_or_else(|e| e.into_inner()), ids))
             .await
             .map_err(|e| e.to_string())?;
+        if last {
+            break;
+        }
     }
 
     // Switch: no write in flight, the last journal entries replayed.
@@ -402,18 +431,29 @@ async fn build_and_switch(state: &Arc<AppState>, old_path: PathBuf, new_path: Pa
     // for them too (they stay noted until the live index does).
     let mut rest = writer.take_journal();
     rest.extend(state.unindexed.list());
+    rest.append(&mut again);
     let new_index = Arc::try_unwrap(new_index)
         .map_err(|_| "index still shared".to_string())?
         .into_inner()
         .unwrap_or_else(|e| e.into_inner());
     // Off the async workers, still under the gate (the last few writes).
     let st = state.clone();
-    let new_index = tokio::task::spawn_blocking(move || {
-        replay(&st, &new_index, rest);
-        new_index
+    let (new_index, failed) = tokio::task::spawn_blocking(move || {
+        let failed = replay(&st, &new_index, rest);
+        (new_index, failed)
     })
     .await
     .map_err(|e| e.to_string())?;
+    // Not switched to with a resource it may not hold as stored: the
+    // generation in use, which every write has indexed, stays (as when the
+    // fill fails), and the rebuild can be run again.
+    if let Some((rt, id)) = failed.first() {
+        return Err(format!(
+            "{} resources written during the rebuild could not be indexed in the new generation (first {rt}/{id}); \
+             the index in use stays",
+            failed.len()
+        ));
+    }
     new_index
         .set_meta(crate::handlers::reindex::FINGERPRINT_KEY, &fingerprint)
         .map_err(|e| e.to_string())?;
