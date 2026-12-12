@@ -94,3 +94,58 @@ pub(crate) fn index_write_fails(_id: &str) -> bool {
     }
     false
 }
+
+/// Fails a rebuild's replay of one resource from the store, `times` times.
+#[cfg(feature = "test-hooks")]
+static REPLAY_FAILURES: std::sync::Mutex<Vec<(String, usize)>> = std::sync::Mutex::new(Vec::new());
+
+/// Tests: fail the next `times` replays of the resource whose id is `id`
+/// (0: none).
+#[cfg(feature = "test-hooks")]
+pub fn fail_replays_of(id: &str, times: usize) {
+    let mut failures = REPLAY_FAILURES.lock().unwrap();
+    failures.retain(|(i, _)| i != id);
+    if times > 0 {
+        failures.push((id.to_string(), times));
+    }
+}
+
+/// Whether this replay of the resource is to fail (a test said so).
+#[cfg_attr(not(feature = "test-hooks"), inline(always))]
+pub(crate) fn replay_read_fails(_id: &str) -> bool {
+    #[cfg(feature = "test-hooks")]
+    {
+        let mut failures = REPLAY_FAILURES.lock().unwrap();
+        if let Some(i) = failures.iter().position(|(id, _)| id == _id) {
+            failures[i].1 -= 1;
+            if failures[i].1 == 0 {
+                failures.remove(i);
+            }
+            return true;
+        }
+    }
+    false
+}
+
+/// Pauses the next rebuild once its fill is done, before it replays the
+/// writes that came meanwhile: a test writes then.
+#[cfg(feature = "test-hooks")]
+static FILL_PAUSE: std::sync::Mutex<Option<std::time::Duration>> = std::sync::Mutex::new(None);
+
+/// Tests: pause the next rebuild after its fill, for `by` (once).
+#[cfg(feature = "test-hooks")]
+pub fn pause_after_fill(by: std::time::Duration) {
+    *FILL_PAUSE.lock().unwrap() = Some(by);
+}
+
+/// Called by a rebuild after its fill.
+#[cfg_attr(not(feature = "test-hooks"), inline(always))]
+pub(crate) async fn after_fill() {
+    #[cfg(feature = "test-hooks")]
+    {
+        let pause = FILL_PAUSE.lock().unwrap().take();
+        if let Some(by) = pause {
+            tokio::time::sleep(by).await;
+        }
+    }
+}

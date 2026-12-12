@@ -7,6 +7,19 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Fixed
+- **A rebuild of the search index could leave out a resource written while it built**,
+  until the next write to it or the next rebuild: replaying such writes into the new
+  generation, a read of the store that failed was taken for a resource that is gone,
+  and removed it (also the rows the rebuild's fill had written), and a write to the new
+  generation that failed was logged only; the switch then made that generation the one
+  in use. Each is now replayed again with the next batch, and if the last batch, under
+  the write gate, still can't, the rebuild ends without switching (as when its fill
+  fails): the generation in use, which every write indexed, stays, and the rebuild can
+  be run again. A test fails a replay's read once (the new generation holds the write)
+  and always (the rebuild ends, the generation in use is kept and finds the write).
+  Taking the failed read for a resource that is gone, the write was missing from
+  searches; not replaying it again, the new generation held the earlier version; and
+  switching all the same, the rebuild did.
 - **The dashboard's list asked for one page again and again, without end** (0.32.8),
   when its count was above what the page held: a stored resource that isn't readable
   JSON, or a search index apart from the store. A page found empty went to the last
