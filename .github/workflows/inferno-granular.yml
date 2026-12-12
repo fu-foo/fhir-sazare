@@ -1,0 +1,107 @@
+name: Inferno granular scopes (wiring)
+
+# A draft, not to merge: checks that Inferno's US Core granular-scope tests
+# can run against sazare without a browser or an authorization server
+# (ci/inferno_granular.py says how). sazare doesn't evaluate granular scopes
+# yet (they grant nothing), so the granular tests are expected to fail; what
+# this shows is that they run, with the tokens given, after the FHIR API
+# group in the same session.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  granular:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --release
+
+      - name: Load the US Core v8 seed, then restart sazare with tokens required
+        run: |
+          D="$RUNNER_TEMP/sazare"; mkdir -p "$D"
+          cat > "$D/open.yaml" <<YAML
+          server:
+            host: "0.0.0.0"
+            port: 18080
+          auth:
+            enabled: false
+          storage:
+            data_dir: "$D/data"
+          YAML
+          target/release/sazare-server run --config "$D/open.yaml" > "$D/seed.log" 2>&1 &
+          for _ in $(seq 100); do curl -sf http://localhost:18080/health && break; sleep 0.2; done
+          SAZARE_URL=http://localhost:18080 bash examples/10_us_core_v8_seed.sh | tail -3
+          target/release/sazare-server stop --config "$D/open.yaml"
+
+          SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::$SECRET"
+          echo "JWT_SECRET=$SECRET" >> "$GITHUB_ENV"
+          cat > "$D/auth.yaml" <<YAML
+          server:
+            host: "0.0.0.0"
+            port: 18080
+          auth:
+            enabled: true
+            jwt:
+              secret: "$SECRET"
+              audience: "http://localhost:18080"
+              issuer: "inferno-granular-ci"
+          storage:
+            data_dir: "$D/data"
+          YAML
+          nohup target/release/sazare-server run --config "$D/auth.yaml" > "$D/server.log" 2>&1 &
+          for _ in $(seq 100); do curl -sf http://localhost:18080/health && break; sleep 0.2; done
+          # Without a token: refused.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:18080/Patient)" = 401
+
+      - name: Fetch US Core Test Kit
+        run: git clone --depth 1 https://github.com/inferno-framework/us-core-test-kit.git "$RUNNER_TEMP/us-core-test-kit"
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          working-directory: ${{ runner.temp }}/us-core-test-kit
+          ruby-version: "3.3"
+          bundler-cache: true
+
+      - name: Start Inferno (services, then the web app and worker)
+        working-directory: ${{ runner.temp }}/us-core-test-kit
+        run: |
+          bundle exec inferno migrate
+          bundle exec inferno services start
+          for _ in $(seq 120); do
+            curl -sf http://localhost/hl7validatorapi/validator/version && break; sleep 5
+          done
+          gem install foreman
+          nohup bundle exec inferno start > "$RUNNER_TEMP/inferno-app.log" 2>&1 &
+          for _ in $(seq 120); do
+            curl -sf -o /dev/null http://localhost:4567/api/test_suites && break; sleep 2
+          done
+          curl -sf -o /dev/null http://localhost:4567/api/test_suites
+
+      - name: FHIR API group, then the FHIR API parts of Granular Scopes 1 and 2
+        working-directory: ${{ runner.temp }}/us-core-test-kit
+        run: |
+          mkdir -p "$RUNNER_TEMP/granular"
+          python3 "$GITHUB_WORKSPACE/ci/inferno_granular.py" prepare . "$JWT_SECRET" \
+            http://localhost:18080 inferno-granular-ci "$RUNNER_TEMP/granular" v800
+          # No expected results file: the runner writes the results there and
+          # exits non-zero, which is what this draft reads.
+          bundle exec inferno execute_script "$RUNNER_TEMP/granular/granular.yaml" \
+            --inferno-base-url http://localhost:4567 --default-poll-timeout 2400 || true
+          ls "$RUNNER_TEMP/granular"
+
+      - name: What the granular tests said
+        if: always()
+        run: |
+          python3 ci/inferno_granular.py report "$RUNNER_TEMP/granular/granular_expected.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Logs
+        if: always()
+        run: |
+          tail -40 "$RUNNER_TEMP/sazare/server.log" || true
+          tail -60 "$RUNNER_TEMP/inferno-app.log" || true
