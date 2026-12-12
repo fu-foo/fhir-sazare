@@ -18,6 +18,14 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   deferred, it fails on most local runs with the error CI saw, and with no readers it
   never did in the runs tried.
 
+### Fixed
+- **A search index built by 0.15 or earlier (v1, used until its rebuild to v2 finishes)
+  could keep a resource's full-text key without its text** when a stop came between the
+  two deletes of the resource's removal, or of clearing the index: the key was still
+  counted as text, and never found. Both deletes are now one transaction. A test
+  refuses the key's delete and checks that the text is still there and found; deleted
+  apart, the text was gone with its key left.
+
 ## 0.32.7 — 2026-12-11
 
 ### Behavior changes

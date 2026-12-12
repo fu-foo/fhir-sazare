@@ -507,22 +507,29 @@ impl V1Index {
         Ok(count as usize)
     }
 
-    /// Drop all entries from the search index (and the full text)
+    /// Drop all entries from the search index (and the full text). The text
+    /// and its keys go in one transaction, as in [`Self::remove_index`].
     pub fn clear_all(&self) -> Result<()> {
         self.conn.execute("DELETE FROM search_index", [])?;
+        let tx = crate::write_transaction(&self.text)?;
         self.text.execute("DELETE FROM resource_text", [])?;
         self.text.execute("DELETE FROM resource_text_key", [])?;
+        tx.commit()?;
         Ok(())
     }
 
-    /// Remove all index entries (and the full text) for a resource
+    /// Remove all index entries (and the full text) for a resource. The text
+    /// and its key go in one transaction: apart, a stop between them left a
+    /// key with no text, counted as text (`has_text`, `text_row_count`).
     pub fn remove_index(&self, resource_type: &str, resource_id: &str) -> Result<()> {
         self.note(resource_type, resource_id);
         self.conn.execute(
             "DELETE FROM search_index WHERE resource_type = ?1 AND resource_id = ?2",
             params![resource_type, resource_id],
         )?;
+        let tx = crate::write_transaction(&self.text)?;
         self.remove_text(resource_type, resource_id)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -1318,6 +1325,37 @@ mod tests {
         index.remove_index("Condition", "c1").unwrap();
         assert!(q("content", "糖尿病").is_empty());
         assert_eq!(index.text_row_count().unwrap(), 2);
+    }
+
+    /// A resource's full text and its key go together, or neither: a stop
+    /// between the two deletes (here, the key's refused) left a key with no
+    /// text, counted as text (`has_text`, `text_row_count`) and never found.
+    #[test]
+    fn removing_full_text_takes_its_key_or_neither() {
+        let index = V1Index::open(":memory:").unwrap();
+        put_text(&index, "c1", "", "findme one");
+        put_text(&index, "c2", "", "findme two");
+        let stop = "CREATE TEMP TRIGGER stop BEFORE DELETE ON resource_text_key BEGIN SELECT RAISE(ABORT, 'stopped'); END;";
+        let found = || {
+            let mut ids = index.search_text("Condition", "content", "findme").unwrap();
+            ids.sort();
+            ids
+        };
+        // A resource removed (remove_index), and every resource (clear_all).
+        type Remove = Box<dyn Fn(&V1Index) -> Result<()>>;
+        let removes: [(&str, Remove); 2] =
+            [("remove_index", Box::new(|i| i.remove_index("Condition", "c1"))), ("clear_all", Box::new(|i| i.clear_all()))];
+        for (what, remove) in removes {
+            let before = (found(), index.text_row_count().unwrap());
+            index.text.execute_batch(stop).unwrap();
+            assert!(remove(&index).is_err(), "{what}: the key's delete was refused");
+            assert_eq!((found(), index.text_row_count().unwrap()), before, "{what}: the text went without its key");
+            index.text.execute_batch("DROP TRIGGER temp.stop").unwrap();
+        }
+        index.remove_index("Condition", "c1").unwrap();
+        assert_eq!((found(), index.text_row_count().unwrap()), (vec!["c2".to_string()], 1));
+        index.clear_all().unwrap();
+        assert_eq!((found(), index.text_row_count().unwrap()), (vec![], 0));
     }
 
     #[test]
