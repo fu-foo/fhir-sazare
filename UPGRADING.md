@@ -48,6 +48,10 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.32.9
+
+- **Nothing on disk changes from 0.32.8.**
+
 ### To 0.32.8
 
 - **Nothing on disk changes from 0.32.7.**

@@ -4,7 +4,7 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
-## Unreleased
+## 0.32.9 — 2026-12-13
 
 ### Fixed
 - **A rebuild of the search index could leave out a resource written while it built**,
@@ -126,7 +126,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   back to the first, an update shows, a delete is noted. The dashboard as it was fails
   the list's checks, and without reading the resource again, the resource's. These
   checks are a script outside the repository, not in CI: no browser runs there
-  (reworded in NEXT; 0.32.8 said "the resource's (no browser runs in CI)").
+  (reworded in 0.32.9; 0.32.8 said "the resource's (no browser runs in CI)").
 
 ## 0.32.7 — 2026-12-11
 
