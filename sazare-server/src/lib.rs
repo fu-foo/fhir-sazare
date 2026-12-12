@@ -90,6 +90,35 @@ pub struct AppState {
     pub seen_jti: std::sync::Mutex<std::collections::HashMap<String, u64>>,
     /// One write at a time per resource (update, patch): see [`ResourceLocks`].
     pub resource_locks: ResourceLocks,
+    /// Resources the index couldn't be brought to what the store holds: see
+    /// [`Unindexed`].
+    pub unindexed: Unindexed,
+}
+
+/// The resources whose index entries couldn't be made to follow the store (a
+/// read of the store or a write to the index failed): the store has a write
+/// the index doesn't hold. Each is indexed again by the next write to it, or
+/// by [`consistency::mark`], which doesn't move the point the index matches
+/// past them while any is left (else a crash then would leave nothing to find
+/// them by). Changed under the index's lock.
+#[derive(Default)]
+pub struct Unindexed(std::sync::Mutex<std::collections::BTreeSet<(String, String)>>);
+
+impl Unindexed {
+    pub(crate) fn set(&self, resource_type: &str, id: &str, unindexed: bool) {
+        let mut set = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let key = (resource_type.to_string(), id.to_string());
+        if unindexed {
+            set.insert(key);
+        } else {
+            set.remove(&key);
+        }
+    }
+
+    /// Those left, in order.
+    pub fn list(&self) -> Vec<(String, String)> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
+    }
 }
 
 /// A lock per resource (`Type/id`), so concurrent updates of one resource go

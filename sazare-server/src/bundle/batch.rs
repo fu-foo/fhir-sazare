@@ -219,46 +219,61 @@ async fn process_batch_entry(
             // Validated (with its conditional references resolved) by
             // `write::prepare` before the entries were authorized.
 
-            // Determine version
-            let (is_create, version_id) = match state.store.get(&entry.resource_type, &id) {
-                Ok(Some(existing)) => {
-                    let existing: Value = serde_json::from_slice(&existing).unwrap_or(json!({}));
-                    let current: i64 = existing
-                        .get("meta")
-                        .and_then(|m| m.get("versionId"))
-                        .and_then(|v| v.as_str())
-                        .and_then(|s| s.parse().ok())
-                        .unwrap_or(0);
-                    (false, (current + 1).to_string())
+            // Each write against the version it read (compare-and-swap): one
+            // another write stored meanwhile is read again, as an update by
+            // id does (two writing one version: the second's history row
+            // clashed, a 500); `ifMatch` replaces only that version.
+            const MAX_ATTEMPTS: usize = 20;
+            let mut attempt = 0;
+            let (is_create, version_id, written) = loop {
+                attempt += 1;
+                let (is_create, version_id, current) = match state.store.get(&entry.resource_type, &id) {
+                    Ok(Some(existing)) => {
+                        let current = super::stored_version(&existing);
+                        let n: i64 = current.as_deref().and_then(|s| s.parse().ok()).unwrap_or(0);
+                        (false, (n + 1).to_string(), Some(current.unwrap_or_else(|| "0".to_string())))
+                    }
+                    Ok(None) => match state.store.next_version(&entry.resource_type, &id) {
+                        Ok(v) => (true, v, None),
+                        Err(e) => return error_entry("500 Internal Server Error", &e.to_string()),
+                    },
+                    Err(e) => {
+                        return error_entry("500 Internal Server Error", &e.to_string());
+                    }
+                };
+                if let Some(want) = &entry.if_match
+                    && current.as_deref() != Some(want.as_str())
+                {
+                    return error_entry(
+                        "412 Precondition Failed",
+                        &format!("entry[{index}]: {}/{id} is not at version {want}", entry.resource_type),
+                    );
                 }
-                Ok(None) => match state.store.next_version(&entry.resource_type, &id) {
-                    Ok(v) => (true, v),
-                    Err(e) => return error_entry("500 Internal Server Error", &e.to_string()),
-                },
-                Err(e) => {
-                    return error_entry("500 Internal Server Error", &e.to_string());
+
+                if let Some(obj) = resource.as_object_mut() {
+                    obj.insert("id".to_string(), json!(id));
+                    crate::handlers::merge_version_meta(obj, &version_id);
                 }
-            };
 
-            if let Some(obj) = resource.as_object_mut() {
-                obj.insert("id".to_string(), json!(id));
-                crate::handlers::merge_version_meta(obj, &version_id);
-            }
-
-            let data = serde_json::to_vec(&resource).unwrap();
-            // `ifMatch`: replace only that version (compare-and-swap).
-            let written = match &entry.if_match {
-                Some(want) => match state.store.put_with_version_cas(&entry.resource_type, &id, Some(want), &version_id, &data, "PUT") {
-                    Ok(true) => Ok(()),
-                    Ok(false) => {
+                let data = serde_json::to_vec(&resource).unwrap();
+                crate::test_hooks::before_compare_and_swap(&id).await;
+                match state.store.put_with_version_cas(&entry.resource_type, &id, current.as_deref(), &version_id, &data, "PUT") {
+                    Ok(true) => break (is_create, version_id, Ok(())),
+                    Ok(false) if entry.if_match.is_some() => {
                         return error_entry(
                             "412 Precondition Failed",
-                            &format!("entry[{index}]: {}/{id} is not at version {want}", entry.resource_type),
+                            &format!("entry[{index}]: {}/{id} changed meanwhile", entry.resource_type),
                         );
                     }
-                    Err(e) => Err(e),
-                },
-                None => state.store.put_with_version(&entry.resource_type, &id, &version_id, &data, "PUT"),
+                    Ok(false) if attempt >= MAX_ATTEMPTS => {
+                        return error_entry(
+                            "409 Conflict",
+                            &format!("entry[{index}]: {}/{id} was modified concurrently; retry the update", entry.resource_type),
+                        );
+                    }
+                    Ok(false) => continue,
+                    Err(e) => break (is_create, version_id, Err(e)),
+                }
             };
             match written {
                 Ok(()) => {

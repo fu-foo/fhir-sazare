@@ -169,15 +169,28 @@ pub async fn conditional_update(
             )
         })?;
 
-        state
+        // Only while nothing is stored under the id (compare-and-swap): two
+        // such creates of one id at once, the second is refused as one
+        // naming an existing resource is (its history row clashed: a 500).
+        crate::test_hooks::before_compare_and_swap(&id).await;
+        let written = state
             .store
-            .put_with_version(&resource_type, &id, &version_id, &json_bytes, "PUT")
+            .put_with_version_cas(&resource_type, &id, None, &version_id, &json_bytes, "PUT")
             .map_err(|e| {
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(json!(OperationOutcome::storage_error(e.to_string()))),
                 )
             })?;
+        if !written {
+            return Err((
+                StatusCode::CONFLICT,
+                Json(json!(OperationOutcome::error(
+                    IssueType::Conflict,
+                    format!("No {resource_type} matched the criteria, but {resource_type}/{id}, the body's id, was created meanwhile: a conditional update doesn't replace a resource its criteria didn't match")
+                ))),
+            ));
+        }
 
         let resource_value = serde_json::to_value(&resource).unwrap_or_default();
         super::index_as_stored(&gate, &state, &resource_type, &id).await;

@@ -399,7 +399,7 @@ async fn flush(gate: &crate::handlers::Gate<'_>, state: &Arc<AppState>, staged: 
                 _ => changed.push((u.resource_type.as_str(), u.resource_id.as_str())),
             }
         }
-        crate::handlers::replace_search_index_many(gate, &index, &as_written);
+        crate::handlers::replace_search_index_many(gate, &index, state, &as_written);
         for (resource_type, id) in changed {
             crate::handlers::index_as_stored_locked(gate, &index, state, resource_type, id);
         }

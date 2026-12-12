@@ -398,7 +398,10 @@ async fn build_and_switch(state: &Arc<AppState>, old_path: PathBuf, new_path: Pa
     let fingerprint = crate::handlers::reindex::index_fingerprint(&state.search_param_registry);
     let gate = state.write_gate.write().await;
     let mut writer = state.index.lock().await;
-    let rest = writer.take_journal();
+    // And those a write couldn't index: the new generation follows the store
+    // for them too (they stay noted until the live index does).
+    let mut rest = writer.take_journal();
+    rest.extend(state.unindexed.list());
     let new_index = Arc::try_unwrap(new_index)
         .map_err(|_| "index still shared".to_string())?
         .into_inner()
