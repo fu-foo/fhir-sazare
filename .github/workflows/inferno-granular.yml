@@ -76,9 +76,17 @@ jobs:
           for _ in $(seq 120); do
             curl -sf http://localhost/hl7validatorapi/validator/version && break; sleep 5
           done
-          for _ in $(seq 60); do
-            docker compose -f docker-compose.background.yml exec -T redis redis-cli ping | grep -q PONG && break; sleep 1
-          done
+          listening() { (exec 3<>/dev/tcp/127.0.0.1/6379) 2>/dev/null; }
+          for _ in $(seq 30); do listening && break; sleep 1; done
+          if ! listening; then
+            # The kit's redis isn't listening: say why, and run a plain one.
+            docker compose -f docker-compose.background.yml ps -a || true
+            docker compose -f docker-compose.background.yml logs --tail 30 redis || true
+            docker compose -f docker-compose.background.yml rm -sf redis || true
+            docker run -d --name redis-plain -p 6379:6379 redis
+            for _ in $(seq 30); do listening && break; sleep 1; done
+            listening
+          fi
           gem install foreman
           nohup bundle exec inferno start > "$RUNNER_TEMP/inferno-app.log" 2>&1 &
           for _ in $(seq 120); do
