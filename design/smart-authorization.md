@@ -1,6 +1,6 @@
 # SMART authorization, in the one binary
 
-Status: **proposed; the decisions of §12 are open** · Target: 1.0 (the maintainer, 2026-12-13: 1.0 waits for this) · Author: Claude Code, with the maintainer
+Status: **proposed, revision 2** (after Opus's and Gemini's reviews of #236); §12.1 decided, the rest of §12 open · Target: 1.0 (the maintainer, 2026-12-13: 1.0 waits for this) · Author: Claude Code, with the maintainer
 
 ## 1. Why
 
@@ -30,7 +30,8 @@ Claimed, each with its check in CI (CLAUDE.md rule 8):
   API with the launch's token, and Granular Scopes 1 and 2, under the SMART App Launch
   2.0 and 2.2 options. The kit marks the launch groups optional (US Core: a capability
   set SHOULD be supported, SHALL for certified systems); they are run and pass all the
-  same, or the README lists which doesn't and why, as it does today for TLS.
+  same, or the README lists which doesn't and why. All of it of a sazare served over
+  TLS (§3).
 - **Every server requirement of SMART App Launch 2.2 accounted for** (§3): tested by
   Inferno, tested by sazare, or listed as not applicable with its reason.
 - **US Core's SMART obligations** (scopes.html: the required scopes, the granular scopes
@@ -86,10 +87,17 @@ So the check is the list, not the kit (rule 1: rules come from the specification
   is met: `inferno <test id>`, `test <name of a sazare test>`, or `n/a <reason>` (the 18
   of brands.html: the capability isn't listed). The rows come from the kit's CSV by a
   generator (`ci/regenerate.sh` runs it); only the last column is written by hand.
-- A CI check (`ci/smart_requirements.py`): every row has an answer; each sazare test
-  named exists; each Inferno test named passed in this run; a row can't go from met to
-  unmet (a ratchet, as `validator_baseline.json`). Until a row is met it reads
-  `planned <milestone>`, and the README's claim waits for none left.
+- A CI check (`ci/smart_requirements.py`): every row has an answer; a row can't go from
+  met to unmet (a ratchet, as `validator_baseline.json`). Until a row is met it reads
+  `planned <milestone>`, and the README's claim waits for none left. So that a row isn't
+  met in name only:
+  - a sazare test is taken from **the test run's results** (it ran and passed), not
+    found in the source: an ignored test, or one behind a feature CI doesn't build,
+    meets nothing;
+  - the test says which rows it holds (`requirement: app-launch-31` in its doc comment),
+    the check reads that, and a test may hold a few rows, not dozens;
+  - an `n/a` row names the capability sazare doesn't list, and the check reads the
+    well-known document of a running server to see it isn't there (brands.html's 18).
 - US Core 8's own list has 268 server SHALL / SHALL NOT, 138 with an Inferno test. This
   design accounts for the ones of scopes.html and security.html the same way. The rest
   (profiles, search, must-support) are a question for after it: the README claims the
@@ -108,6 +116,17 @@ What US Core 8 adds for every server (scopes.html of 8.0.1, read 2026-12-13):
   requested scopes at the approval time."
 - A capability set for user-facing apps SHOULD be supported (Patient Access for
   Standalone Apps, Clinician Access for EHR Launch); for certified systems both SHALL.
+- And security.html, for every system (the kit's ids): "For Authentication and
+  Authorization, Systems SHALL support any SMART App Launch Version 2.0.0" (#570), which
+  reads past the SHOULD above and is the maintainer's decision put as a requirement;
+  TLS 1.2 or higher for what crosses a network that isn't secure (#564); audit logs
+  (#562); one source of time (#558). SMART's backend-services.html asks TLS 1.2 of every
+  exchange (#231). So what this design claims, it claims of a sazare **served over
+  TLS** (its own `server.tls`, or a proxy's): §12.5, §12.11.
+
+The table's rows are the kit's reading of the pages. Where the kit counts a lowercase
+"should" as a SHALL (scopes #130: "batch and transaction requests should be validated
+based on the actual requests within them"), the row says so.
 
 Found while reading, a defect of today: the well-known document lists `permission-v2`,
 which conformance.html defines as "support for SMARTv2 granular scope syntax"; sazare
@@ -167,7 +186,10 @@ them (§12.2).
   what they can ever grant:
   - a **patient user** grants `patient/` scopes for their own Patient (or the ones
     listed for them: a parent). Never `user/` or `system/` scopes: in sazare a `user/`
-    scope reaches every patient.
+    scope reaches every patient. What a `patient/` grant writes is its patient's alone
+    (#238: one field naming the patient was enough, so a write could land in another
+    patient's record; found by the review of this design). Whether a patient user may
+    grant write scopes at all in 1.0 is §12.12.
   - a **practitioner user** grants `user/` scopes, and `patient/` scopes for a patient
     they pick.
   These users are not Basic users: their password opens the login page only, never the
@@ -176,48 +198,76 @@ them (§12.2).
 ### 5.2 The authorization request
 
 `GET` or `POST /authorize` (`authorize-post`), SMART App Launch 2.2 §"Obtain
-authorization code". Checked before anything is shown, in this order; a failure of the
-first three answers a page here and is never redirected (the redirect target isn't
-trusted yet); later failures go back to the app as `error=` with `state`:
+authorization code". Checked before anything is shown, in this order.
 
-1. `client_id` is a registered app.
-2. `redirect_uri` is one of its registered ones, the same string.
-3. `response_type=code`; `request` and `request_uri` are refused.
-4. `aud` is this server's FHIR base URL.
-5. `code_challenge` is there and `code_challenge_method=S256`: for every app, public or
-   not. `plain` or none is `invalid_request`. There is no setting to turn PKCE off.
-6. `scope`: unknown scopes are dropped, not errors; what is left is cut to what the app
+Answered with a page here, never a redirect (RFC 6749 §4.1.2.1: the target isn't
+trusted yet):
+
+1. No parameter is there twice (RFC 6749 §3.1), in the query, in the body, or one in
+   each (`authorize-post`).
+2. `client_id` is a registered app.
+3. `redirect_uri` is one of its registered ones, the same string.
+
+From here a failure goes back to the app at `redirect_uri` as `error=`, with `state`
+when there is one:
+
+4. `state` is there (`invalid_request` without): it comes back exact (app-launch #59).
+5. `response_type=code` (`unsupported_response_type`); `request` and `request_uri` are
+   refused (`request_not_supported`, `request_uri_not_supported`).
+6. `aud` is this server's FHIR base URL.
+7. `code_challenge` is there, 43 to 128 characters of base64url, and
+   `code_challenge_method=S256`: for every app, public or not. `plain` or none is
+   `invalid_request`. There is no setting to turn PKCE off.
+8. `scope`: unknown scopes are dropped, not errors; what is left is cut to what the app
    may have and, after login, to what the user may grant (§5.1).
-7. `launch` (EHR launch) names a launch this server made, for this app, not yet used,
-   not expired (§5.5).
+9. `launch` (EHR launch) names a launch this server made, for this app, not yet used,
+   not expired, and, once the user is known, made by this user (§5.5).
+
+A request that passes is **kept by the server** (in memory, a random id, bound to the
+browser's session, minutes to live): what the user logs in for and consents to is that
+stored request. `nonce`, when sent, is kept with it for the `id_token`.
 
 ### 5.3 Login, consent, and the pages
 
 - Pages are HTML forms rendered by the server, with **no script at all**
-  (`Content-Security-Policy: default-src 'none'; style-src 'self'; form-action 'self';
-  frame-ancestors 'none'; base-uri 'none'`, `Referrer-Policy: no-referrer`,
-  `Cache-Control: no-store`). No script means nothing to inject into, and that CI can
-  be the user with plain HTTP requests (§10).
-- **Login**: user and password; the lockout Basic logins have (`failed_logins`); an
-  unknown user costs an Argon2 verification too (no telling users apart by time). A
-  success makes a session: a random id in a cookie (`__Host-` prefix and `Secure` under
-  TLS, `HttpOnly`, `SameSite=Lax`, path `/`), a new id at every login (no fixation),
-  kept in memory, ended by time or by logout.
+  (`Content-Security-Policy: default-src 'none'; style-src 'self'; frame-ancestors
+  'none'; base-uri 'none'`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`).
+  No script means nothing to inject into, and that CI can be the user with plain HTTP
+  requests (§10). `form-action` is `'self'` on the login page; on the consent page it
+  also names the origin of the request's `redirect_uri` (checked in §5.2): Chromium and
+  WebKit hold the redirect that answers a form post to `form-action`, so `'self'` alone
+  would stop the consent's redirect to the app in those browsers and nowhere else.
+- **Every form carries a token** bound to the browser's session, the login form too: a
+  session cookie exists before login (so a login can't be forged into a victim's
+  browser to make them act as the attacker), and a new id replaces it at login (no
+  fixation). The cookie: random, `__Host-` prefix and `Secure` under TLS, `HttpOnly`,
+  `SameSite=Lax`, path `/`; sessions are kept in memory, ended by time, by logout, or
+  by a restart. (With `SameSite=Lax` a `POST /authorize` coming from another site
+  arrives without the cookie: the user logs in again. That is the safe side.)
+- **Login**: user and password; an unknown user costs an Argon2 verification too, and
+  the message is one. The lockout is today's (`failed_logins`): by the client's
+  address, so one address guessing can't lock a user out for everyone else. What it is
+  not: behind a reverse proxy every request has the proxy's address, and loopback
+  addresses aren't counted (§12.13).
 - **Consent**: the app's registered name, the user, and each scope asked for as its own
   checkbox, in words ("Read and search Observations: laboratory"), so a subset can be
   given (US Core). A patient picker when the grant needs a patient and the user may
-  choose. The form carries a token bound to the session and to this one request (CSRF);
-  what comes back is checked again against §5.1 and §5.2 (a patient not offered, a scope
-  not asked for: refused, not trusted because the form had it).
+  choose. The form posts **only** the stored request's id, the scopes ticked and the
+  patient picked; `client_id`, `redirect_uri`, the challenge and `state` are read from
+  the stored request, never from the form. What is ticked and picked is checked again
+  against what was offered (a patient not offered, a scope not asked for: refused).
 - A decision is not remembered: each authorization shows consent (no silent grant to an
   app that only looks like the last one).
+- A real browser sees what a script playing the user can't (CSP, cookie attributes,
+  redirects after a post): each change to these pages is walked through once in
+  Chromium and in Firefox, login to the app's redirect, and the PR says so (§10).
 
 ### 5.4 Codes and tokens
 
 - **Authorization code**: 256 random bits, kept in memory (hashed) for 60 s, for one
   use, bound to the app, the `redirect_uri`, the challenge, the user, the scopes and
   the patient. Shown twice, the second use fails and the grant it made is revoked
-  (RFC 6749 §4.1.2).
+  (RFC 6749 §4.1.2); the access token already out lives to its end (below).
 - **`POST /token`**, `authorization_code`: the app authenticates as registered (none
   for `public`, a signed assertion for `asymmetric`, checked by today's code with its
   `jti` memory); `redirect_uri` equals the request's; `code_verifier` hashes to the
@@ -235,14 +285,16 @@ trusted yet); later failures go back to the app as `error=` with `state`:
   takes it). Bound to its app (and the app's authentication), never more than the
   grant's scopes, fewer if asked. **Rotated at each use**; an old one shown again
   revokes the grant (a stolen copy and the app can't both go on). `offline_access` lives
-  for a set time (§9), `online_access` no longer than the login session.
+  for a set time (§9), `online_access` no longer than the login session, which a restart
+  ends (sessions are in memory): after one, an `online_access` token is refused.
 - **Revoking**: a grant ends when its app gives its refresh token up (`POST /revoke`,
   RFC 7009), when its user ends it (a page of their grants, each with a button), when
   its refresh token is shown twice, or when, at start, its user or app is no longer in
   the configuration or the user's `fhir_user` has changed. A 30-day token nobody can
   cut off would be the alternative.
 - **`id_token`** (`openid`, with `fhirUser`): RS256, `iss` this server, `aud` the app,
-  `sub` stable for the user, `fhirUser` the absolute URL of the user's resource. The key
+  `sub` stable for the user, `fhirUser` the absolute URL of the user's resource, and the
+  request's `nonce` when it had one (OpenID Connect Core). The key
   is an RSA key of this server's, made at first start if none is given, in the data
   directory with the store's permissions; `GET /jwks` and
   `/.well-known/openid-configuration` publish it. (aws-lc-rs, already in the tree,
@@ -252,59 +304,96 @@ trusted yet); later failures go back to the app as `error=` with `state`:
   supply: decided at that milestone, said in the README either way.)
 - **`POST /introspect`** (RFC 7662; US Core SHALL): for a token of this server's,
   `active`, `scope`, `client_id`, `exp`, and `patient`, `fhirUser`, `iss`, `sub` when it
-  has them; for anything else `{"active": false}` and nothing more. A refresh token's
-  grant revoked makes its access tokens inactive here at once, though the resource
-  server takes them until they expire. The caller authenticates, as SMART says, with a
-  bearer token of this server's: a backend client allowed to introspect (a setting on
-  the client), or an operator's credentials. Not open.
+  has them; for anything else `{"active": false}` and nothing more. The caller
+  authenticates, as SMART says (token-introspection #282), with a bearer token of this
+  server's, a backend service's or an app's: a client allowed to introspect (a setting
+  on the client or the app), or an operator's credentials. Not open.
+- **A revoked grant and the 300 seconds.** Revoking ends the refresh token at once and
+  makes introspection answer `active: false` at once. The resource server takes an
+  access token already issued until it expires: it checks the signature and the time,
+  and asks nobody (§4). Up to `token_ttl_secs`, then. The README says so where it
+  describes revoking; a deployment that can't have that shortens the lifetime.
 
 ### 5.5 EHR launch
 
 "Launched from the EHR" needs an EHR's screen. The authorization server serves one page
-for it (`/launch`): after login, a practitioner user picks a patient, optionally one of
-that patient's encounters, and a registered app; the server makes a launch (random id,
-5 minutes, one use, bound to user, app, patient and encounter) and sends the browser to
-the app's `launch_uri` with `iss` and `launch`. The app's authorization request then
-names it (§5.2, 7) and the token carries its patient, and its encounter with
-`launch/encounter`, without asking again. The dashboard stays as it is (operators,
-Basic); it can link here.
+for it (`/launch`), **for practitioner users only** (a patient user is refused, 403: a
+launch names a patient, and theirs to name is their own). After login, the user picks a
+patient, optionally one of that patient's encounters, and a registered app; the server
+makes a launch (random id, 5 minutes, one use, bound to user, app, patient and
+encounter) and sends the browser to the app's `launch_uri` with `iss` and `launch`. The
+app's authorization request then names it; at `/authorize` the user logged in must be
+the one who made it (§5.2, 9). The patient is not asked for again, and the token
+carries it, and the encounter with `launch/encounter`. Consent is shown as for any
+request (§5.3). The dashboard stays as it is (operators, Basic); it can link here.
 
 ## 6. The resource server's part
 
 ### 6.1 Granular scopes
 
 A scope with a query (`patient/Observation.rs?category=…|laboratory`) is a search on its
-type. It is evaluated with the search machinery sazare has, not with a rule for
-`category` (rule 2): any parameter sazare searches the type by can narrow a scope.
+type ("constraints based on FHIR REST API search parameter syntax"). It is evaluated
+with the search machinery sazare has, not with a rule for `category` (rule 2).
 
-- **One grant per type and permission**: the scopes for it without a query, if any,
-  win (unrestricted, as today); otherwise the scopes with queries, joined by OR; within
-  one scope the parameters by AND.
-- **Fail closed, and say so**: a scope whose query sazare can't evaluate (an unknown
-  parameter, a chain, `_has`, a result parameter) grants nothing, and the 403 names it,
-  as today's does for every query.
-- **Search**: the grant is joined into the search's SQL with AND, where the patient
-  compartment is joined today (and together with it, for a `patient/` scope), so
-  totals, pages and `_summary=count` count only what the token may see.
+**What a grant is.** Today `scope_grant` answers one of two things for a type and a
+permission: everything, or the patient's compartment. With queries that is no longer
+enough, and the definition is written here first, for the SQL and the one-resource
+check both to be made from:
+
+> For a type and a permission (`r` and `s` each on its own, never mixed), the grant is a
+> list of **terms**, joined by OR ("scopes can be combined to represent a union of
+> access"). Each scope naming the type (or `*`) with that permission gives one term:
+> **(the token's patient's compartment, if the scope is `patient/`) AND (its query, if
+> it has one)**. A term with neither is everything, and the grant is then everything.
+
+So `patient/Observation.rs?category=laboratory` with `user/Observation.rs?category=
+vital-signs` is (this patient's AND laboratory) OR (vital-signs, any patient): not the
+compartment over both (too narrow), and not everything because a `user/` scope is there
+(too wide, and the easy mistake from today's code). `compartment_restricted` and the
+two-valued `Grant` are replaced by this list; tests hold mixed tokens of each shape.
+
+- **What a query may hold, at first: only what the differential tests cover.** A token
+  parameter of the type with a plain value (`system|code`, `code`), parameters joined
+  by `&`. Not a modifier (`:not`, `:missing`, `:in`…), not a comma (an OR within a
+  value), not a chain, `_has`, `_filter` or a result parameter: SMART 2.2 calls
+  modifiers, chains and `_filter` in scopes experimental. The one-resource answer and
+  the SQL are shown equal only where the differential tests go, so that is where the
+  line is; widening it is widening them first.
+- **Fail closed, and say so**: a scope whose query is outside that line grants nothing,
+  and the 403 names it, as today's does for every query.
+- **Search**: the terms are joined into the search's SQL, where the patient compartment
+  is joined today, so totals, pages and `_summary=count` count only what the token may
+  see. The searches a transaction makes inside (a conditional reference, `ifNoneExist`,
+  a conditional update's match) go the same way.
 - **One resource** (read, vread, a history entry, an included resource, `$everything`,
-  a Bundle entry, the match of a conditional interaction): the same question, "does
-  this version match the grant", answered from the resource itself: the values
-  `IndexBuilder` extracts from it, matched by the search rules, since only the current
-  version is in the index. Two ways to one answer is how they come apart.
-  `sazare-store`'s differential tests already hold a model that evaluates a query
-  against a resource's extracted values and compare it with the executors; the matcher
-  is that model made the product's, and those tests, with scope queries and the R4
-  examples added, keep it and the search's SQL to one answer.
+  a Bundle entry, the match of a conditional interaction): "does this version match a
+  term", answered from the resource itself: the values `IndexBuilder` extracts from it,
+  matched by the search rules, since only the current version is in the index. Two ways
+  to one answer is how they come apart. `sazare-store`'s differential tests already
+  hold a model that evaluates a query against a resource's extracted values and compare
+  it with the executors; the matcher is that model made the product's. Both use the
+  same extraction, so an error there shows in both alike and can't set them apart; what
+  the tests must grow to is the data (they generate Patients and Observations: G1 adds
+  Condition and `category`) and the R4 examples with the scope queries.
+- **History**: an instance's history and a vread need `r`; a type's and the system's
+  history need `s`. Each version is judged by itself: a version that matched is shown
+  though the current one doesn't, and the reverse is not (the token may see laboratory
+  results; a result that was one is one at that version).
 - **Out of scope looks like not there**: a read of a resource the grant leaves out is a
-  404, as another patient's is (Inferno takes any 4xx).
+  404, as another patient's is (Inferno takes any 4xx), and no OperationOutcome names
+  an id the grant leaves out.
 - **Every path that returns or changes a resource is listed with its test** before the
   first line is written, in the PR, as the ten write paths are for `write::prepare`:
-  read, vread, the three histories, search (GET and POST), `_include` and
-  `_revinclude`, chained parameters and `_has` (through a type the grant narrows:
-  refused, since they would tell what is outside it), `$everything`, batch and
-  transaction entries (scopes #130), the conditional interactions, `$export`,
-  Subscriptions (rest-hook and `/ws`: a token whose grant for the criteria's type is
-  narrowed may not create one), and whatever the list turns up.
+  read, vread, the three histories, search (GET and POST, `Patient/x/Observation`, the
+  system's with `_type`), `_include` and `_revinclude` with `:iterate`, chained
+  parameters and `_has` (through a type the grant narrows: refused, since they would
+  tell what is outside it), `$everything`, batch and transaction entries (scopes #130)
+  and their inner searches, the conditional interactions, Subscriptions (rest-hook and
+  `/ws`: a token whose grant for the criteria's type is narrowed may not create one),
+  and whatever the list turns up. And the ones a narrowed token must not reach at all,
+  each with a test that it doesn't: `$export` and its files (it takes `system/*`
+  unnarrowed, as today; `_typeFilter` is not a way round), `$import`, the dashboard's
+  `$browse` and `$status`.
 - **Writes**: US Core's granular scopes are `.rs`. For `c`, `u`, `d` with a query the
   rule would be: the new content matches (create), the stored and the new both match
   (update, patch), the stored matches (delete). Until that is built and tested they
@@ -332,9 +421,14 @@ taken out (CLAUDE.md), and a row of the PR that adds it.
 | Open redirect: a link to `/authorize` that sends the user to a site of the attacker's | §5.2: nothing is redirected until `client_id` and `redirect_uri` are checked, whole-string |
 | A stolen authorization code used by another app or twice | bound to app, `redirect_uri` and PKCE; one use; reuse revokes |
 | PKCE left out or downgraded | S256 required of every app; no `plain`; no switch |
-| A forged authorization or consent post (CSRF); the consent page framed (clickjacking) | per-request token bound to the session; `SameSite=Lax`; `frame-ancestors 'none'` |
-| Consent form tampered: a scope or a patient that wasn't offered | the post is checked again against §5.1 and §5.2 |
+| A forged login, authorization or consent post (CSRF, login CSRF); the pages framed (clickjacking) | a token in every form bound to a session that exists before login; `SameSite=Lax`; `frame-ancestors 'none'` |
+| Consent form tampered: the app, the redirect, a scope or a patient that wasn't offered | the request is the server's copy; the form carries its id, the ticks and the pick, checked against what was offered (§5.3) |
+| A parameter sent twice to pass one check and be used by another | refused before anything else, on a page (§5.2, 1) |
 | A patient user granting more than their own record | the user's kind caps the grant (§5.1); a `user/` or `system/` scope is never theirs |
+| A patient's token writing into another patient's record | a `patient/` grant writes only what is in its patient's compartment and no other's (#238) |
+| A patient user making a launch for another patient | `/launch` is for practitioner users (§5.5); a launch is used only by the user who made it |
+| A grant revoked, its access token still taken | not stopped: up to `token_ttl_secs` (§5.4), said in the README |
+| A scope with a query read wider than it is (a `user/` scope beside it; `r` taken for `s`) | the grant is the list of terms of §6.1, and tests of mixed tokens |
 | A refresh token stolen; scopes widened at refresh | hash only at rest; rotation, reuse revokes the grant; scope never above the grant's; bound to the app |
 | A `launch` id guessed, replayed, or used by another app or user | 256 bits, 5 minutes, one use, bound to all three |
 | A token made for another server; an assertion replayed | `aud` required and checked (today's code); `jti` remembered (today's code) |
@@ -348,13 +442,13 @@ taken out (CLAUDE.md), and a row of the PR that adds it.
 | Memory filled with pending authorizations | bounded tables, oldest dropped; the lockout per address |
 | Granular scope bypass through another path | §6.1's list, each path with its test |
 
-One that can't be closed, only said: **a page under `/apps/` is the same origin** as
-the login and consent pages (`apps.dir` serves the operator's static apps from this
-server). Script from that origin can drive a logged-in user's session, whatever tokens
-the forms carry. Those pages are installed by the operator and trusted as the server
-is; a SMART app that is not should be served from another origin and registered by its
-`redirect_uri`, which is what the flow is for. The README says so, and start-up warns
-when both are configured (§12.8).
+One the pages can't close by themselves: **a page under `/apps/` is the same origin**
+as the login and consent pages (`apps.dir` serves the operator's static apps from this
+server). Script from that origin can fetch the consent page, read its token and post
+it: whatever the forms carry. And a SMART app served from `/apps/` and launched by this
+server is just what one would set up. It is closed by another origin, which another
+port is: with the authorization server on, `/apps/` is served on a port of its own
+(§12.8), in the same process. Until that is built, both configured is refused at start.
 
 ## 8. Audit
 
@@ -366,8 +460,8 @@ leads back to the consent that allowed it.
 
 ## 9. Settings
 
-Each is a promise (rule 7), so few, and none that weakens the flow. Proposed, under the
-`auth.smart` that exists (names decided in §12.1):
+Each is a promise (rule 7), so few, and none that weakens the flow. Under the
+`auth.smart` that exists, with a switch of its own (decided, §12.1):
 
 ```yaml
 auth:
@@ -375,45 +469,67 @@ auth:
     issuer: "https://fhir.example"      # as today; the base URL every endpoint derives from
   smart:
     backend_clients: [...]              # as today
-    apps:                               # having apps and users turns the flow on
-      - client_id: growth-chart
-        name: "Growth Chart"
-        redirect_uris: ["https://apps.example/growth/callback"]
-        launch_uri: "https://apps.example/growth/launch"
-        auth: public                    # or: asymmetric, with jwks / jwks_url
-        allowed_scopes: ["launch", "launch/patient", "openid", "fhirUser",
-                         "offline_access", "patient/*.rs"]
-    users:
-      - username: drsmith
-        password_hash: "$argon2id$…"
-        fhir_user: "Practitioner/smith"
-      - username: amy
-        password_hash: "$argon2id$…"
-        fhir_user: "Patient/amy"
-    refresh_token_days: 30              # offline_access; default 30
+    authorization:
+      enabled: true                     # the one line that opens the login and consent pages
+      apps:
+        - client_id: growth-chart
+          name: "Growth Chart"
+          redirect_uris: ["https://apps.example/growth/callback"]
+          launch_uri: "https://apps.example/growth/launch"
+          auth: public                  # or: asymmetric, with jwks / jwks_url
+          allowed_scopes: ["launch", "launch/patient", "openid", "fhirUser",
+                           "offline_access", "patient/*.rs"]
+      users:
+        - username: drsmith
+          password_hash: "$argon2id$…"
+          fhir_user: "Practitioner/smith"
+        - username: amy
+          password_hash: "$argon2id$…"
+          fhir_user: "Patient/amy"
+      refresh_token_days: 30            # offline_access; default 30
 ```
 
+At start:
+
+- `enabled: true` with no app or no user is refused (on, and nothing could log in or be
+  launched). Apps or users written with `enabled` false or absent start with the flow
+  off and a warning that says so (the line forgotten is noticed).
+- Together with `auth.jwt.jwk_url` (an identity provider): refused (§4).
+- `redirect_uris` and `launch_uri` must be `https`, or `http` on a loopback address (a
+  native or local app); anything else is refused. No setting loosens this.
+- A `client_id` that is this server's FHIR base URL is refused (an `id_token` for that
+  app would carry the access tokens' audience).
+- `auth.jwt.secret` is required and at least 32 bytes, as today's check has it.
+- Together with `apps.dir`: refused until `/apps/` has a port of its own (§7, §12.8).
+
 Not settings: PKCE, the code's life, rotation, the pages' headers, consent every time.
-`redirect_uris` must be `https`, or `http` on a loopback address (a native or local
-app); anything else is refused at start.
 
 ## 10. The check, in CI
 
 - **Inferno with a user played by a script.** The kit's `execute_script` runs a session
   step by step and, where a test waits for the browser, runs a command (the kit drives
-  its own reference server this way). `ci/smart_user.py` is that command: with plain
-  HTTP it follows the authorization URL, posts the login and the consent forms, and
-  follows the redirect back to Inferno. No browser: the pages have no script (§5.3).
-  The draft #235 tries the first half (groups run in one session, each step given its
-  own token); the launch steps are added as the milestones reach them.
+  its own reference server this way, with Selenium). `ci/smart_user.py` is that
+  command: with plain HTTP and a cookie jar it follows the authorization URL, posts the
+  login and the consent forms, and follows the redirect back to Inferno. No browser:
+  the pages have no script (§5.3). The draft #235 showed the first half (2026-12-13:
+  the FHIR API group, then the FHIR API parts of both granular groups, in one session,
+  each step with its own token; the granular tests failed as a server that grants
+  nothing to such scopes should make them). The launch steps are added as the
+  milestones reach them. Inferno runs on the runner itself, so its redirect URI is
+  `http://localhost:4567/…`: a loopback address, inside what §9 allows.
+- **What the script can't see, a browser is shown** (§5.3): CSP, cookie attributes and
+  redirects after a post are a browser's. Each change to the pages is walked through in
+  Chromium and Firefox by hand or by a driven browser, and the PR records it; whether
+  a browser runs in CI for it is decided at A2, when there are pages.
 - **Both kits.** The US Core suite (v7, v8; SMART 2.0 and 2.2 options), and the SMART
   App Launch kit's own STU2.2 suite, which also has groups the US Core suite leaves
   out: Backend Services (already sazare's, never run against Inferno) and token
   introspection.
-- **The requirements table** (§3), the **threat tests** (§7), the **differential test**
+- **The requirements table** (§3), the **threat tests** (§7), the **differential tests**
   and the **path list** (§6.1), the well-known document against the behaviour (§6.2).
-- **TLS**: Inferno's TLS tests of the authorize and token endpoints need HTTPS. Listed
-  as today's is, or CI serves sazare over TLS (§12.5).
+- **TLS**: the claim is of a sazare served over TLS (§3), and Inferno's TLS tests of the
+  authorize and token endpoints need HTTPS, so the job serves sazare over TLS (a
+  certificate made in the job, trusted by Inferno there): §12.5.
 
 ## 11. Milestones
 
@@ -422,53 +538,72 @@ names the Inferno groups it turns green and the rows of the table it meets.
 
 | | What | Inferno, when done |
 |---|---|---|
-| 0 | This design; the requirements table with every row `planned`; #235 made a real job (FHIR API group and the granular groups with CI's tokens, expected to fail) | the job runs |
-| G1 | Granular scopes: read and search, the differential test | Granular Scopes 1 and 2, FHIR API parts, with CI's tokens |
+| S | A `patient/` grant writes only its own patient's compartment (#238: a hole of today's, found by the review) | (sazare's tests) |
+| 0 | The requirements table with every row `planned`; #235 made a real job, over TLS (FHIR API group and the granular groups with CI's tokens, expected to fail) | the job runs |
+| G1 | The grant as a list of terms; granular scopes for read and search; the differential tests grown to them | Granular Scopes 1 and 2, FHIR API parts, with CI's tokens |
 | G2 | Granular scopes: every other path of §6.1 | (sazare's tests) |
-| A1 | The crate; Backend Services moved in; keys, `/jwks`, the well-known documents | discovery; the SMART kit's Backend Services group |
+| A1 | The crate; Backend Services moved in; keys, `/jwks`, the well-known documents; `/apps/` on its own port | discovery; the SMART kit's Backend Services group |
 | A2 | Apps, users, login, consent, codes, PKCE, `/token` for a public app | Standalone Launch; the FHIR API group with the launch's token; the granular groups' launches |
-| A3 | Asymmetric apps at `/token`; refresh tokens and `authz.sqlite` | Token Refresh |
+| A3 | Asymmetric apps at `/token`; refresh tokens, revoking, `authz.sqlite` | Token Refresh |
 | A4 | `id_token`, `fhirUser`, `openid-configuration` | OpenID Connect |
 | A5 | The launch page and launch contexts | EHR Launch |
 | A6 | Introspection | the SMART kit's introspection groups |
 | A7 | Every row of the table met or `n/a`; README, STABILITY.md, sazare.dev; 1.0 | every group, both kits |
 
-G1 comes first: it is the resource server's own duty with or without this design, it is
-needed by every later step that runs the granular groups, and it corrects what the
-well-known document says today.
+S comes before everything: it is a hole in what is released. G1 comes next: it is the
+resource server's own duty with or without this design, it is needed by every later
+step that runs the granular groups, and it corrects what the well-known document says
+today. `/apps/` gets its port in A1, before there is a login page to protect (A2).
 
-## 12. To decide (the maintainer)
+## 12. Decisions
 
-1. **The settings' names and place** (§9): `auth.smart.apps` and `auth.smart.users`, on
-   by having both. Or a section of its own with an explicit `enabled`.
-2. **Users in the configuration file only** (proposed): no user database, no screen, a
-   restart to change one, as Basic users and API keys today. The other way (users in
-   `authz.sqlite`, a CLI to add them) is more to promise and to secure.
-3. **The access token's signature.** Proposed for 1.0: as today, HS256 with
-   `auth.jwt.secret` (the path every test of `token_kinds_test.rs` covers), the RSA key
-   for the `id_token` alone, so the two can't stand in for each other. The other way
-   signs both with the RSA key, so another service could check sazare's tokens from
-   `/jwks`; nothing asks for that yet, it changes what an operator who checks tokens
-   with the secret sees, and it needs a rule to tell the two tokens apart (`aud`, `typ`).
-4. **Symmetric apps (a client secret).** SMART's capability sets ask for "at least one
-   of `client-public` or `client-confidential-symmetric`"; public meets it, asymmetric is
-   SMART's preferred. Proposed: not in 1.0, the capability not listed. It is a secret
-   to store, and one more row of threats.
-5. **TLS in the Inferno job**: list the TLS tests as an outside cause, as today, or
-   serve sazare over TLS there (a certificate Inferno trusts, made in the job).
-6. **Granular scopes on writes** (§6.1): built in G2, or left granting nothing for 1.0
-   (US Core's are read-only).
-7. **Refresh tokens**: rotation with reuse revoking the grant (proposed), and 30 days
-   for `offline_access`. If Inferno's client is found to reuse an old one across its
-   groups, rotation keeps a short grace (seconds), decided with what A3 shows.
-8. **`/apps/` on the same origin** (§7): say it and warn at start (proposed), or refuse
-   to start with both configured.
+Decided (the maintainer):
+
+1. **A switch of its own**: `auth.smart.authorization.enabled` (2026-12-13, with Opus's
+   and Gemini's views). What opens a login page is one line to see and one line to turn
+   off; §9 says what start refuses and what it warns of.
+
+To decide. Each has the proposal and what the two reviews said:
+
+2. **Users in the configuration file only** (proposed; both for): no user database, no
+   screen, a restart to change one, as Basic users and API keys today.
+3. **The access token's signature.** Proposed for 1.0 (both for): as today, HS256 with
+   `auth.jwt.secret`, the RSA key for the `id_token` alone, so the two can't stand in
+   for each other; with §9's two checks at start, and a test that the RSA key never
+   verifies an access token. The other way signs both with the RSA key; nothing asks
+   for that yet, and it needs a rule to tell the two tokens apart.
+4. **Symmetric apps (a client secret)**: not in 1.0, the capability not listed
+   (proposed; both for). Public meets the capability sets, asymmetric is SMART's
+   preferred.
+5. **TLS in the Inferno job**: serve sazare over TLS there (proposed now; both for).
+   "Every group" includes the TLS tests, and the claim is of a server over TLS (§3).
+6. **Granular scopes on writes** (§6.1): granting nothing in 1.0 (proposed; both for).
+   US Core's are read-only.
+7. **Refresh tokens**: rotation with reuse revoking the grant, 30 days for
+   `offline_access` (proposed; both for). If Inferno's client is found to reuse an old
+   one across its groups, rotation keeps a short grace (seconds), decided with what A3
+   shows.
+8. **`/apps/` on the same origin** (§7). Proposed now, after the reviews: with the
+   authorization server on, `/apps/` is served on a second port (a setting for the
+   port: one more promise), built in A1; until then both configured is refused at
+   start. Not chosen: saying it and warning (the first proposal; both against), or a
+   sandboxed origin for `/apps/` (it would break apps that use storage or call the API
+   as same-origin).
 9. **`permission-v2` today**: take it out of the well-known document now, in a small
-   change of its own, and put it back with G1 (proposed, rule 8). Or leave it, G1 being
-   the next thing built.
-10. **SMART 2.0 and 2.2 both in CI** (proposed), or 2.2 alone.
-11. **Plain HTTP.** Passwords, codes and tokens cross the wire. Proposed: as Basic
-    logins today, sazare serves the flow over HTTP when configured so (a trial on one
-    machine, a classroom, a proxy that ends TLS in front), warns at start when the
-    issuer is `http` and not a loopback address, and the README says what that risks.
-    The other way refuses to start; it would also refuse the classroom.
+   change of its own, and put it back with G1 (proposed; both for).
+10. **SMART 2.0 and 2.2 both in CI** (proposed; both for).
+11. **Plain HTTP.** Proposed (both for, with the condition now written into §3): sazare
+    serves the flow over HTTP when configured so (a trial on one machine, a classroom, a
+    proxy that ends TLS in front), warns at start when the issuer is `http` and not a
+    loopback address, and the README says what that risks and that the claims are of a
+    server over TLS.
+12. **A patient user's write scopes.** With #238 a `patient/` grant writes only its own
+    patient's record. Proposed for 1.0 all the same: a patient user grants `.rs` only
+    (what US Core's patient apps ask for), write scopes for patient users coming later
+    with their own tests; a practitioner user grants what the app may have.
+13. **The lockout behind a proxy** (§5.3): today's counts by the client's address and
+    skips loopback, so behind a reverse proxy on the same machine a login is never
+    locked. Proposed: the login page's lockout also counts by user name with a delay
+    that grows (never a hard lock a stranger could cause), decided in A2 with a test;
+    trusting a forwarded-address header is a setting and a risk of its own, not
+    proposed.
