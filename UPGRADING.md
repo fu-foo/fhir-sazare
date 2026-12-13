@@ -48,6 +48,13 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### To 0.32.10
+
+- **Nothing on disk changes from 0.32.9.** A client with a `patient/` write scope gets a
+  403 for a resource that names another patient too, and a client that read
+  `rest.security` of the CapabilityStatement finds it changed (CHANGELOG, Behavior
+  changes).
+
 ### To 0.32.9
 
 - **Nothing on disk changes from 0.32.8.**
