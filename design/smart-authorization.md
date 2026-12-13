@@ -1,6 +1,6 @@
 # SMART authorization, in the one binary
 
-Status: **proposed, revision 2** (after Opus's and Gemini's reviews of #236); §12.1 decided, the rest of §12 open · Target: 1.0 (the maintainer, 2026-12-13: 1.0 waits for this) · Author: Claude Code, with the maintainer
+Status: **proposed, revision 3** (after Opus's and Gemini's reviews of #236, and of #238–#242); §12.1 decided, the rest of §12 open · Target: 1.0 (the maintainer, 2026-12-13: 1.0 waits for this) · Author: Claude Code, with the maintainer
 
 ## 1. Why
 
@@ -84,8 +84,12 @@ establishes one patient (#164), that an assertion's `jti` is not taken twice
 So the check is the list, not the kit (rule 1: rules come from the specification):
 
 - `ci/smart_requirements.tsv`: one row for each of the 172, by the kit's id, with how it
-  is met: `inferno <test id>`, `test <name of a sazare test>`, or `n/a <reason>` (the 18
-  of brands.html: the capability isn't listed). The rows come from the kit's CSV by a
+  is met: `inferno <test id>`, `test <name of a sazare test>`, `n/a` for a row asked
+  only of a server that lists a capability or has a field sazare's well-known document
+  doesn't (the 18 of brands.html; the capabilities §2 leaves out), or `operator <a
+  heading of the README>` for what is asked of whoever runs the server and no server
+  can do for them (a HIPAA risk regime, one time source, consent policies: US Core's
+  security page). The rows come from the kit's CSV by a
   generator (`ci/regenerate.sh` runs it); only the last column is written by hand.
 - A CI check (`ci/smart_requirements.py`): every row has an answer; a row can't go from
   met to unmet (a ratchet, as `validator_baseline.json`). Until a row is met it reads
@@ -98,6 +102,12 @@ So the check is the list, not the kit (rule 1: rules come from the specification
     the check reads that, and a test may hold a few rows, not dozens;
   - an `n/a` row names the capability sazare doesn't list, and the check reads the
     well-known document of a running server to see it isn't there (brands.html's 18).
+    The name is the one the row itself depends on (the capability its text names, or
+    what the check lists for the row), so a name that is merely absent from the
+    document, a misspelt one included, answers nothing;
+  - a row still `planned` for a milestone that has ended fails;
+  - what a row says is never sent (`tenant` in a token response, which has no
+    capability to go by) is answered by a test that it isn't, not by `n/a`.
 - US Core 8's own list has 268 server SHALL / SHALL NOT, 138 with an Inferno test. This
   design accounts for the ones of scopes.html and security.html the same way. The rest
   (profiles, search, must-support) are a question for after it: the README claims the
@@ -240,7 +250,10 @@ stored request. `nonce`, when sent, is kept with it for the `id_token`.
 - **Every form carries a token** bound to the browser's session, the login form too: a
   session cookie exists before login (so a login can't be forged into a victim's
   browser to make them act as the attacker), and a new id replaces it at login (no
-  fixation). The cookie: random, `__Host-` prefix and `Secure` under TLS, `HttpOnly`,
+  fixation). The stored authorization request and the form tokens move to the new id
+  in the same step, and nothing is found by the old one after it: a request left
+  behind would be lost at login, and one still reachable by the old id is the fixation
+  the new id is there to end. The cookie: random, `__Host-` prefix and `Secure` under TLS, `HttpOnly`,
   `SameSite=Lax`, path `/`; sessions are kept in memory, ended by time, by logout, or
   by a restart. (With `SameSite=Lax` a `POST /authorize` coming from another site
   arrives without the cookie: the user logs in again. That is the safe side.)
@@ -282,7 +295,9 @@ stored request. `nonce`, when sent, is kept with it for the `id_token`.
   and that is why it is short (§12.3 on its signature).
 - **Refresh token**: 256 random bits, stored as a SHA-256 hash in a new file of the data
   directory (`authz.sqlite`: grants and refresh tokens; UPGRADING notes it, the backup
-  takes it). Bound to its app (and the app's authentication), never more than the
+  takes it; the RSA key that signs `id_token`s is in the data directory too and the
+  backup takes it as well, so a restored server signs with the key apps already have,
+  and a backup is then a secret to keep as the data directory is: the README says so). Bound to its app (and the app's authentication), never more than the
   grant's scopes, fewer if asked. **Rotated at each use**; an old one shown again
   revokes the grant (a stolen copy and the app can't both go on). `offline_access` lives
   for a set time (§9), `online_access` no longer than the login session, which a restart
@@ -360,7 +375,10 @@ two-valued `Grant` are replaced by this list; tests hold mixed tokens of each sh
   the SQL are shown equal only where the differential tests go, so that is where the
   line is; widening it is widening them first.
 - **Fail closed, and say so**: a scope whose query is outside that line grants nothing,
-  and the 403 names it, as today's does for every query.
+  and the 403 names it, as today's does for every query. So does a wildcard with a
+  query (`patient/*.rs?category=…`): "`*`" in the definition above is a scope without
+  one. A parameter means different things from type to type and is absent from most, so
+  such a scope gives no term for any type.
 - **Search**: the terms are joined into the search's SQL, where the patient compartment
   is joined today, so totals, pages and `_summary=count` count only what the token may
   see. The searches a transaction makes inside (a conditional reference, `ifNoneExist`,
@@ -378,7 +396,11 @@ two-valued `Grant` are replaced by this list; tests hold mixed tokens of each sh
 - **History**: an instance's history and a vread need `r`; a type's and the system's
   history need `s`. Each version is judged by itself: a version that matched is shown
   though the current one doesn't, and the reverse is not (the token may see laboratory
-  results; a result that was one is one at that version).
+  results; a result that was one is one at that version). That holds for the
+  compartment part of a term as for the query: a version that was patient a's is a's
+  to see after the resource was moved to b, and the versions since are not. Whether
+  today's history answers so is looked at in G1 before anything is changed, and it
+  has a row in §7.
 - **Out of scope looks like not there**: a read of a resource the grant leaves out is a
   404, as another patient's is (Inferno takes any 4xx), and no OperationOutcome names
   an id the grant leaves out.
@@ -436,7 +458,8 @@ taken out (CLAUDE.md), and a row of the PR that adds it.
 | An `id_token` or a refresh token presented as an access token | an `id_token`'s `aud` is the app, not this server, and its key is not the access tokens' (§12.3); a refresh token is no JWT |
 | A grant that outlives its reason: the user removed, the app removed, the token lost | revoked at start, by the user, by the app (§5.4) |
 | Login guessed; users told apart | lockout; one cost for known and unknown users; one message |
-| Session fixation; a session read by a script | new id at login; `HttpOnly`; no script on the pages |
+| A resource moved from one patient to another: its earlier versions shown to the new patient, or its later ones to the old | each version judged by itself, compartment and query (§6.1); a test moves one and reads its history with each patient's token |
+| Session fixation; a session read by a script | new id at login, the stored request moved to it and nothing left under the old one; `HttpOnly`; no script on the pages |
 | Codes or tokens in logs, the audit log, `Referer`, or caches | never logged (ids only); `no-referrer`; `no-store` |
 | Introspection used to probe tokens | caller authenticated; unknown tokens answer only `active: false` |
 | Memory filled with pending authorizations | bounded tables, oldest dropped; the lockout per address |
@@ -515,7 +538,10 @@ Not settings: PKCE, the code's life, rotation, the pages' headers, consent every
   the FHIR API group, then the FHIR API parts of both granular groups, in one session,
   each step with its own token; the granular tests failed as a server that grants
   nothing to such scopes should make them). The launch steps are added as the
-  milestones reach them. Inferno runs on the runner itself, so its redirect URI is
+  milestones reach them. CI's tokens stand in for a launch's in the FHIR API parts
+  only, and differ from one: they live four hours (a launch's 300 s), carry no
+  `fhirUser` or `client_id` (added when §6.2's audit entries read them), and
+  `received_scopes` is what was asked for, not what a consent granted. Inferno runs on the runner itself, so its redirect URI is
   `http://localhost:4567/…`: a loopback address, inside what §9 allows.
 - **What the script can't see, a browser is shown** (§5.3): CSP, cookie attributes and
   redirects after a post are a browser's. Each change to the pages is walked through in
@@ -538,9 +564,10 @@ names the Inferno groups it turns green and the rows of the table it meets.
 
 | | What | Inferno, when done |
 |---|---|---|
-| S | A `patient/` grant writes only its own patient's compartment (#238: a hole of today's, found by the review) | (sazare's tests) |
-| 0 | The requirements table with every row `planned`; #235 made a real job, over TLS (FHIR API group and the granular groups with CI's tokens, expected to fail) | the job runs |
-| G1 | The grant as a list of terms; granular scopes for read and search; the differential tests grown to them | Granular Scopes 1 and 2, FHIR API parts, with CI's tokens |
+| S | A `patient/` grant writes a resource that names no patient but its own, anywhere in it (#238, then #243: holes of today's, found by the reviews) | (sazare's tests) |
+| 0 | The requirements table (#241), each row with its milestone or why it isn't asked of sazare; #235 made a real job, over TLS (#242: FHIR API group and the granular groups with CI's tokens, expected to fail) | the job runs |
+| G1 | The grant as a list of terms; granular scopes for read and search; the differential tests grown to them; the reader of test results the table's `test` and `inferno` answers stand on | Granular Scopes 1 and 2, FHIR API parts, with CI's tokens |
+| B | Before the crate: the rows today's code already meets (an expired token and a wrong `aud` refused; Backend Services; asymmetric client authentication) answered by tests and in the ratchet; the SMART kit's Backend Services group run against today's server, as the base A1 is compared with | the SMART kit's Backend Services group |
 | G2 | Granular scopes: every other path of §6.1 | (sazare's tests) |
 | A1 | The crate; Backend Services moved in; keys, `/jwks`, the well-known documents; `/apps/` on its own port | discovery; the SMART kit's Backend Services group |
 | A2 | Apps, users, login, consent, codes, PKCE, `/token` for a public app | Standalone Launch; the FHIR API group with the launch's token; the granular groups' launches |
@@ -550,7 +577,16 @@ names the Inferno groups it turns green and the rows of the table it meets.
 | A6 | Introspection | the SMART kit's introspection groups |
 | A7 | Every row of the table met or `n/a`; README, STABILITY.md, sazare.dev; 1.0 | every group, both kits |
 
-S comes before everything: it is a hole in what is released. G1 comes next: it is the
+S comes before everything: it is a hole in what is released. **G1 is not done when
+Inferno is green.** The kit's granular search tests take a refused search as an empty
+one, and pass on it when the search isn't for a value the scope names
+(`Condition?patient=…` under a scope for one category): ten of the nineteen in each
+group pass today, on 403s, having compared nothing (#242 lists them and holds them to
+it). A server may go on refusing those searches and pass. §6.1 asks for more, the
+resources the scope does cover, and sazare's own tests are what hold it to that. B
+comes before A1 because moving Backend Services into the crate is where what works
+today is most likely to break, and a row in the ratchet is what would show it. G1 comes
+next: it is the
 resource server's own duty with or without this design, it is needed by every later
 step that runs the granular groups, and it corrects what the well-known document says
 today. `/apps/` gets its port in A1, before there is a login page to protect (A2).
@@ -574,7 +610,9 @@ To decide. Each has the proposal and what the two reviews said:
    for that yet, and it needs a rule to tell the two tokens apart.
 4. **Symmetric apps (a client secret)**: not in 1.0, the capability not listed
    (proposed; both for). Public meets the capability sets, asymmetric is SMART's
-   preferred.
+   preferred. The table has two rows that follow this decision and wait for it
+   (`conformance-356`, `planned A2`, becomes `n/a capability
+   client-confidential-symmetric`; `client-confidential-symmetric-344` with it).
 5. **TLS in the Inferno job**: serve sazare over TLS there (proposed now; both for).
    "Every group" includes the TLS tests, and the claim is of a server over TLS (§3).
 6. **Granular scopes on writes** (§6.1): granting nothing in 1.0 (proposed; both for).
@@ -582,7 +620,8 @@ To decide. Each has the proposal and what the two reviews said:
 7. **Refresh tokens**: rotation with reuse revoking the grant, 30 days for
    `offline_access` (proposed; both for). If Inferno's client is found to reuse an old
    one across its groups, rotation keeps a short grace (seconds), decided with what A3
-   shows.
+   shows. Before A3: read the SMART kit's Token Refresh group for whether it uses an
+   old refresh token after it was given a new one (not read yet).
 8. **`/apps/` on the same origin** (§7). Proposed now, after the reviews: with the
    authorization server on, `/apps/` is served on a second port (a setting for the
    port: one more promise), built in A1; until then both configured is refused at
@@ -591,19 +630,28 @@ To decide. Each has the proposal and what the two reviews said:
    as same-origin).
 9. **`permission-v2` today**: take it out of the well-known document now, in a small
    change of its own, and put it back with G1 (proposed; both for).
-10. **SMART 2.0 and 2.2 both in CI** (proposed; both for).
+10. **SMART 2.0 and 2.2 both in CI** (proposed; both for). The requirements table is
+    of SMART 2.2 and US Core 8 alone. If the README is to claim US Core 7 and SMART 2.0
+    by more than Inferno's groups passing, their lists need rows too; proposed: the
+    claim for those is the Inferno groups, and the table says which versions it is of.
 11. **Plain HTTP.** Proposed (both for, with the condition now written into §3): sazare
     serves the flow over HTTP when configured so (a trial on one machine, a classroom, a
     proxy that ends TLS in front), warns at start when the issuer is `http` and not a
     loopback address, and the README says what that risks and that the claims are of a
     server over TLS.
-12. **A patient user's write scopes.** With #238 a `patient/` grant writes only its own
-    patient's record. Proposed for 1.0 all the same: a patient user grants `.rs` only
+12. **A patient user's write scopes.** With #238 and #243 a `patient/` grant writes
+    only a resource that names no patient but its own (#238's rule left absolute URLs
+    and elements outside the compartment's fields; the second review found it, which
+    is the argument for this proposal). Proposed for 1.0 all the same: a patient user grants `.rs` only
     (what US Core's patient apps ask for), write scopes for patient users coming later
     with their own tests; a practitioner user grants what the app may have.
 13. **The lockout behind a proxy** (§5.3): today's counts by the client's address and
     skips loopback, so behind a reverse proxy on the same machine a login is never
     locked. Proposed: the login page's lockout also counts by user name with a delay
-    that grows (never a hard lock a stranger could cause), decided in A2 with a test;
+    that grows (never a hard lock a stranger could cause), decided in A2 with a test.
+    The delay is a time before which the next attempt for that name is answered 429
+    with `Retry-After`, at once: never a request held open while it waits (both
+    reviews: holding them lets one user name's worth of posts use up the connections),
+    and it has a ceiling (a minute, say), so the user it is for is never kept out long;
     trusting a forwarded-address header is a setting and a risk of its own, not
     proposed.

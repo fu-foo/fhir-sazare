@@ -22,10 +22,21 @@ token. sazare has no authorization endpoint yet, so the launch is left out and
 `prepare` makes the tokens, signed with the secret sazare is configured with
 (`auth.jwt`). The launches are added as the milestones reach them.
 
-`check`: every test of the FHIR API group passes, none listed otherwise. Each
-granular test passes or is in NOT_YET, failing as listed there and for the
-reason listed (its message); one listed that passes is a stale entry and
-fails. Exit 0 when all is so; 2 when the only tests not as expected are errors
+`check`: every test of the FHIR API group passes, none listed otherwise, and
+there are as many as the pinned kit has (FHIR_API_TESTS). Each granular test
+passes or is in NOT_YET, failing as listed there and for the reason listed
+(its message); one listed that passes is a stale entry and fails.
+
+A granular search test that gets no 200 from the server passes too, when the
+search isn't for a value the scope names: the kit takes "nothing returned" as
+"nothing out of scope returned" and has nothing more to compare
+(granular_scope_search_test.rb). Today every such search is refused (403), so
+these tests pass having checked nothing. They are listed in ON_NOTHING and
+held to it both ways: one that gets a 200 is a stale entry, and a test not
+listed must get one. So green here says what was checked, and milestone G1 is
+not done by this job's colour: a server that answers such a search with the
+resources the scope does cover (the design, section 6.1) is asked for by
+sazare's own tests, not by the kit. Exit 0 when all is so; 2 when the only tests not as expected are errors
 (the HL7 validator sometimes errs while it is still loading packages, and the
 workflow runs the script once more); 1 otherwise.
 """
@@ -40,9 +51,10 @@ import time
 
 PATIENT = "patient-example"
 SUITES = {"us_core_v800": "v800", "us_core_v700": "v700"}
-# Fewer tests than this in the FHIR API group, and it isn't the group: v8 has
-# 544 with the seed CI loads.
-FHIR_API_AT_LEAST = 400
+# The tests of the FHIR API group, with the kit the workflow pins and the seed
+# CI loads: another number is another kit or another group, and is looked at
+# before this is changed (a kit is raised here and in ci/regenerate.sh together).
+FHIR_API_TESTS = {"us_core_v800": 544}
 
 # The granular tests sazare fails today: a scope with a query grants nothing
 # (README, Authorization), so a search by the category the scope names finds
@@ -61,6 +73,20 @@ NOT_YET = {
     "Observation_patient_category_status_granular_scope_search_test": FEWER,
     "Observation_patient_category_date_granular_scope_search_test": FEWER,
     "Observation_granular_scope_read_test": REFUSED,
+}
+# The granular tests that pass today on nothing: none of the test's own
+# requests is answered 200 (see the top). Until milestone G1 too.
+ON_NOTHING = {
+    "Condition_patient_granular_scope_search_test",
+    "Condition_patient_recorded_date_granular_scope_search_test",
+    "Condition_patient__lastUpdated_granular_scope_search_test",
+    "Condition_patient_onset_date_granular_scope_search_test",
+    "Condition_patient_code_granular_scope_search_test",
+    "Condition_patient_clinical_status_granular_scope_search_test",
+    "Condition_patient_asserted_date_granular_scope_search_test",
+    "Condition_patient_abatement_date_granular_scope_search_test",
+    "Observation_patient_code_granular_scope_search_test",
+    "Observation_patient_code_date_granular_scope_search_test",
 }
 
 
@@ -142,8 +168,16 @@ def check(path, suite):
     def message(t):
         return (t.get("result_message") or "").replace("\n", " ")
 
-    if len(api) < FHIR_API_AT_LEAST:
-        not_as_expected(f"{len(api)} tests of the FHIR API group in the results (at least {FHIR_API_AT_LEAST} expected)", None)
+    def answered(t):
+        """How many of the test's own requests (not the earlier group's it
+        loads to compare with) were answered 200."""
+        requests = t.get("requests") or []
+        if isinstance(requests, str):
+            requests = json.loads(requests)
+        return sum(1 for r in requests if r.get("result_id") == t["id"] and str(r.get("status")) == "200")
+
+    if len(api) != FHIR_API_TESTS.get(suite):
+        not_as_expected(f"{len(api)} tests of the FHIR API group in the results ({FHIR_API_TESTS.get(suite)} with the pinned kit)", None)
     if other:
         not_as_expected(f"{other} tests of neither the FHIR API group nor the granular groups", None)
     for t in api:
@@ -163,14 +197,22 @@ def check(path, suite):
                 not_as_expected(f"{t['result']} granular {n} {name} (listed in NOT_YET as failing: a stale entry, or an error)", t["result"])
             elif listed is not None and not re.fullmatch(listed, message(t)):
                 not_as_expected(f"fail granular {n} {name}: {message(t)[:300]} (not the reason listed)", "fail")
-        for name in sorted(set(NOT_YET) - set(seen)):
+            elif t["result"] == "pass" and name in ON_NOTHING and answered(t):
+                not_as_expected(f"pass granular {n} {name}: {answered(t)} of its requests answered 200 (listed in ON_NOTHING: a stale entry)", "pass")
+            elif t["result"] == "pass" and name not in ON_NOTHING and not answered(t):
+                not_as_expected(f"pass granular {n} {name}: none of its requests answered 200, so it checked nothing (not listed in ON_NOTHING)", "pass")
+        for name in sorted((set(NOT_YET) | ON_NOTHING) - set(seen)):
             if group:
-                not_as_expected(f"granular {n} {name}: listed in NOT_YET, not in the results", None)
+                not_as_expected(f"granular {n} {name}: listed, not in the results", None)
+        for name, times in sorted(seen.items()):
+            if times > 1:
+                not_as_expected(f"granular {n} {name}: {times} tests of this name", None)
     counts = collections.Counter(t["result"] for t in api)
     print(f"FHIR API group, with a token, over TLS: {len(api)} tests, {dict(counts)}")
     for n, group in granular.items():
         counts = collections.Counter(t["result"] for t in group)
-        print(f"Granular Scopes {n}, FHIR API part: {len(group)} tests, {dict(counts)} ({len(NOT_YET)} listed as failing until milestone G1)")
+        print(f"Granular Scopes {n}, FHIR API part: {len(group)} tests, {dict(counts)} "
+              f"(until milestone G1: {len(NOT_YET)} listed as failing, {len(ON_NOTHING)} as passing on nothing)")
     for w in wrong:
         print(w)
     if wrong:

@@ -25,13 +25,23 @@ An answer is one of
   planned <milestone>           not met yet; the design's milestone that meets it
   n/a field <name>: <why>       asked only of a server whose well-known document
   n/a capability <name>: <why>  has this field, or lists this capability
+  operator <README heading>     asked of whoever runs the server (an organization's
+                                duty, a machine's clock), under that README heading
   inferno <test id>             an Inferno test holds it
   test <name>                   a sazare test holds it
 
 `check`:
 
   - every row has an answer of one of these forms, and a `planned` names a
-    milestone of the design;
+    milestone of the design that isn't done (DONE): a row left `planned` for a
+    milestone that has ended fails;
+  - an `n/a` names what its own row depends on, not any name that happens to
+    be absent from the document: the capability the row's text names
+    ("Servers listing the `x` capability"), or what NA_OF lists for the row or
+    its page. A name misspelt, or put on a row it has nothing to do with,
+    fails;
+  - an `operator` answer names a heading of README.md, which is where the
+    operator is told (the check sees the heading is there, not what it says);
   - a row met stays met: the rows answered otherwise than `planned` are listed
     in ci/smart_requirements_baseline.json, and the table and the list must
     agree (a row leaving `planned` is added to the list in the same change; one
@@ -57,6 +67,20 @@ TABLE = os.path.join(HERE, "smart_requirements.tsv")
 BASELINE = os.path.join(HERE, "smart_requirements_baseline.json")
 COLUMNS = ["id", "conformance", "inferno", "url", "requirement", "answer"]
 MILESTONES = ["G1", "G2", "A1", "A2", "A3", "A4", "A5", "A6", "A7"]
+# The milestones that have ended: none of their rows is `planned` any more.
+DONE = []
+# What a row may be `n/a` for, where its text doesn't name a capability
+# ("listing the `x` capability"): by page (the id without its number), or by id.
+NA_OF = {
+    # brands.html is asked of who publishes User-access Brands, which a server
+    # says with this field of its well-known document (conformance.html).
+    "brands": ("field", "user_access_brand_bundle"),
+    # The token response's parameters that go with a capability.
+    "scopes-and-launch-context-173": ("capability", "context-banner"),  # need_patient_banner
+    "scopes-and-launch-context-175": ("capability", "context-style"),  # smart_style_url
+}
+LISTING = re.compile(r"\[Servers listing the\] `([a-z0-9-]+)` \[capability")
+README = os.path.join(os.path.dirname(HERE), "README.md")
 SMART_SET, US_CORE_SET = "hl7.fhir.uv.smart-app-launch_2.2.0", "hl7.fhir.us.core_8.0.0"
 US_CORE_PAGES = {"scopes", "security"}
 NA = re.compile(r"n/a (field|capability) ([A-Za-z0-9_-]+): \S.*")
@@ -126,8 +150,17 @@ def generate(smart_csv, us_core_csv):
     print(f"{len(rows)} rows ({sum(1 for r in rows if not answers.get(r['id']))} without an answer)")
 
 
+def na_of(row):
+    """What this row may be n/a for: (field or capability, name), or None."""
+    named = LISTING.match(row["requirement"])
+    if named:
+        return ("capability", named.group(1))
+    return NA_OF.get(row["id"]) or NA_OF.get(row["id"].rsplit("-", 1)[0])
+
+
 def check(well_known):
     rows = read_table()
+    headings = {line.lstrip("#").strip() for line in open(README, encoding="utf-8") if line.startswith("#")}
     document = json.load(open(well_known)) if well_known else None
     wrong, met, kinds = [], [], collections.Counter()
     for r in rows:
@@ -139,22 +172,33 @@ def check(well_known):
         elif kind == "planned":
             if answer.split(" ")[1:] not in [[m] for m in MILESTONES]:
                 wrong.append(f"{i}: '{answer}' names no milestone ({' '.join(MILESTONES)})")
+            elif answer.split(" ")[1] in DONE:
+                wrong.append(f"{i}: '{answer}', and that milestone is done")
         elif kind == "n/a":
             met.append(i)
             m = NA.fullmatch(answer)
             if not m:
                 wrong.append(f"{i}: '{answer}' is not 'n/a field <name>: <why>' or 'n/a capability <name>: <why>'")
+            elif m.groups() != na_of(r):
+                may = na_of(r)
+                wrong.append(f"{i}: n/a for {' '.join(m.groups())}, which is not what this row depends on "
+                             + (f"({' '.join(may)})" if may else "(nothing is listed for it: NA_OF)"))
             elif document is not None:
                 what, name = m.groups()
                 if what == "field" and name in document:
                     wrong.append(f"{i}: n/a for no '{name}', which the well-known document has")
                 if what == "capability" and name in (document.get("capabilities") or []):
                     wrong.append(f"{i}: n/a for no '{name}', which the well-known document lists")
+        elif kind == "operator":
+            met.append(i)
+            heading = answer[len("operator "):].strip()
+            if heading not in headings:
+                wrong.append(f"{i}: '{answer}': README.md has no heading '{heading}'")
         elif kind in ("inferno", "test"):
             met.append(i)
             wrong.append(f"{i}: '{answer}': nothing reads the results an '{kind}' answer stands on yet")
         else:
-            wrong.append(f"{i}: '{answer}' is not an answer (planned, n/a, inferno, test)")
+            wrong.append(f"{i}: '{answer}' is not an answer (planned, n/a, operator, inferno, test)")
     if document is not None and not isinstance(document.get("capabilities"), list):
         wrong.append(f"{well_known}: no list of capabilities: not a well-known SMART configuration")
     listed = json.load(open(BASELINE))["answered"]
