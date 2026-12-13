@@ -1177,3 +1177,138 @@ async fn a_conditional_create_never_duplicates_what_exists() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// `req` sent with `token` and a body: the status and the answer.
+async fn sent(req: reqwest::RequestBuilder, token: &str, body: Value, content: &'static str) -> (u16, Value) {
+    let r = req.bearer_auth(token).header("Content-Type", content).body(body.to_string()).send().await.unwrap();
+    (r.status().as_u16(), r.json::<Value>().await.unwrap_or(Value::Null))
+}
+
+/// A resource a patient-scoped token writes is in its patient's compartment
+/// and no other's. Some types name patients in several places (Task.for and
+/// .owner, Coverage.beneficiary and .subscriber, Person.link.target) or in a
+/// list (Provenance.target): one of them naming the token's patient was
+/// enough, so p1 could put a resource into p2's record (p2's reads, searches
+/// and `$everything`). Every way to write: create, update, patch, a
+/// conditional create, a batch and a transaction entry. And one already in
+/// both (written by an operator) is p1's to read, not to change or delete.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_patient_scoped_write_stays_in_its_own_compartment() {
+    let server = start().await;
+    seed(&server.base).await;
+    let base = &server.base;
+    let c = reqwest::Client::new();
+    let fhir = "application/fhir+json";
+    let p1 = jwt("patient/*.cruds", Some("p1"));
+    let p2 = jwt("patient/*.rs", Some("p2"));
+    let patient = |p: &str| json!({"reference": format!("Patient/{p}")});
+    let who = json!({"reference": "Practitioner/pr1"});
+    // Each type whose compartment membership has more than one place: a body
+    // in p1's compartment alone, and one in p2's too.
+    let bodies: Vec<(&str, Value, Value)> = vec![
+        (
+            "Provenance",
+            json!({"resourceType": "Provenance", "recorded": "2026-01-01T00:00:00Z", "agent": [{"who": who}], "target": [patient("p1")]}),
+            json!({"resourceType": "Provenance", "recorded": "2026-01-01T00:00:00Z", "agent": [{"who": who}], "target": [patient("p1"), patient("p2")]}),
+        ),
+        (
+            "Task",
+            json!({"resourceType": "Task", "status": "requested", "intent": "order", "for": patient("p1"), "owner": who}),
+            json!({"resourceType": "Task", "status": "requested", "intent": "order", "for": patient("p2"), "owner": patient("p1")}),
+        ),
+        (
+            "Coverage",
+            json!({"resourceType": "Coverage", "status": "active", "payor": [who], "beneficiary": patient("p1")}),
+            json!({"resourceType": "Coverage", "status": "active", "payor": [who], "beneficiary": patient("p2"), "subscriber": patient("p1")}),
+        ),
+        (
+            "Person",
+            json!({"resourceType": "Person", "link": [{"target": patient("p1")}]}),
+            json!({"resourceType": "Person", "link": [{"target": patient("p1")}, {"target": patient("p2")}]}),
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (rt, own, both) in &bodies {
+        let send = |req: reqwest::RequestBuilder, body: Value, content: &'static str| sent(req, &p1, body, content);
+        // p1's own: created, as before.
+        let (status, made) = send(c.post(format!("{base}/{rt}")), own.clone(), fhir).await;
+        assert_eq!(status, 201, "{rt}: p1's own is created: {made}");
+        let id = made["id"].as_str().unwrap().to_string();
+        let mut both_with_id = both.clone();
+        both_with_id["id"] = json!(id);
+        let entry = |method: &str, url: String, resource: &Value| json!({"request": {"method": method, "url": url}, "resource": resource});
+        // Every way to write it, the body in both compartments.
+        send(c.post(format!("{base}/{rt}")), both.clone(), fhir).await;
+        send(c.put(format!("{base}/{rt}/{id}")), both_with_id.clone(), fhir).await;
+        send(c.post(format!("{base}/{rt}")).header("If-None-Exist", "_id=none-such"), both.clone(), fhir).await;
+        for kind in ["batch", "transaction"] {
+            send(c.post(base.to_string()), json!({"resourceType": "Bundle", "type": kind, "entry": [entry("POST", rt.to_string(), both)]}), fhir).await;
+            send(c.post(base.to_string()), json!({"resourceType": "Bundle", "type": kind, "entry": [entry("PUT", format!("{rt}/{id}"), &both_with_id)]}), fhir).await;
+        }
+        // Whatever each attempt answered, what counts is what p2 now finds:
+        // nothing of this type (p2 had none), by search and by $everything.
+        let found: Value = c.get(format!("{base}/{rt}")).bearer_auth(&p2).send().await.unwrap().json().await.unwrap();
+        let ids: Vec<&str> = found["entry"].as_array().map(|e| e.iter().filter_map(|x| x["resource"]["id"].as_str()).collect()).unwrap_or_default();
+        if !ids.is_empty() {
+            wrong.push(format!("{rt}: p2's search finds what p1 wrote: {ids:?}"));
+        }
+        let everything: Value = c.get(format!("{base}/Patient/p2/$everything")).bearer_auth(&p2).send().await.unwrap().json().await.unwrap();
+        let of_type = everything["entry"].as_array().map(|e| e.iter().filter(|x| x["resource"]["resourceType"] == *rt).count()).unwrap_or(0);
+        if of_type != 0 {
+            wrong.push(format!("{rt}: p2's $everything holds {of_type} that p1 wrote"));
+        }
+        // And p1's own resource is as p1 made it (no update went through).
+        let now: Value = c.get(format!("{base}/{rt}/{id}")).bearer_auth(&p1).send().await.unwrap().json().await.unwrap();
+        if now["meta"]["versionId"] != "1" {
+            wrong.push(format!("{rt}/{id}: changed to {now}"));
+        }
+        // Each direct attempt is told so: 403.
+        for (what, req, body) in [
+            ("create", c.post(format!("{base}/{rt}")), both.clone()),
+            ("update", c.put(format!("{base}/{rt}/{id}")), both_with_id.clone()),
+        ] {
+            let (status, answer) = send(req, body, fhir).await;
+            if status != 403 {
+                wrong.push(format!("{rt} {what}: {status}, not 403: {answer}"));
+            }
+        }
+
+        // One an operator put in both compartments: p1 reads it, and may not
+        // change or delete it (it is p2's too).
+        let shared = format!("shared-{}", rt.to_lowercase());
+        let mut body = both.clone();
+        body["id"] = json!(shared);
+        let s = c.put(format!("{base}/{rt}/{shared}")).bearer_auth(ADMIN_KEY).header("Content-Type", fhir).body(body.to_string()).send().await.unwrap().status();
+        assert!(s.is_success(), "{rt}: the operator's write: {s}");
+        let read = c.get(format!("{base}/{rt}/{shared}")).bearer_auth(&p1).send().await.unwrap().status().as_u16();
+        let mut own_with_id = own.clone();
+        own_with_id["id"] = json!(shared);
+        let changes = vec![
+            send(c.put(format!("{base}/{rt}/{shared}")), own_with_id.clone(), fhir).await.0,
+            send(c.patch(format!("{base}/{rt}/{shared}")), json!([{"op": "add", "path": "/language", "value": "en"}]), "application/json-patch+json").await.0,
+            c.delete(format!("{base}/{rt}/{shared}")).bearer_auth(&p1).send().await.unwrap().status().as_u16(),
+        ];
+        // The conditional forms and a transaction reach it by the same check:
+        // whatever they answer, it stays as the operator wrote it.
+        send(c.put(format!("{base}/{rt}?_id={shared}")), own_with_id.clone(), fhir).await;
+        send(c.patch(format!("{base}/{rt}?_id={shared}")), json!([{"op": "add", "path": "/language", "value": "en"}]), "application/json-patch+json").await;
+        c.delete(format!("{base}/{rt}?_id={shared}")).bearer_auth(&p1).send().await.unwrap();
+        for kind in ["batch", "transaction"] {
+            send(c.post(base.to_string()), json!({"resourceType": "Bundle", "type": kind, "entry": [
+                entry("PUT", format!("{rt}/{shared}"), &own_with_id),
+                {"request": {"method": "DELETE", "url": format!("{rt}/{shared}")}}]}), fhir).await;
+        }
+        let after: Value = c.get(format!("{base}/{rt}/{shared}")).bearer_auth(ADMIN_KEY).send().await.unwrap().json().await.unwrap();
+        if read != 200 || changes != [403, 403, 403] || after["meta"]["versionId"] != "1" {
+            wrong.push(format!("{rt}/{shared}: read {read} (200), put/patch/delete {changes:?} (403 each), now version {}", after["meta"]["versionId"]));
+        }
+        // p2 still finds only the operator's one.
+        let found: Value = c.get(format!("{base}/{rt}")).bearer_auth(&p2).send().await.unwrap().json().await.unwrap();
+        let ids: Vec<&str> = found["entry"].as_array().map(|e| e.iter().filter_map(|x| x["resource"]["id"].as_str()).collect()).unwrap_or_default();
+        if ids != [shared.as_str()] {
+            wrong.push(format!("{rt}: p2 finds {ids:?}, not the operator's one alone"));
+        }
+    }
+    server.stop().await;
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}

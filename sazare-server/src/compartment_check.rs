@@ -25,6 +25,8 @@ pub struct Refusal {
 
 /// Another patient's resource, or a type the grant can't change.
 pub const OUTSIDE_COMPARTMENT: &str = "refused: outside the token's patient compartment";
+/// A resource that is another patient's too.
+pub const ANOTHER_PATIENTS_TOO: &str = "refused: the resource is in another patient's compartment too";
 /// A PUT that would create, with a patient-scoped token.
 pub const NO_PUT_CREATE: &str = "refused: a patient-scoped token can't create by PUT";
 
@@ -143,6 +145,26 @@ pub fn check_compartment_write(
             StatusCode::FORBIDDEN,
             Json(json!(OperationOutcome::forbidden(format!(
                 "Patient-scoped access may not change {resource_type} resources (outside the patient compartment)"
+            )))),
+        ));
+    }
+    // In the token's patient's compartment and in another's too (a list of
+    // targets, a second field naming a patient): its patient's to read, not
+    // to write. One field naming the token's patient was enough, so a
+    // patient-scoped write put a resource into any other patient's record,
+    // and changed or deleted one shared with it.
+    if let Some(user) = auth_user
+        && user.compartment_restricted(resource_type, perm)
+        && let Some(patient_id) = &user.patient_id
+        && compartment.resource_belongs_to_patient(resource_type, resource, patient_id)
+        && !compartment.resource_belongs_only_to_patient(resource_type, resource, patient_id)
+    {
+        let id = resource.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        note(resource_type, id, perm, ANOTHER_PATIENTS_TOO);
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!(OperationOutcome::forbidden(format!(
+                "Patient-scoped access may not write a {resource_type} that is in another patient's compartment too"
             )))),
         ));
     }

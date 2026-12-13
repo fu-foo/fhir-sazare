@@ -6,7 +6,29 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Security
+- **A patient-scoped token could write into another patient's record.** A resource a
+  `patient/` grant writes had to be in its patient's compartment, and one field naming
+  that patient was enough. Types that name patients in several places or in a list
+  (Provenance.target, Task.for and .owner, Coverage.beneficiary and .subscriber, Person's
+  links) could name another patient too: with `patient/Provenance.c`, patient A's token
+  created a Provenance with targets A and B, which then appeared in B's reads, searches
+  and `$everything`; an update did the same, and A's token could change or delete a
+  resource shared with B. By every way to write (create, update, patch, the conditional
+  forms, batch and transaction entries). Now a `patient/` grant writes only a resource
+  that is in its patient's compartment and no other's, the content sent and the one
+  stored both: otherwise 403 ("… in another patient's compartment too"), noted in the
+  audit log. Reading is as before (a resource in the patient's compartment is theirs to
+  read, shared or not). Tokens with such write scopes come from an identity provider
+  (`auth.jwt`); `user/` and `system/` grants, API keys and Basic users are not affected.
+  Since 0.1.0 for Task, 0.6.1 for the others. Found by Opus's review of the SMART
+  authorization design (#236). A test writes each of the four types every way with one
+  patient's token and looks at what the other patient finds; without the rule, or with
+  it not held to the stored resource, it fails.
+
 ### Behavior changes
+- **A patient-scoped write of a resource that names another patient too is a 403**
+  (Security, above): it was stored.
 - **`rest.security` of the CapabilityStatement (auth on) changes** (below): the codings
   carry no `display`; an API key is `text`, not the code `OAuth`; every kind of
   credential configured is listed; and the `oauth-uris` extension is gone (with
