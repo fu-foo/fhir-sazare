@@ -147,6 +147,23 @@ impl CompartmentDef {
         self.patients_of(resource_type, resource).iter().any(|p| p == patient_id)
     }
 
+    /// Whether `resource` is in `patient_id`'s compartment and in no other
+    /// patient's: what a grant from `patient/` scopes may write. Being in it
+    /// ([`Self::resource_belongs_to_patient`]) is enough to read; a write of
+    /// a resource that names another patient too (Provenance.target is a
+    /// list; Task has `for` and `owner`, Coverage `beneficiary` and
+    /// `subscriber`, Person its links) would put it into that patient's
+    /// record, or change what is there.
+    pub fn resource_belongs_only_to_patient(
+        &self,
+        resource_type: &str,
+        resource: &Value,
+        patient_id: &str,
+    ) -> bool {
+        let of = self.patients_of(resource_type, resource);
+        !of.is_empty() && of.iter().all(|p| p == patient_id)
+    }
+
     /// The ids of the patients whose compartment `resource` is in: a Patient
     /// its own id; another member type every `Patient/<id>` its compartment
     /// fields reference (a field may hold one Reference or an array, e.g.
@@ -188,6 +205,35 @@ impl CompartmentDef {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// In one patient's compartment alone, or in another's too: every type
+    /// whose membership has several places or a list.
+    #[test]
+    fn belongs_only_to_a_patient_when_no_other_is_named() {
+        let comp = CompartmentDef::patient_compartment();
+        let p = |id: &str| json!({"reference": format!("Patient/{id}")});
+        let staff = json!({"reference": "Practitioner/x"});
+        for (rt, own, both) in [
+            ("Provenance", json!({"target": [p("a")]}), json!({"target": [p("a"), p("b")]})),
+            ("Provenance", json!({"target": [p("a"), staff]}), json!({"target": [staff, p("b"), p("a")]})),
+            ("Task", json!({"for": p("a"), "owner": staff}), json!({"for": p("b"), "owner": p("a")})),
+            ("Task", json!({"for": p("a"), "owner": p("a")}), json!({"for": p("a"), "owner": p("b")})),
+            ("Coverage", json!({"beneficiary": p("a")}), json!({"beneficiary": p("b"), "subscriber": p("a")})),
+            ("Person", json!({"link": [{"target": p("a")}]}), json!({"link": [{"target": p("a")}, {"target": p("b")}]})),
+            ("Observation", json!({"subject": p("a")}), Value::Null),
+        ] {
+            assert!(comp.resource_belongs_only_to_patient(rt, &own, "a"), "{rt} {own}");
+            if !both.is_null() {
+                assert!(comp.resource_belongs_to_patient(rt, &both, "a"), "{rt} {both}: in a's (to read)");
+                assert!(!comp.resource_belongs_only_to_patient(rt, &both, "a"), "{rt} {both}: and in b's");
+            }
+            // Another patient's alone, or nobody's: not this patient's.
+            assert!(!comp.resource_belongs_only_to_patient(rt, &own, "b"), "{rt} {own}");
+        }
+        assert!(!comp.resource_belongs_only_to_patient("Task", &json!({"owner": staff}), "a"), "in no compartment");
+        assert!(!comp.resource_belongs_only_to_patient("Practitioner", &json!({"id": "a"}), "a"), "outside the compartment");
+        assert!(comp.resource_belongs_only_to_patient("Patient", &json!({"id": "a"}), "a"));
+    }
     use serde_json::json;
 
     #[test]
