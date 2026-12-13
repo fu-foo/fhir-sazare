@@ -1,0 +1,202 @@
+name: Inferno US Core (tokens, TLS)
+
+# Inferno's US Core suite against a sazare that requires tokens and is served
+# over TLS (design/smart-authorization.md, milestone 0; ci/inferno_tokens.py
+# says what runs and what is expected). inferno.yml runs the FHIR API group
+# against a server with auth off over plain HTTP, where the TLS test is left
+# out and the CapabilityStatement has no security section; here both are in.
+# The granular-scope tests run with tokens CI makes, and those sazare fails
+# today are listed, each with its reason, until milestone G1.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  tokens:
+    name: us-core tokens (v8)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      SUITE: us_core_v800
+      URL: https://localhost:18443
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --release
+
+      # A certificate authority of the job's own, and a certificate for
+      # localhost signed by it. The runner trusts the authority (curl, and
+      # Inferno through SSL_CERT_FILE below), so nothing skips verification.
+      - name: A certificate for localhost
+        run: |
+          D="$RUNNER_TEMP/sazare"; mkdir -p "$D"; cd "$D"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
+            -keyout ca.key -out ca.pem -subj "/CN=sazare CI" \
+            -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+          openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -keyout key.pem -out leaf.csr -subj "/CN=localhost"
+          printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > ext.cnf
+          openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 \
+            -extfile ext.cnf -out cert.pem
+          chmod 600 key.pem
+          sudo cp ca.pem /usr/local/share/ca-certificates/sazare-ci.crt
+          sudo update-ca-certificates
+          echo "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt" >> "$GITHUB_ENV"
+
+      - name: Load the US Core v8 seed, then restart sazare over TLS with tokens required
+        run: |
+          D="$RUNNER_TEMP/sazare"
+          cat > "$D/open.yaml" <<YAML
+          server:
+            host: "127.0.0.1"
+            port: 18080
+          auth:
+            enabled: false
+          storage:
+            data_dir: "$D/data"
+          YAML
+          target/release/sazare-server run --config "$D/open.yaml" > "$D/seed.log" 2>&1 &
+          for _ in $(seq 100); do curl -sf -o /dev/null http://localhost:18080/health && break; sleep 0.2; done
+          SAZARE_URL=http://localhost:18080 bash examples/10_us_core_v8_seed.sh | tail -3
+          target/release/sazare-server stop --config "$D/open.yaml"
+
+          SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::$SECRET"
+          echo "JWT_SECRET=$SECRET" >> "$GITHUB_ENV"
+          cat > "$D/auth.yaml" <<YAML
+          server:
+            host: "0.0.0.0"
+            port: 18443
+            tls:
+              cert_file: "$D/cert.pem"
+              key_file: "$D/key.pem"
+          auth:
+            enabled: true
+            jwt:
+              secret: "$SECRET"
+              audience: "$URL"
+              issuer: "inferno-tokens-ci"
+            smart:
+              token_endpoint: "$URL/token"
+          storage:
+            data_dir: "$D/data"
+          YAML
+          nohup target/release/sazare-server run --config "$D/auth.yaml" > "$D/server.log" 2>&1 &
+          for _ in $(seq 100); do curl -sf -o /dev/null "$URL/health" && break; sleep 0.2; done
+          # Served over TLS with a certificate the runner verifies, and nothing
+          # without a token.
+          curl -sf -o /dev/null "$URL/health"
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$URL/Patient")" = 401
+          # Plain HTTP is not answered on that port.
+          if curl -sf -o /dev/null "http://localhost:18443/health"; then echo "::error::answered over plain HTTP"; exit 1; fi
+
+      # The `n/a` rows of the requirements table (ci/smart_requirements.tsv)
+      # each name a field or a capability of the well-known document they are
+      # asked of: this server's must not have it.
+      - name: The requirements table's n/a rows, against this server's well-known document
+        run: |
+          curl -sf "$URL/.well-known/smart-configuration" > "$RUNNER_TEMP/well-known.json"
+          python3 -I ci/smart_requirements.py check --well-known "$RUNNER_TEMP/well-known.json"
+
+      - name: Fetch US Core Test Kit
+        run: git clone --depth 1 https://github.com/inferno-framework/us-core-test-kit.git "$RUNNER_TEMP/us-core-test-kit"
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          working-directory: ${{ runner.temp }}/us-core-test-kit
+          # As in inferno.yml: any 3.3.x works.
+          ruby-version: "3.3"
+          bundler-cache: true
+
+      # `inferno execute_script` drives a session through Inferno's web API,
+      # so the web app and its worker run here (inferno.yml's `inferno
+      # execute` needs neither).
+      - name: Start Inferno (services, then the web app and worker)
+        working-directory: ${{ runner.temp }}/us-core-test-kit
+        run: |
+          bundle exec inferno migrate
+          bundle exec inferno services start
+          for _ in $(seq 120); do
+            curl -sf http://localhost/hl7validatorapi/validator/version && break; sleep 5
+          done
+          listening() { (exec 3<>/dev/tcp/127.0.0.1/6379) 2>/dev/null; }
+          for _ in $(seq 30); do listening && break; sleep 1; done
+          if ! listening; then
+            # The kit's redis has exited on the runner before (2026-12-13, cause
+            # not found): say what it says, and run a plain one in its place.
+            docker compose -f docker-compose.background.yml ps -a || true
+            docker compose -f docker-compose.background.yml logs --tail 30 redis || true
+            docker compose -f docker-compose.background.yml rm -sf redis || true
+            docker run -d --name redis-plain -p 6379:6379 redis
+            for _ in $(seq 30); do listening && break; sleep 1; done
+            listening
+            echo "::warning::the kit's redis was not listening; a plain redis runs in its place"
+          fi
+          gem install foreman
+          nohup bundle exec inferno start > "$RUNNER_TEMP/inferno-app.log" 2>&1 &
+          for _ in $(seq 120); do
+            curl -sf -o /dev/null http://localhost:4567/api/test_suites && break; sleep 2
+          done
+          if ! curl -sf -o /dev/null http://localhost:4567/api/test_suites; then
+            echo "::group::first errors"
+            grep -n -v -E '\|\s+from ' "$RUNNER_TEMP/inferno-app.log" | head -60
+            echo "::endgroup::"
+            exit 1
+          fi
+
+      # As in inferno.yml, the first validations of a run sometimes *error*
+      # while the HL7 validator is still loading packages: a run whose only
+      # tests not as expected are errors is run once more.
+      - name: FHIR API group with a token, then the FHIR API parts of Granular Scopes 1 and 2
+        working-directory: ${{ runner.temp }}/us-core-test-kit
+        run: |
+          out="$RUNNER_TEMP/tokens"; mkdir -p "$out"
+          run_kit() {
+            rm -f "$out/tokens_expected.json"
+            python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" prepare . "$JWT_SECRET" \
+              "$URL" inferno-tokens-ci "$out" "$SUITE"
+            # No expected-results file is given: the runner writes the results
+            # there and exits non-zero. ci/inferno_tokens.py decides.
+            bundle exec inferno execute_script "$out/tokens.yaml" \
+              --inferno-base-url http://localhost:4567 --default-poll-timeout 2400 \
+              > "$out/script.log" 2>&1 || true
+            # No results written: nothing ran.
+            test -s "$out/tokens_expected.json" || { tail -40 "$out/script.log"; exit 1; }
+            status=0
+            python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" check "$out/tokens_expected.json" "$SUITE" \
+              > "$out/check.txt" || status=$?
+          }
+          run_kit
+          if [ "$status" = 2 ]; then
+            cat "$out/check.txt"
+            echo "::warning::only errors besides what is expected — running once more"
+            run_kit
+          fi
+          {
+            echo "### Inferno $SUITE — tokens required, over TLS"
+            echo '```'
+            cat "$out/check.txt"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Logs
+        if: always()
+        run: |
+          tail -40 "$RUNNER_TEMP/sazare/server.log" || true
+          tail -60 "$RUNNER_TEMP/inferno-app.log" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: inferno-tokens-output
+          path: |
+            ${{ runner.temp }}/inferno-app.log
+            ${{ runner.temp }}/sazare/server.log
+            ${{ runner.temp }}/tokens/tokens_expected.json
+            ${{ runner.temp }}/tokens/script.log
+            ${{ runner.temp }}/tokens/check.txt
+            ${{ runner.temp }}/well-known.json
