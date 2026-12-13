@@ -513,8 +513,9 @@ with no client), and `permission-v1`/`permission-v2`, the two scope syntaxes it 
 (granular scopes, `?category=…`, are not evaluated: above). It leaves out
 `code_challenge_methods_supported`, which SMART App Launch 2.2 lists as required: that is
 PKCE for an authorization flow sazare doesn't have, and listing `S256` would claim one.
-Without `auth.smart` it is 404, and the CapabilityStatement names no OAuth endpoint but
-`/token`. With an external identity provider, SMART clients still look for the
+Without `auth.smart` it is 404. The CapabilityStatement names no OAuth endpoint (the
+`oauth-uris` extension needs an authorization endpoint beside the token's, and sazare has
+none); with `auth.smart` its security description names this configuration. With an external identity provider, SMART clients still look for the
 configuration at this server's base: publish the provider's there yourself, e.g. a
 reverse proxy serving its file at `<base>/.well-known/smart-configuration` (sazare
 answers that path 404, so nothing clashes); what it says is yours to vouch for. CI checks

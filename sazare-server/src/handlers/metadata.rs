@@ -194,15 +194,11 @@ fn build_security_section(config: &crate::config::ServerConfig, base_url: &str) 
         } else {
             "Bearer JWTs with SMART scopes, issued by the identity provider configured (auth.jwt)".to_string()
         });
-        // The one OAuth endpoint sazare knows is its own /token (Backend
-        // Services); an identity provider's endpoints are its own to publish,
-        // not guessed from its issuer.
-        if let Some(t) = crate::smart::token_endpoint(config) {
-            section["extension"] = json!([{
-                "url": "http://fhir-registry.smarthealthit.org/StructureDefinition/oauth-uris",
-                "extension": [{"url": "token", "valueUri": t}]
-            }]);
-        }
+        // No `oauth-uris` extension: its definition requires `authorize` and
+        // `token` both, and sazare has no authorization endpoint (Backend
+        // Services only). With `token` alone it was an error to the HL7
+        // validator. A client finds `/token` in the SMART configuration the
+        // description names.
     }
     if !config.auth.basic_auth.is_empty() {
         services.push(json!({"coding": [{"system": SYSTEM, "code": "Basic"}]}));
@@ -393,6 +389,13 @@ mod tests {
             assert_eq!(codes, want, "{yaml}");
             assert_eq!(texts, usize::from(k), "an API key is text, never a code (it is no OAuth): {section}");
         }
+        // With `/token` too: no `oauth-uris` (it needs an authorization
+        // endpoint beside the token's, and there is none); the description
+        // names the SMART configuration, where `/token` is.
+        let smart = format!("auth:\n  enabled: true\n{jwt}  smart:\n    token_endpoint: \"https://sazare.test/token\"\n");
+        let section = build_security_section(&crate::config::read_yaml(&smart).unwrap(), "http://x").unwrap();
+        assert!(section.get("extension").is_none(), "{section}");
+        assert!(section["description"].as_str().unwrap().contains("http://x/.well-known/smart-configuration"), "{section}");
         // Nothing configured, or auth off: no section.
         assert!(build_security_section(&crate::config::read_yaml("auth:\n  enabled: true\n").unwrap(), "http://x").is_none());
         let off = crate::config::read_yaml(&format!("auth:\n  enabled: false\n{basic}")).unwrap();

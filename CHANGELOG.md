@@ -6,6 +6,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Behavior changes
+- **`rest.security` of the CapabilityStatement (auth on) changes** (below): the codings
+  carry no `display`; an API key is `text`, not the code `OAuth`; every kind of
+  credential configured is listed; and the `oauth-uris` extension is gone (with
+  `auth.smart`): a client reads the token endpoint from
+  `/.well-known/smart-configuration`, which the security description names.
+
 ### Fixed
 - **The CapabilityStatement of a server with auth on didn't validate**: under
   `rest.security.service` the display of `SMART-on-FHIR` was written "SMART on FHIR", an
@@ -16,7 +23,10 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   optional, and it was written by hand: "Basic Authentication" for `Basic` too). An API
   key was listed as `OAuth`, which it isn't: it is now text alone ("API key
   (Authorization: Bearer)"), as the binding allows where no code suits. And each kind of
-  credential configured is listed, not SMART alone once `auth.jwt` is set. CI now
+  credential configured is listed, not SMART alone once `auth.jwt` is set. With
+  `auth.smart`, the `oauth-uris` extension held `token` alone; its definition requires
+  `authorize` too (two errors to the validator, found by the check below on its first
+  run), and sazare has no authorization endpoint, so the extension is left out. CI now
   validates `/metadata` of a server with JWT, Basic, an API key, and all three, with the
   pinned HL7 validator (`ci/capability_security.sh`, in the Inferno job); a test holds
   every combination to a code of R4's `restful-security-service` or text, and no display
