@@ -84,6 +84,11 @@ rule is in the change that taught it (CHANGELOG, the PR named).
 - The dashboard's script (`sazare-server/src/dashboard.js`, in the page at `/`):
   `node --test sazare-server/tests/dashboard.test.mjs` (the CI `dashboard` job),
   against a page and a server of the test's own.
+- What SMART App Launch and US Core require of a server that authorizes
+  (`ci/smart_requirements.tsv`, the CI `generated` job; design/smart-authorization.md):
+  the Inferno kits' requirement lists, each row with how it is met or the milestone that
+  will (`ci/smart_requirements.py`). A row met stays met
+  (`ci/smart_requirements_baseline.json`); the README claims the flow when none is planned.
 - After a rebase, look for conflict markers before committing.
 
 ## Releases and compatibility
