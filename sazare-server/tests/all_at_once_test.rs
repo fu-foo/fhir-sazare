@@ -47,6 +47,9 @@ const CONDITIONAL: usize = 2;
 /// How many conditions back a conditional create is sent again: made a
 /// little before (in a rebuild, say, that has switched since).
 const AGAIN: usize = 20;
+/// Writes run at least this long before the backup (and until enough are
+/// answered): rebuilds are under way by then.
+const BEFORE_BACKUP: Duration = Duration::from_secs(2);
 const SYSTEM: &str = "urn:sazare-test";
 /// At most this many conditions: their resources all fall in a rebuild's
 /// first batch (`BATCH` in index_generation.rs, 1,000).
@@ -896,7 +899,13 @@ async fn writes_rebuilds_a_backup_and_a_stop_at_once_leave_the_store_and_the_ind
     // A backup, while writes are answered. It must hold every write answered
     // before it began and none sent after it ended: where each resource's
     // writes stood at each end.
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    // It begins once enough writes are answered to tell something (on a slow
+    // machine that takes longer, not fails: a fixed 2 s saw 14 of them once).
+    tokio::time::sleep(BEFORE_BACKUP).await;
+    let waited = Instant::now();
+    while sh.acked.load(SeqCst) < WRITERS * PER_WRITER && waited.elapsed() < Duration::from_secs(120) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     let where_writes_stand = || -> HashMap<String, (usize, usize)> {
         sh.ledger.lock().unwrap().iter().map(|(rid, w)| (rid.clone(), (w.acked_at, w.sent.len()))).collect()
     };
