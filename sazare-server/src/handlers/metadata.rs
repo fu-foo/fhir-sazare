@@ -172,71 +172,45 @@ pub async fn capability_statement(
     }))
 }
 
-/// Build the security section for CapabilityStatement based on auth config
+/// The security section of the CapabilityStatement: one service for each
+/// kind of credential configured. A code of R4's `restful-security-service`
+/// where one fits (JWTs are read by their SMART scopes; Basic), with no
+/// `display`: it is optional, and written by hand it was wrong ("SMART on
+/// FHIR" for `SMART-on-FHIR`, an error to the HL7 validator, seen only once
+/// Inferno ran against a server with tokens required). An API key is none of
+/// that code system's (it was listed as `OAuth`, which it isn't): text alone,
+/// as the binding allows where no code suits.
 fn build_security_section(config: &crate::config::ServerConfig, base_url: &str) -> Option<Value> {
     if !config.auth.enabled {
         return None;
     }
-
+    const SYSTEM: &str = "http://terminology.hl7.org/CodeSystem/restful-security-service";
+    let mut services = vec![];
+    let mut section = json!({});
     if config.auth.jwt.is_some() {
-        // SMART on FHIR scopes. The one OAuth endpoint sazare knows is its
-        // own /token (Backend Services); an identity provider's endpoints are
-        // its own to publish, not guessed from its issuer.
-        let mut uris = Vec::new();
-        if let Some(t) = crate::smart::token_endpoint(config) {
-            uris.push(json!({"url": "token", "valueUri": t}));
-        }
-        let mut section = json!({
-            "service": [
-                {
-                    "coding": [{
-                        "system": "http://terminology.hl7.org/CodeSystem/restful-security-service",
-                        "code": "SMART-on-FHIR",
-                        "display": "SMART on FHIR"
-                    }]
-                }
-            ],
-            "description": if config.auth.smart.is_some() {
-                format!("Bearer JWTs with SMART scopes; this server issues them to Backend Services clients. SMART configuration: {base_url}/.well-known/smart-configuration")
-            } else {
-                "Bearer JWTs with SMART scopes, issued by the identity provider configured (auth.jwt)".to_string()
-            }
+        services.push(json!({"coding": [{"system": SYSTEM, "code": "SMART-on-FHIR"}]}));
+        section["description"] = json!(if config.auth.smart.is_some() {
+            format!("Bearer JWTs with SMART scopes; this server issues them to Backend Services clients. SMART configuration: {base_url}/.well-known/smart-configuration")
+        } else {
+            "Bearer JWTs with SMART scopes, issued by the identity provider configured (auth.jwt)".to_string()
         });
-        if !uris.is_empty() {
-            section["extension"] = json!([{
-                "url": "http://fhir-registry.smarthealthit.org/StructureDefinition/oauth-uris",
-                "extension": uris
-            }]);
-        }
-        Some(section)
-    } else {
-        // Basic/API Key only
-        let mut services = vec![];
-        if !config.auth.basic_auth.is_empty() {
-            services.push(json!({
-                "coding": [{
-                    "system": "http://terminology.hl7.org/CodeSystem/restful-security-service",
-                    "code": "Basic",
-                    "display": "Basic Authentication"
-                }]
-            }));
-        }
-        if !config.auth.api_keys.is_empty() {
-            services.push(json!({
-                "coding": [{
-                    "system": "http://terminology.hl7.org/CodeSystem/restful-security-service",
-                    "code": "OAuth",
-                    "display": "API Key (Bearer Token)"
-                }]
-            }));
-        }
-        if services.is_empty() {
-            return None;
-        }
-        Some(json!({
-            "service": services
-        }))
+        // No `oauth-uris` extension: its definition requires `authorize` and
+        // `token` both, and sazare has no authorization endpoint (Backend
+        // Services only). With `token` alone it was an error to the HL7
+        // validator. A client finds `/token` in the SMART configuration the
+        // description names.
     }
+    if !config.auth.basic_auth.is_empty() {
+        services.push(json!({"coding": [{"system": SYSTEM, "code": "Basic"}]}));
+    }
+    if !config.auth.api_keys.is_empty() {
+        services.push(json!({"text": "API key (Authorization: Bearer)"}));
+    }
+    if services.is_empty() {
+        return None;
+    }
+    section["service"] = json!(services);
+    Some(section)
 }
 
 
@@ -339,5 +313,92 @@ mod capability_tests {
         assert_eq!(ty("_profile"), Some("uri".into()));
         assert_eq!(ty("_tag"), Some("token".into()));
         assert_eq!(ty("general-practitioner"), Some("reference".into()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SYSTEM: &str = "http://terminology.hl7.org/CodeSystem/restful-security-service";
+
+    /// The codes of `system`, from the generated list writes are checked with.
+    fn codes_of(system: &str) -> Vec<&'static str> {
+        include_str!("../../../sazare-core/structure/code-systems.tsv")
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("cs\t{system}\t")))
+            .map(|rest| rest.split('\t').skip(1).collect())
+            .unwrap_or_default()
+    }
+
+    fn any_display(v: &Value) -> bool {
+        match v {
+            Value::Object(o) => o.contains_key("display") || o.values().any(any_display),
+            Value::Array(a) => a.iter().any(any_display),
+            _ => false,
+        }
+    }
+
+    /// One service for each kind of credential configured, in every
+    /// combination: a code of R4's code system or text alone, and no display
+    /// written by hand ("SMART on FHIR" was an error to the HL7 validator;
+    /// an API key was called `OAuth`).
+    #[test]
+    fn security_names_each_credential_configured_by_a_code_that_exists() {
+        let known = codes_of(SYSTEM);
+        assert!(known.contains(&"Basic") && known.contains(&"OAuth"), "the list is read: {known:?}");
+        let jwt = "  jwt:\n    audience: a\n    secret: \"0123456789abcdef0123456789abcdef\"\n";
+        let basic = "  basic_auth:\n    - username: u\n      password: p\n";
+        let key = "  api_keys:\n    - name: k\n      key: 0123456789abcdef\n";
+        for mask in 1..8u8 {
+            let (j, b, k) = (mask & 1 != 0, mask & 2 != 0, mask & 4 != 0);
+            let yaml = format!(
+                "auth:\n  enabled: true\n{}{}{}",
+                if j { jwt } else { "" },
+                if b { basic } else { "" },
+                if k { key } else { "" }
+            );
+            let config = crate::config::read_yaml(&yaml).unwrap_or_else(|e| panic!("{yaml}: {e}"));
+            let section = build_security_section(&config, "http://x").unwrap_or_else(|| panic!("{yaml}"));
+            assert!(!any_display(&section), "{section}");
+            let services = section["service"].as_array().unwrap();
+            let mut codes = vec![];
+            let mut texts = 0;
+            for s in services {
+                match s["coding"].as_array() {
+                    Some(c) => {
+                        assert_eq!(c.len(), 1, "{s}");
+                        assert_eq!(c[0]["system"], SYSTEM, "{s}");
+                        let code = c[0]["code"].as_str().unwrap();
+                        assert!(known.contains(&code), "{code} is not in {known:?}");
+                        codes.push(code);
+                    }
+                    None => {
+                        assert!(s["text"].as_str().is_some_and(|t| t.contains("API key")), "{s}");
+                        texts += 1;
+                    }
+                }
+            }
+            let mut want = vec![];
+            if j {
+                want.push("SMART-on-FHIR");
+            }
+            if b {
+                want.push("Basic");
+            }
+            assert_eq!(codes, want, "{yaml}");
+            assert_eq!(texts, usize::from(k), "an API key is text, never a code (it is no OAuth): {section}");
+        }
+        // With `/token` too: no `oauth-uris` (it needs an authorization
+        // endpoint beside the token's, and there is none); the description
+        // names the SMART configuration, where `/token` is.
+        let smart = format!("auth:\n  enabled: true\n{jwt}  smart:\n    token_endpoint: \"https://sazare.test/token\"\n");
+        let section = build_security_section(&crate::config::read_yaml(&smart).unwrap(), "http://x").unwrap();
+        assert!(section.get("extension").is_none(), "{section}");
+        assert!(section["description"].as_str().unwrap().contains("http://x/.well-known/smart-configuration"), "{section}");
+        // Nothing configured, or auth off: no section.
+        assert!(build_security_section(&crate::config::read_yaml("auth:\n  enabled: true\n").unwrap(), "http://x").is_none());
+        let off = crate::config::read_yaml(&format!("auth:\n  enabled: false\n{basic}")).unwrap();
+        assert!(build_security_section(&off, "http://x").is_none());
     }
 }

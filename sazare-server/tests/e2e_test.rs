@@ -546,10 +546,13 @@ async fn test_smart_backend_services_token_flow() {
     assert_eq!(discovery["scopes_supported"], json!(["system/*.read"]));
     assert_eq!(discovery["capabilities"], json!(["client-confidential-asymmetric", "permission-v1", "permission-v2"]));
     assert!(discovery["token_endpoint_auth_signing_alg_values_supported"].as_array().unwrap().contains(&json!("RS384")), "the alg used above: {discovery}");
-    // The CapabilityStatement names the same token endpoint, and no other.
+    // The CapabilityStatement names no OAuth endpoint (`oauth-uris` needs an
+    // authorization endpoint too, and there is none): it names the SMART
+    // configuration above, where the token endpoint is.
     let caps: Value = client.get(format!("{}/metadata", base_url)).send().await.unwrap().json().await.unwrap();
-    let uris = &caps["rest"][0]["security"]["extension"][0]["extension"];
-    assert_eq!(uris, &json!([{"url": "token", "valueUri": "https://sazare.test/token"}]), "{caps}");
+    let security = &caps["rest"][0]["security"];
+    assert!(security.get("extension").is_none(), "{security}");
+    assert!(security["description"].as_str().unwrap().ends_with("/.well-known/smart-configuration"), "{security}");
 
     // An assertion without `aud` (made for no server in particular) is
     // refused: `aud` is required, not only compared when there.
