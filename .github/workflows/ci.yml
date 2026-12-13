@@ -31,6 +31,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ci/regenerate.sh "$RUNNER_TEMP/regen"
+      # The requirements of SMART App Launch and US Core's scopes and security
+      # pages, each with an answer (design/smart-authorization.md, section 3).
+      # The `n/a` rows are held to a running server's well-known document in
+      # the Inferno job that serves sazare with tokens required.
+      - run: python3 -I ci/smart_requirements.py check
 
   # The dashboard's script (sazare-server/src/dashboard.js) against a page and
   # a server of the test's own: an open list and resource following writes, a

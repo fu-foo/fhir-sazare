@@ -48,11 +48,23 @@ py $p/targets.py "$defs/search-parameters.json" > $p/targets.tsv
 py sazare-core/summary-elements/generate.py "$defs/profiles-resources.json" > sazare-core/summary-elements/r4.tsv
 py sazare-core/profiles/generate.py "$work/uscore/package"
 
-changed=$(git status --porcelain -- sazare-core)
+# What SMART App Launch and US Core require of a server that authorizes: the
+# rows are the Inferno kits' requirement lists, at the releases named here; the
+# `answer` column is written by hand and kept (ci/smart_requirements.py).
+kits=https://raw.githubusercontent.com/inferno-framework
+fetch "$kits/smart-app-launch-test-kit/v1.0.2/lib/smart_app_launch/requirements/generated/smart_stu2_2_requirements_coverage.csv" \
+  "$work/smart-requirements.csv"
+# us-core-test-kit 1.2.1 as of this commit.
+fetch "$kits/us-core-test-kit/5e01e4eb0f3f3c2e57ad5f05862b4ce7cf9e5b80/lib/us_core_test_kit/requirements/generated/us_core_v800_requirements_coverage.csv" \
+  "$work/us-core-requirements.csv"
+py ci/smart_requirements.py generate "$work/smart-requirements.csv" "$work/us-core-requirements.csv"
+
+generated="sazare-core ci/smart_requirements.tsv"
+changed=$(git status --porcelain -- $generated)
 if [ -n "$changed" ]; then
   echo "Generated files differ from what their generators make now:"
   echo "$changed"
-  git --no-pager diff --stat -- sazare-core
+  git --no-pager diff --stat -- $generated
   exit 1
 fi
 echo "Every generated file is what its generator makes."

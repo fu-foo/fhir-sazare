@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""What SMART App Launch and US Core require of a server that authorizes, row by
+row, and how sazare meets each: ci/smart_requirements.tsv
+(design/smart-authorization.md, section 3).
+
+  ci/smart_requirements.py generate SMART_CSV US_CORE_CSV
+  ci/smart_requirements.py check [--well-known FILE]
+
+The rows are the Inferno kits' own requirement lists (the URLs and the pinned
+releases are in ci/regenerate.sh), which `generate` reads:
+
+  - SMART App Launch 2.2.0: every server SHALL and SHALL NOT;
+  - US Core 8.0.0: the server SHALL and SHALL NOT of scopes.html and
+    security.html (the rest of its list, profiles, search and must-support, is
+    not this table's: the design says why).
+
+A row's id is its page and the kit's number (`app-launch-31`); `us-core-` comes
+first for US Core's. The columns are the kit's, but the last: `answer`, written
+by hand, which `generate` keeps as it finds it in the file. A row the kit adds
+comes with no answer, and `check` fails until it has one; a row the kit drops
+while it has an answer stops `generate`, rather than the answer going with it.
+
+An answer is one of
+
+  planned <milestone>           not met yet; the design's milestone that meets it
+  n/a field <name>: <why>       asked only of a server whose well-known document
+  n/a capability <name>: <why>  has this field, or lists this capability
+  inferno <test id>             an Inferno test holds it
+  test <name>                   a sazare test holds it
+
+`check`:
+
+  - every row has an answer of one of these forms, and a `planned` names a
+    milestone of the design;
+  - a row met stays met: the rows answered otherwise than `planned` are listed
+    in ci/smart_requirements_baseline.json, and the table and the list must
+    agree (a row leaving `planned` is added to the list in the same change; one
+    going back fails here);
+  - with `--well-known FILE` (a running server's
+    /.well-known/smart-configuration): no `n/a` row names a field the document
+    has or a capability it lists. Without it, `n/a` rows are checked for form
+    alone, and the output says so;
+  - `inferno` and `test` answers are refused for now. Nothing reads an Inferno
+    run's results or a test run's results for them yet, and an answer nothing
+    checks is a row met in name only; the reader comes with the first row that
+    needs one (milestone G1).
+"""
+import collections
+import csv
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TABLE = os.path.join(HERE, "smart_requirements.tsv")
+BASELINE = os.path.join(HERE, "smart_requirements_baseline.json")
+COLUMNS = ["id", "conformance", "inferno", "url", "requirement", "answer"]
+MILESTONES = ["G1", "G2", "A1", "A2", "A3", "A4", "A5", "A6", "A7"]
+SMART_SET, US_CORE_SET = "hl7.fhir.uv.smart-app-launch_2.2.0", "hl7.fhir.us.core_8.0.0"
+US_CORE_PAGES = {"scopes", "security"}
+NA = re.compile(r"n/a (field|capability) ([A-Za-z0-9_-]+): \S.*")
+
+
+def one_line(text):
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def kit_rows(path, req_set, prefix, pages=None):
+    rows = list(csv.DictReader(open(path, encoding="utf-8-sig", newline="")))
+    short = [c for c in rows[0] if c.endswith("Short ID(s)")]
+    if len(short) != 1 or {r["Req Set"] for r in rows} != {req_set}:
+        sys.exit(f"{path}: not the requirements of {req_set} with one suite's tests")
+    out = []
+    for r in rows:
+        if r["Conformance"] not in ("SHALL", "SHALL NOT") or "Server" not in r["Actors"]:
+            continue
+        page = r["URL"].split("/")[-1].split("#")[0].removesuffix(".html")
+        if not page:
+            sys.exit(f"{path}: requirement {r['ID']} has no page in its URL ({r['URL']})")
+        if pages is not None and page not in pages:
+            continue
+        out.append({
+            "id": f"{prefix}{page}-{r['ID']}",
+            "conformance": r["Conformance"],
+            "inferno": one_line(r[short[0]]) or "-",
+            "url": r["URL"].strip(),
+            "requirement": one_line(r["Requirement"]),
+        })
+    return out
+
+
+def read_table():
+    with open(TABLE, encoding="utf-8", newline="") as f:
+        lines = f.read().split("\n")
+    if lines[0].split("\t") != COLUMNS or lines[-1] != "":
+        sys.exit(f"{TABLE}: the columns are not {COLUMNS}, or the file doesn't end with a newline")
+    rows = []
+    for n, line in enumerate(lines[1:-1], 2):
+        cells = line.split("\t")
+        if len(cells) != len(COLUMNS):
+            sys.exit(f"{TABLE}:{n}: {len(cells)} columns, not {len(COLUMNS)}")
+        rows.append(dict(zip(COLUMNS, cells)))
+    ids = collections.Counter(r["id"] for r in rows)
+    twice = [i for i, c in ids.items() if c > 1]
+    if twice:
+        sys.exit(f"{TABLE}: ids more than once: {twice}")
+    return rows
+
+
+def generate(smart_csv, us_core_csv):
+    rows = kit_rows(smart_csv, SMART_SET, "") + kit_rows(us_core_csv, US_CORE_SET, "us-core-", US_CORE_PAGES)
+    answers = {r["id"]: r["answer"] for r in read_table()} if os.path.exists(TABLE) else {}
+    ids = {r["id"] for r in rows}
+    gone = sorted(i for i, a in answers.items() if i not in ids and a)
+    if gone:
+        sys.exit(f"rows with an answer that the kits' lists no longer have: {gone}. "
+                 "Remove them from the table by hand, saying where their requirement went.")
+    with open(TABLE, "w", encoding="utf-8", newline="") as f:
+        f.write("\t".join(COLUMNS) + "\n")
+        for r in rows:
+            cells = [r[c] for c in COLUMNS[:-1]] + [answers.get(r["id"], "")]
+            if any("\t" in c or "\n" in c for c in cells):
+                sys.exit(f"{r['id']}: a tab or a newline in a cell")
+            f.write("\t".join(cells) + "\n")
+    print(f"{len(rows)} rows ({sum(1 for r in rows if not answers.get(r['id']))} without an answer)")
+
+
+def check(well_known):
+    rows = read_table()
+    document = json.load(open(well_known)) if well_known else None
+    wrong, met, kinds = [], [], collections.Counter()
+    for r in rows:
+        i, answer = r["id"], r["answer"]
+        kind = answer.split(" ")[0] if answer else ""
+        kinds[kind or "(none)"] += 1
+        if not answer:
+            wrong.append(f"{i}: no answer")
+        elif kind == "planned":
+            if answer.split(" ")[1:] not in [[m] for m in MILESTONES]:
+                wrong.append(f"{i}: '{answer}' names no milestone ({' '.join(MILESTONES)})")
+        elif kind == "n/a":
+            met.append(i)
+            m = NA.fullmatch(answer)
+            if not m:
+                wrong.append(f"{i}: '{answer}' is not 'n/a field <name>: <why>' or 'n/a capability <name>: <why>'")
+            elif document is not None:
+                what, name = m.groups()
+                if what == "field" and name in document:
+                    wrong.append(f"{i}: n/a for no '{name}', which the well-known document has")
+                if what == "capability" and name in (document.get("capabilities") or []):
+                    wrong.append(f"{i}: n/a for no '{name}', which the well-known document lists")
+        elif kind in ("inferno", "test"):
+            met.append(i)
+            wrong.append(f"{i}: '{answer}': nothing reads the results an '{kind}' answer stands on yet")
+        else:
+            wrong.append(f"{i}: '{answer}' is not an answer (planned, n/a, inferno, test)")
+    if document is not None and not isinstance(document.get("capabilities"), list):
+        wrong.append(f"{well_known}: no list of capabilities: not a well-known SMART configuration")
+    listed = json.load(open(BASELINE))["answered"]
+    if listed != sorted(set(listed)):
+        wrong.append(f"{BASELINE}: not sorted, or an id twice")
+    for i in sorted(set(listed) - set(met)):
+        wrong.append(f"{i}: listed as answered ({os.path.basename(BASELINE)}), and now planned, unanswered or gone")
+    for i in sorted(set(met) - set(listed)):
+        wrong.append(f"{i}: answered, and not in {os.path.basename(BASELINE)} (add it in the same change)")
+    for w in wrong:
+        print(w)
+    counts = ", ".join(f"{c} {k}" for k, c in sorted(kinds.items()))
+    how = f"compared with {well_known}" if well_known else "form only, no well-known document given"
+    print(f"{len(rows)} rows: {counts}. n/a rows: {how}.")
+    if wrong:
+        sys.exit(f"{len(wrong)} wrong")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if len(args) == 3 and args[0] == "generate":
+        generate(args[1], args[2])
+    elif args == ["check"]:
+        check(None)
+    elif len(args) == 3 and args[:2] == ["check", "--well-known"]:
+        check(args[2])
+    else:
+        sys.exit(__doc__)
