@@ -41,7 +41,7 @@ import time
 PATIENT = "patient-example"
 SUITES = {"us_core_v800": "v800", "us_core_v700": "v700"}
 # Fewer tests than this in the FHIR API group, and it isn't the group: v8 has
-# 562 with the seed CI loads.
+# 544 with the seed CI loads.
 FHIR_API_AT_LEAST = 400
 
 # The granular tests sazare fails today: a scope with a query grants nothing
