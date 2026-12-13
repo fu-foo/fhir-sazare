@@ -48,6 +48,14 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Unreleased
+
+- **Nothing on disk changes from 0.32.10.** A client with a `patient/` write scope gets
+  a 403 for a resource that names another patient in any element, or a Patient by
+  identifier alone or contained (CHANGELOG, Behavior changes). Resources such a token
+  wrote before are not looked for: to find them, search with an operator's credentials
+  by the elements that may name a patient (`Observation?performer=Patient/…`, say).
+
 ### To 0.32.10
 
 - **Nothing on disk changes from 0.32.9.** A client with a `patient/` write scope gets a
