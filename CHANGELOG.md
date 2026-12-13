@@ -4,6 +4,24 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Fixed
+- **The CapabilityStatement of a server with auth on didn't validate**: under
+  `rest.security.service` the display of `SMART-on-FHIR` was written "SMART on FHIR", an
+  error to the HL7 validator ("Wrong Display Name"), and Inferno's CapabilityStatement
+  test failed for it. Nothing showed it: CI's Inferno run and its validation of
+  `/metadata` use a server with auth off, where the section isn't there (found running
+  Inferno against a server that requires tokens). The codes now carry no display (it is
+  optional, and it was written by hand: "Basic Authentication" for `Basic` too). An API
+  key was listed as `OAuth`, which it isn't: it is now text alone ("API key
+  (Authorization: Bearer)"), as the binding allows where no code suits. And each kind of
+  credential configured is listed, not SMART alone once `auth.jwt` is set. CI now
+  validates `/metadata` of a server with JWT, Basic, an API key, and all three, with the
+  pinned HL7 validator (`ci/capability_security.sh`, in the Inferno job); a test holds
+  every combination to a code of R4's `restful-security-service` or text, and no display
+  (with the display back, or the API key as `OAuth`, it fails).
+
 ## 0.32.9 — 2026-12-13
 
 ### Fixed
