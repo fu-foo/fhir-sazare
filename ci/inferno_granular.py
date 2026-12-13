@@ -60,23 +60,23 @@ def prepare(kit, secret, audience, issuer, out, version):
     g1, g2 = granular_scopes(kit, version)
     url = "http://localhost:18080"
     auth = lambda scope, patient=None: {"access_token": token(secret, audience, issuer, scope, patient)}
-    # With the SMART App Launch 2.0 option the suite's groups are 1 (launch),
-    # 2 (US Core FHIR API) and 3 (granular): 3.1.2 and 3.2.2 are the FHIR API
-    # parts of Granular Scopes 1 and 2 (the kit's own reference-server script,
-    # execution_scripts/reference_server/us_core_server_610_smart_2_with_commands.yaml).
+    # The suite's groups are numbered as defined, whatever the option: 1-3 the
+    # SMART App Launch groups (1.0, 2.0, 2.2), 4 the US Core FHIR API, 5 the
+    # granular scopes under SMART 2.0 (6 under 2.2). 5.1.2 and 5.2.2 are the
+    # FHIR API parts of Granular Scopes 1 and 2 (5.x.1 is the launch).
     script = {
         "sessions": [{"suite": SUITE[version], "suite_options": {"smart_app_launch_version": "smart_app_launch_2"}}],
         "steps": [
-            {"status": "created", "start_run": {"runnable": "2", "inputs": {
+            {"status": "created", "start_run": {"runnable": "4", "inputs": {
                 "url": url, "patient_ids": PATIENT, "smart_auth_info": auth("user/*.rs")}},
              "timeout": 2400},
-            {"status": "done", "last_completed": "2", "start_run": {"runnable": "3.1.2", "inputs": {
+            {"status": "done", "last_completed": "4", "start_run": {"runnable": "5.1.2", "inputs": {
                 "granular_scopes_1_auth_info": auth(" ".join(g1), PATIENT), "received_scopes": " ".join(g1)}},
              "timeout": 1200},
-            {"status": "done", "last_completed": "3.1.2", "start_run": {"runnable": "3.2.2", "inputs": {
+            {"status": "done", "last_completed": "5.1.2", "start_run": {"runnable": "5.2.2", "inputs": {
                 "granular_scopes_2_auth_info": auth(" ".join(g2), PATIENT), "received_scopes": " ".join(g2)}},
              "timeout": 1200},
-            {"status": "done", "last_completed": "3.2.2", "action": "END_SCRIPT"},
+            {"status": "done", "last_completed": "5.2.2", "action": "END_SCRIPT"},
         ],
     }
     # YAML is a superset of JSON: the runner reads this as it is.

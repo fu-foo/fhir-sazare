@@ -109,11 +109,13 @@ jobs:
           # exits non-zero, which is what this draft reads.
           bundle exec inferno execute_script "$RUNNER_TEMP/granular/granular.yaml" \
             --inferno-base-url http://localhost:4567 --default-poll-timeout 2400 || true
-          ls "$RUNNER_TEMP/granular"
+          # The results are what the next step reads: none written, nothing ran.
+          test -s "$RUNNER_TEMP/granular/granular_expected.json"
 
       - name: What the granular tests said
         if: always()
         run: |
+          set -o pipefail
           python3 ci/inferno_granular.py report "$RUNNER_TEMP/granular/granular_expected.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Logs
