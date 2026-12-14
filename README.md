@@ -523,8 +523,9 @@ until five minutes after the start, less their life, and tries again.
 `/.well-known/smart-configuration` (read without credentials) says what `/token` does
 and nothing more: `client_credentials` with a signed assertion, the algorithms it
 verifies, the scopes the clients may be granted (so anyone can read that list; left out
-with no client), and `permission-v1`/`permission-v2`, the two scope syntaxes it reads
-(granular scopes, `?category=…`, are not evaluated: above). It leaves out
+with no client), and `permission-v1`. It doesn't list `permission-v2`, which SMART defines
+as support for granular scopes (`?category=…`): those are not evaluated (above), though the
+v2 letters (`.rs`, `.cruds`) are read. It also leaves out
 `code_challenge_methods_supported`, which SMART App Launch 2.2 lists as required: that is
 PKCE for an authorization flow sazare doesn't have, and listing `S256` would claim one.
 Without `auth.smart` it is 404. The CapabilityStatement names no OAuth endpoint (the

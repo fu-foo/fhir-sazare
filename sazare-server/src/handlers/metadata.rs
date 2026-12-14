@@ -245,7 +245,10 @@ pub async fn smart_configuration(State(state): State<Arc<AppState>>) -> axum::re
         "grant_types_supported": ["client_credentials"],
         "token_endpoint_auth_methods_supported": ["private_key_jwt"],
         "token_endpoint_auth_signing_alg_values_supported": algorithms,
-        "capabilities": ["client-confidential-asymmetric", "permission-v1", "permission-v2"],
+        // No `permission-v2`: conformance.html defines it as "support for
+        // SMARTv2 granular scope syntax", and a scope with a query grants
+        // nothing here. The `cruds` letters are read all the same (README).
+        "capabilities": ["client-confidential-asymmetric", "permission-v1"],
     });
     // No clients: no scope is granted, and an empty list would say none is
     // supported; the field is left out (it is RECOMMENDED).
