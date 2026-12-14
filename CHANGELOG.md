@@ -35,6 +35,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   five minutes after the start, less their life (four minutes for assertions of one
   minute), and gets its token when it tries again.
 
+### Changed
+- **The token endpoint has a crate of its own, `sazare-authz`** (the first step of the
+  authorization server, design/smart-authorization.md): what answers `/token` for SMART
+  Backend Services, the rule for which algorithms a key verifies, and the token
+  endpoint's URL moved there from `sazare-server`, with no change to what a client or
+  an operator sees. Still one binary. The crate depends on no other of the workspace;
+  the server hands it its settings and keeps the route and the lockout. The answers
+  are held by the tests and the Inferno group that were put in place before the move
+  (`ci/smart_requirements.tsv`; the SMART kit's Backend Services group).
+
 ## 0.32.10 — 2026-12-13
 
 ### Security

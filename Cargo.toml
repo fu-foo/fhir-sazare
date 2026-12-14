@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "sazare-core",
     "sazare-store",
+    "sazare-authz",
     "sazare-server",
 ]
 

@@ -642,6 +642,20 @@ the kits' TLS tests, of a sazare served by its own `server.tls` (§12.5 for one 
 a proxy). The kit's "invalid JWT" test sends no invalid JWT (it repeats the wrong
 assertion type of the test before it); sazare's own test is what sends them.
 
+**A1's first part (2026-12-14).** The crate exists: `sazare-authz`, with the token
+endpoint of Backend Services (`token`), the token endpoint's URL (`endpoint`) and the
+rule for which algorithms a key verifies (`keys`, which the resource server's check of
+an identity provider's key uses too). Moved as it was: the tests of B, written against
+the server, pass unchanged, and the crate has one of its own that asks the token
+endpoint with no server around it. The crate reads no configuration: per request the
+server hands it what `auth.smart` and `auth.jwt` say (a borrowed view,
+`BackendServices`), and keeps the route and the lockout of an address (its own, shared
+with Basic logins), for which the crate says which answers count. A test holds that the
+crate names no other crate of the workspace. Not yet in the crate: the well-known
+document (it also says what the resource server does; it moves when the crate has
+endpoints of its own to list, A2), keys and `/jwks` (§12.3), `/apps/` on its own port
+(§12.8), and B's four findings still open (each a change of behaviour, one PR each).
+
 ## 12. Decisions
 
 Decided (the maintainer):
@@ -671,8 +685,12 @@ To decide. Each has the proposal and what the two reviews said:
 7. **Refresh tokens**: rotation with reuse revoking the grant, 30 days for
    `offline_access` (proposed; both for). If Inferno's client is found to reuse an old
    one across its groups, rotation keeps a short grace (seconds), decided with what A3
-   shows. Before A3: read the SMART kit's Token Refresh group for whether it uses an
-   old refresh token after it was given a new one (not read yet).
+   shows. Read since (2026-12-14, the SMART kit 1.0.2 CI loads, `token_refresh_test.rb`
+   and `token_refresh_body_test.rb`): the refresh test keeps the refresh token the
+   response gives (the old one only when the response has none) and hands it on as the
+   session's `smart_auth_info`, so within the kit's own tests a rotated token isn't
+   used again. Not read: every place the US Core suite wires a group's inputs to
+   another's; A3's run is what shows that.
 8. **`/apps/` on the same origin** (§7). Proposed now, after the reviews: with the
    authorization server on, `/apps/` is served on a second port (a setting for the
    port: one more promise), built in A1; until then both configured is refused at

@@ -1499,6 +1499,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sazare-authz"
+version = "0.32.10"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "jsonwebtoken",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "sazare-core"
 version = "0.32.10"
 dependencies = [
@@ -1533,6 +1548,7 @@ dependencies = [
  "rpassword",
  "rusqlite",
  "same-file",
+ "sazare-authz",
  "sazare-core",
  "sazare-server",
  "sazare-store",

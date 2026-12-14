@@ -155,7 +155,7 @@ These may change in any release:
 - **Wording.** Log messages, `OperationOutcome` diagnostics text, error messages,
   `--help` output. Match on status codes and issue codes, not on text.
 - **The dashboard** (`GET /`), `$browse` and the `$demo` sample data.
-- **The Rust crates** (`sazare-core`, `sazare-store`, `sazare-server`) as libraries. They
+- **The Rust crates** (`sazare-core`, `sazare-store`, `sazare-authz`, `sazare-server`) as libraries. They
   are not published to crates.io; their APIs change freely. The supported interface is the
   binary.
 - **The schema inside the SQLite files.** Read your data through the API or `$export`, not
