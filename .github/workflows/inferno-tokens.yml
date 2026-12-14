@@ -84,6 +84,12 @@ jobs:
               issuer: "inferno-tokens-ci"
             smart:
               token_endpoint: "$URL/token"
+              # Inferno as a Backend Services client (the SMART kit's group,
+              # below), by the JWKS it serves.
+              backend_clients:
+                - client_id: inferno-backend
+                  jwks_url: "http://localhost:4567/custom/smart_stu2_2/.well-known/jwks.json"
+                  allowed_scopes: ["system/Patient.read"]
           storage:
             data_dir: "$D/data"
           YAML
@@ -196,6 +202,48 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
+      # The SMART App Launch kit's own suite, its Backend Services group: the
+      # US Core kit brings that kit along (Gemfile.lock), so the same Inferno
+      # runs it. Inferno is the client here and asks /token itself; sazare
+      # fetches the keys Inferno serves. What today's server answers is the
+      # base milestone A1 is compared with (design, milestone B).
+      - name: The SMART kit's Backend Services group, Inferno as the client
+        working-directory: ${{ runner.temp }}/us-core-test-kit
+        run: |
+          out="$RUNNER_TEMP/tokens"
+          grep -E '^    smart_app_launch_test_kit \(' Gemfile.lock
+          run_kit() {
+            rm -f "$out/backend_expected.json"
+            python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" prepare-backend "$URL" inferno-backend system/Patient.read "$out"
+            bundle exec inferno execute_script "$out/backend.yaml" \
+              --inferno-base-url http://localhost:4567 --default-poll-timeout 600 \
+              > "$out/backend-script.log" 2>&1 || true
+            test -s "$out/backend_expected.json" || { tail -40 "$out/backend-script.log"; exit 1; }
+            status=0
+            python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" check-backend "$out/backend_expected.json" \
+              > "$out/backend-check.txt" || status=$?
+          }
+          run_kit
+          if [ "$status" = 2 ]; then
+            cat "$out/backend-check.txt"
+            echo "::warning::only errors besides what is expected — running once more"
+            run_kit
+          fi
+          {
+            echo "### Inferno smart_stu2_2 — Backend Services, over TLS"
+            echo '```'
+            cat "$out/backend-check.txt"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      # The rows of the requirements table answered `inferno <test id>` stand
+      # on the two runs above: each named test is in their results, passed.
+      - name: The requirements table's inferno rows, against these runs
+        run: |
+          python3 -I ci/smart_requirements.py check --well-known "$RUNNER_TEMP/well-known.json" \
+            --inferno "$RUNNER_TEMP/tokens/tokens_expected.json" --inferno "$RUNNER_TEMP/tokens/backend_expected.json"
+
       - name: Logs
         if: always()
         run: |
@@ -211,4 +259,7 @@ jobs:
             ${{ runner.temp }}/tokens/tokens_expected.json
             ${{ runner.temp }}/tokens/script.log
             ${{ runner.temp }}/tokens/check.txt
+            ${{ runner.temp }}/tokens/backend_expected.json
+            ${{ runner.temp }}/tokens/backend-script.log
+            ${{ runner.temp }}/tokens/backend-check.txt
             ${{ runner.temp }}/well-known.json
