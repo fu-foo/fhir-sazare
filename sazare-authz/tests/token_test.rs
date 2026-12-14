@@ -54,6 +54,13 @@ async fn the_token_endpoint_answers_without_a_server() {
         seen: &seen,
         http: &http,
     };
+    // Whatever life is handed over, a token lives an hour at most.
+    let long = BackendServices { token_ttl_secs: Some(86_400), ..endpoint(Some(SECRET)) };
+    let (status, body) = answer(long.token(request(&assertion("backend", "long"))).await).await;
+    assert_eq!((status, body["expires_in"].as_u64()), (StatusCode::OK, Some(sazare_authz::TOKEN_LIFE_MAX)), "{body}");
+    let unsaid = BackendServices { token_ttl_secs: None, ..endpoint(Some(SECRET)) };
+    let (status, body) = answer(unsaid.token(request(&assertion("backend", "unsaid"))).await).await;
+    assert_eq!((status, body["expires_in"].as_u64()), (StatusCode::OK, Some(sazare_authz::TOKEN_LIFE_DEFAULT)), "{body}");
 
     // A token: what was asked within what the client may have, signed with
     // the secret handed over, for the issuer and audience handed over.

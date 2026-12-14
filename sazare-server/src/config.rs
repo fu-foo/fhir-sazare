@@ -124,7 +124,8 @@ pub struct SmartSettings {
     /// assertion's `aud` must match. Defaults to `<issuer>/token` if unset.
     #[serde(default)]
     pub token_endpoint: Option<String>,
-    /// Access-token lifetime in seconds (default 300).
+    /// Access-token lifetime in seconds (default 300; 3600 at most, and
+    /// over 300 noted at start).
     #[serde(default)]
     pub token_ttl_secs: Option<u64>,
     /// Registered backend-services clients allowed to obtain tokens.
@@ -580,6 +581,25 @@ impl ServerConfig {
         }
         if let Some(note) = crate::smart::token_endpoint_note(&config) {
             config.notes.push(note);
+        }
+        // Backend Services tokens "SHALL be short-lived", and a token issued
+        // can't be taken back: a life of a day or a year was taken as written.
+        if let Some(ttl) = config.auth.smart.as_ref().and_then(|s| s.token_ttl_secs) {
+            use sazare_authz::{TOKEN_LIFE_DEFAULT, TOKEN_LIFE_MAX};
+            if ttl > TOKEN_LIFE_MAX {
+                return Err(format!(
+                    "auth.smart.token_ttl_secs is {ttl}: an access token lives {TOKEN_LIFE_MAX} seconds at most \
+                     (SMART Backend Services: tokens are short-lived, {TOKEN_LIFE_DEFAULT} seconds or less advised; \
+                     a token issued can't be taken back). A client asks for a new one when its token expires"
+                )
+                .into());
+            }
+            if ttl > TOKEN_LIFE_DEFAULT {
+                config.notes.push(format!(
+                    "auth.smart.token_ttl_secs is {ttl}: SMART Backend Services advises {TOKEN_LIFE_DEFAULT} seconds \
+                     or less for an access token (one issued can't be taken back before it expires)"
+                ));
+            }
         }
 
         config.source = file;
@@ -1323,6 +1343,32 @@ mod jwt_key_tests {
             let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{written}\"\n");
             let c = load_in(dir.path(), &yaml).unwrap();
             assert_eq!(crate::smart::token_endpoint(&c).as_deref(), Some(normal), "{written}");
+        }
+    }
+
+    /// A Backend Services token is short-lived: a life over an hour is
+    /// refused at start (it was taken as written, a year too), one over
+    /// SMART's five minutes is noted.
+    ///
+    /// requirement: backend-services-261
+    #[test]
+    fn a_backend_services_token_is_short_lived() {
+        let dir = tempfile::tempdir().unwrap();
+        let with = |ttl: &str| {
+            let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: https://fhir.example/token\n{ttl}");
+            load_in(dir.path(), &yaml)
+        };
+        let noted = |c: &ServerConfig| c.notes.iter().any(|n| n.contains("auth.smart.token_ttl_secs"));
+        for over in ["3601", "86400", "31536000", "18446744073709551615"] {
+            let e = with(&format!("    token_ttl_secs: {over}\n")).unwrap_err();
+            assert!(e.contains(&format!("auth.smart.token_ttl_secs is {over}")) && e.contains("3600 seconds at most"), "{over}: {e}");
+        }
+        for advised_against in ["301", "3600"] {
+            let c = with(&format!("    token_ttl_secs: {advised_against}\n")).unwrap();
+            assert!(noted(&c), "{advised_against}: {:?}", c.notes);
+        }
+        for fine in ["    token_ttl_secs: 1\n", "    token_ttl_secs: 300\n", ""] {
+            assert!(!noted(&with(fine).unwrap()), "{fine}");
         }
     }
 
