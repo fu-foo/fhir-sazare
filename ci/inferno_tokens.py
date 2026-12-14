@@ -50,7 +50,10 @@ sazare's configuration with the JWKS Inferno serves, and asks `/token` itself.
 BACKEND lists what each test of the group must end as. The discovery tests
 that ask for an authorization endpoint fail until the milestones that add one,
 each for the reason listed; the six of the authorization part pass, and are
-what A1 is compared with when the token endpoint moves into its crate.
+what A1 is compared with when the token endpoint moves into its crate. (The
+kit's "invalid JWT" test sends another assertion type, as the test before it
+does, and no invalid JWT: sazare's own test sends thirteen,
+smart_requirements_test.rs.)
 """
 import base64
 import collections
@@ -122,6 +125,11 @@ BACKEND = {
     "smart_backend_services_auth_request_success": "pass",
     "smart_backend_services_auth_response_body": "pass",
 }
+# The tests that make no request of their own: the TLS test connects by
+# itself and says what it found in its messages, and the last reads the
+# response the one before it got. Every other test that passes has asked the
+# server something, or it passed on nothing.
+BACKEND_NO_REQUEST = {"smart_backend_services_token_tls_version", "smart_backend_services_auth_response_body"}
 
 
 def b64(data):
@@ -225,6 +233,14 @@ def check_backend(path):
         elif expected != "pass" and not re.fullmatch(expected, said):
             wrong.append(f"fail {name}: {said[:300]} (not the reason listed)")
             errors_only = False
+        elif expected == "pass":
+            requests = t.get("requests") or []
+            if isinstance(requests, str):
+                requests = json.loads(requests)
+            asked = len(requests) if name not in BACKEND_NO_REQUEST else len(t.get("messages") or t.get("inputs") or [])
+            if not asked:
+                wrong.append(f"pass {name}: it asked the server nothing")
+                errors_only = False
     for name in BACKEND:
         if seen[name] != 1:
             wrong.append(f"{name}: {seen[name]} tests of this name in the results, not one")
