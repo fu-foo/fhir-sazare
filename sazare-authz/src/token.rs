@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::endpoint::{token_endpoint_audiences, Urls};
-use crate::keys::allowed_algorithms;
+use crate::keys::{algorithms_of_key_type, allowed_algorithms};
 
 const JWT_BEARER: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 
@@ -145,9 +145,31 @@ fn unverified_payload(jwt: &str) -> Option<Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Fetch a client's public JWKS, preferring the inline value over the URL.
-async fn client_jwks(client: &Client<'_>, http: &reqwest::Client) -> Result<JwkSet, String> {
-    if let Some(inline) = client.jwks {
+/// The one key an assertion with this header is verified with: the key whose
+/// `kid` is the header's and whose type goes with the header's `alg` (an RSA
+/// key for RS384, a P-384 key for ES384). None, or more than one, and nothing
+/// verifies it: so a header with no `kid` verifies with no key, even a
+/// client's only one, and of two keys under one `kid` neither is picked.
+fn candidate_key<'a>(jwks: &'a JwkSet, header: &Header) -> Result<&'a jsonwebtoken::jwk::Jwk, &'static str> {
+    let Some(kid) = header.kid.as_deref() else {
+        return Err("The assertion's header has no `kid`: it must name the key that signed it");
+    };
+    let mut matching = jwks
+        .keys
+        .iter()
+        .filter(|k| k.common.key_id.as_deref() == Some(kid) && algorithms_of_key_type(k).contains(&header.alg));
+    match (matching.next(), matching.next()) {
+        (Some(key), None) => Ok(key),
+        (None, _) => Err("No key of this client's has the assertion's `kid` and a type its `alg` goes with"),
+        (Some(_), Some(_)) => Err("More than one key of this client's has the assertion's `kid`: it names none"),
+    }
+}
+
+/// A client's public keys: those registered inline, else those at the URL
+/// registered; with `from_url` (the assertion named that URL, `jku`) those
+/// at the URL, whatever is inline.
+async fn client_jwks(client: &Client<'_>, from_url: bool, http: &reqwest::Client) -> Result<JwkSet, String> {
+    if let Some(inline) = client.jwks.filter(|_| !from_url) {
         return serde_json::from_value(inline.clone()).map_err(|e| format!("bad inline jwks: {e}"));
     }
     if let Some(url) = client.jwks_url {
@@ -271,27 +293,35 @@ impl BackendServices<'_> {
             return oauth_error(StatusCode::BAD_REQUEST, "invalid_client", "Unknown client");
         };
 
-        // Resolve the client's signing key (by kid) from its JWKS.
-        let jwks = match client_jwks(client, self.http).await {
-            Ok(j) => j,
-            Err(e) => return oauth_error(StatusCode::BAD_REQUEST, "invalid_client", &e),
-        };
+        // The key to verify with, as SMART resolves it (client-confidential-
+        // asymmetric, signature verification). Steps 1 and 2, which keys: a
+        // `jku` must be the JWKS URL registered for this client, and then the
+        // keys are that URL's; without one, the keys registered.
         let header = match jsonwebtoken::decode_header(assertion) {
             Ok(h) => h,
             Err(_) => {
                 return oauth_error(StatusCode::BAD_REQUEST, "invalid_client", "Bad assertion header")
             }
         };
-        // When the header names a `kid`, require an exact match — never silently
-        // fall back to an arbitrary key. Only when no `kid` is given do we accept a
-        // sole key from the set.
-        let jwk = match header.kid.as_ref() {
-            Some(kid) => jwks.keys.iter().find(|k| k.common.key_id.as_deref() == Some(kid)),
-            None if jwks.keys.len() == 1 => jwks.keys.first(),
-            None => None,
+        let from_url = match header.jku.as_deref() {
+            None => false,
+            Some(jku) if client.jwks_url == Some(jku) => true,
+            Some(_) => {
+                return oauth_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_client",
+                    "The assertion's `jku` is not the JWKS URL registered for this client",
+                )
+            }
         };
-        let Some(jwk) = jwk else {
-            return oauth_error(StatusCode::BAD_REQUEST, "invalid_client", "No matching key in JWKS");
+        let jwks = match client_jwks(client, from_url, self.http).await {
+            Ok(j) => j,
+            Err(e) => return oauth_error(StatusCode::BAD_REQUEST, "invalid_client", &e),
+        };
+        // Step 3, which of them.
+        let jwk = match candidate_key(&jwks, &header) {
+            Ok(k) => k,
+            Err(why) => return oauth_error(StatusCode::BAD_REQUEST, "invalid_client", why),
         };
         let decoding_key = match DecodingKey::from_jwk(jwk) {
             Ok(k) => k,

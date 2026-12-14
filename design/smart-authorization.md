@@ -599,7 +599,8 @@ URL with RS384 and ES384, the well-known document). Reading the rest against the
 found what today's code does **not** meet; these rows stay `planned A1`, and A1 is
 where each is done, not carried over as it is:
 
-- **`jku`** (asymmetric #338). An assertion's `jku` header is not read. The row: when
+- **`jku`** (asymmetric #338; **done**, 2026-12-14: the key is resolved as the row
+  says, in `sazare-authz`, and a test answers the row). An assertion's `jku` header was not read. The row: when
   it is there it must be the JWKS URL registered for the client, or verification fails.
   The registered keys are what verify either way, so nothing is taken that shouldn't
   be; what is missing is the refusal. The same row asks for one key by `kid`, and

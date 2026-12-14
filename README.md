@@ -505,6 +505,9 @@ the identity provider: 401, counted. `/token` (SMART
 Backend Services, `auth.smart`) signs what it issues with `secret`, so it needs `secret`
 set, and its URL (`auth.smart.token_endpoint`, or `auth.jwt.issuer` + `/token`), the `aud`
 a client's assertion names: an absolute http(s) URL, or sazare doesn't start. An assertion
+is verified with the one key of the client's that its header's `kid` names (no `kid`, a
+`kid` no key or more than one key has: refused), and a `jku` in the header must be the
+`jwks_url` registered for the client. An assertion
 is taken once, and only if it expires within five minutes. Those taken are remembered in
 memory, not across a restart, so after a start `/token` refuses every assertion that
 expires within five minutes of the start: it could have been taken before
