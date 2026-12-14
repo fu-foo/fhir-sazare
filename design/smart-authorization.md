@@ -566,7 +566,7 @@ names the Inferno groups it turns green and the rows of the table it meets.
 |---|---|---|
 | S | A `patient/` grant writes a resource that names no patient but its own, anywhere in it (#238, then #243: holes of today's, found by the reviews) | (sazare's tests) |
 | 0 | The requirements table (#241), each row with its milestone or why it isn't asked of sazare; #235 made a real job, over TLS (#242: FHIR API group and the granular groups with CI's tokens, expected to fail) | the job runs |
-| G1 | The grant as a list of terms; granular scopes for read and search; the differential tests grown to them; the reader of test results the table's `test` and `inferno` answers stand on | Granular Scopes 1 and 2, FHIR API parts, with CI's tokens |
+| G1 | The grant as a list of terms; granular scopes for read and search; the differential tests grown to them; the reader of Inferno's results the table's `inferno` answers stand on (the reader of test results came with B) | Granular Scopes 1 and 2, FHIR API parts, with CI's tokens |
 | B | Before the crate: the rows today's code already meets (an expired token and a wrong `aud` refused; Backend Services; asymmetric client authentication) answered by tests and in the ratchet; the SMART kit's Backend Services group run against today's server, as the base A1 is compared with | the SMART kit's Backend Services group |
 | G2 | Granular scopes: every other path of §6.1 | (sazare's tests) |
 | A1 | The crate; Backend Services moved in; keys, `/jwks`, the well-known documents; `/apps/` on its own port | discovery; the SMART kit's Backend Services group |
@@ -590,6 +590,44 @@ next: it is the
 resource server's own duty with or without this design, it is needed by every later
 step that runs the granular groups, and it corrects what the well-known document says
 today. `/apps/` gets its port in A1, before there is a login page to protect (A2).
+
+**What B found (2026-12-14).** Twenty-six rows are answered by tests of today's code
+(`sazare-server/tests/smart_requirements_test.rs`: an expired token refused, a scope's
+type and interaction, the grant within what the client is registered for, the token
+response, the errors, the assertion as RFC 7523 says, keys registered directly and by
+URL with RS384 and ES384, the well-known document). Reading the rest against the code
+found what today's code does **not** meet; these rows stay `planned A1`, and A1 is
+where each is done, not carried over as it is:
+
+- **`jku`** (asymmetric #338). An assertion's `jku` header is not read. The row: when
+  it is there it must be the JWKS URL registered for the client, or verification fails.
+  The registered keys are what verify either way, so nothing is taken that shouldn't
+  be; what is missing is the refusal. The same row asks for one key by `kid`, and
+  failure when none or more than one matches: today an assertion with no `kid` is
+  verified with a client's only key, and of two keys with one `kid` the first is used.
+- **The JWKS cache** (#341, #342). A key set fetched from a client's URL is used for
+  five minutes, whatever the response's `Cache-Control` says: longer than a client that
+  says `max-age=60`, or `no-store`, allows.
+- **`jti` after a restart** (#336). The `jti`s seen are in memory. An assertion taken
+  before a restart is taken again after it, while it is in time (five minutes at
+  most). A1 keeps them where a restart doesn't lose them (`authz.sqlite`), or refuses
+  for five minutes after a start any assertion that could have been seen before it
+  (one whose `exp` is within five minutes of the start).
+- **"Short-lived"** (backend-services #261). `token_ttl_secs` has no upper bound: 300 by
+  default, and a configuration may say a year. The row is met by a bound (SMART: an
+  `expires_in` over 300 SHOULD NOT be), which is a setting's promise changed
+  (STABILITY.md), so decided with A1.
+- **The access token's `aud`** (app-launch #96). Compared when `auth.jwt.audience` is
+  set, and not at all when it isn't; and `auth.smart` doesn't ask for the setting. §7
+  counts on "`aud` required and checked", which is so only with it: A1 makes it so
+  always (the setting required with `auth.smart`, or the FHIR base taken when it is
+  absent: a setting's promise either way, decided there).
+
+Left `planned` without a finding: what is the operator's act and not a request's
+(#240 a client pre-authorized, #316 assigned its `client_id`, #305 the registered keys
+kept from corruption: all `auth.smart.backend_clients` in the configuration file), #247
+(when a token is required at all), #249 (the sum of the rows above), and TLS (#231,
+US Core #564), which an Inferno test answers once Inferno's results are read.
 
 ## 12. Decisions
 

@@ -4,7 +4,7 @@ row, and how sazare meets each: ci/smart_requirements.tsv
 (design/smart-authorization.md, section 3).
 
   ci/smart_requirements.py generate SMART_CSV US_CORE_CSV
-  ci/smart_requirements.py check [--well-known FILE]
+  ci/smart_requirements.py check [--well-known FILE] [--tests FILE]
 
 The rows are the Inferno kits' own requirement lists (the URLs and the pinned
 releases are in ci/regenerate.sh), which `generate` reads:
@@ -28,7 +28,10 @@ An answer is one of
   operator <README heading>     asked of whoever runs the server (an organization's
                                 duty, a machine's clock), under that README heading
   inferno <test id>             an Inferno test holds it
-  test <name>                   a sazare test holds it
+  test <name>                   a sazare test holds it: the name of a test
+                                function, the only one of that name in the
+                                workspace, whose doc comment says so
+                                (`/// requirement: <id>[, <id>...]`)
 
 `check`:
 
@@ -50,10 +53,17 @@ An answer is one of
     /.well-known/smart-configuration): no `n/a` row names a field the document
     has or a capability it lists. Without it, `n/a` rows are checked for form
     alone, and the output says so;
-  - `inferno` and `test` answers are refused for now. Nothing reads an Inferno
-    run's results or a test run's results for them yet, and an answer nothing
-    checks is a row met in name only; the reader comes with the first row that
-    needs one (milestone G1).
+  - a `test` answer names a test that says it holds the row, and the other
+    way round: every row a test's doc comment names is answered by that test
+    (a comment left behind when the answer changed fails). A test holds a few
+    rows (MOST_ROWS at most), not dozens. With `--tests FILE` (what `cargo test
+    --all` printed), the test ran and passed there: one that is ignored, or
+    that a feature leaves out, or that is no test at all (a function without
+    `#[test]`) meets nothing. Without it the answers are checked against the
+    source alone, and the output says so;
+  - `inferno` answers are refused for now. Nothing reads an Inferno run's
+    results for them yet, and an answer nothing checks is a row met in name
+    only; the reader comes with the first row that needs one.
 """
 import collections
 import csv
@@ -84,6 +94,12 @@ README = os.path.join(os.path.dirname(HERE), "README.md")
 SMART_SET, US_CORE_SET = "hl7.fhir.uv.smart-app-launch_2.2.0", "hl7.fhir.us.core_8.0.0"
 US_CORE_PAGES = {"scopes", "security"}
 NA = re.compile(r"n/a (field|capability) ([A-Za-z0-9_-]+): \S.*")
+ROOT = os.path.dirname(HERE)
+# The most rows one test may hold.
+MOST_ROWS = 6
+TEST_FN = re.compile(r"\s*(?:pub )?(?:async )?fn ([a-z0-9_]+)\s*\(")
+DECLARED = re.compile(r"\s*/// requirement: (.+)")
+RESULT = re.compile(r"test (\S+) \.\.\. (\S+)")
 
 
 def one_line(text):
@@ -158,8 +174,52 @@ def na_of(row):
     return NA_OF.get(row["id"]) or NA_OF.get(row["id"].rsplit("-", 1)[0])
 
 
-def check(well_known):
+def declared_tests():
+    """Each test function whose doc comment names rows: name -> (where, ids).
+    And every function's places by name, to tell a name used twice."""
+    declared, places = {}, collections.defaultdict(list)
+    for crate in sorted(os.listdir(ROOT)):
+        for sub in ("src", "tests"):
+            for folder, _, files in os.walk(os.path.join(ROOT, crate, sub)):
+                for name in sorted(files):
+                    if not name.endswith(".rs"):
+                        continue
+                    path = os.path.join(folder, name)
+                    where = os.path.relpath(path, ROOT)
+                    ids = []  # of the comment and attributes above the next fn
+                    for n, line in enumerate(open(path, encoding="utf-8"), 1):
+                        fn = TEST_FN.match(line)
+                        said = DECLARED.match(line)
+                        if said:
+                            ids += [i.strip() for i in said.group(1).split(",")]
+                        elif fn:
+                            places[fn.group(1)].append(f"{where}:{n}")
+                            if ids:
+                                declared[fn.group(1)] = (f"{where}:{n}", ids)
+                            ids = []
+                        elif not line.lstrip().startswith(("///", "#[")):
+                            if ids:
+                                sys.exit(f"{where}:{n}: `requirement:` in a comment that isn't a function's")
+    return declared, places
+
+
+def test_results(path):
+    """name (the last segment of what cargo prints) -> the results it had."""
+    results = collections.defaultdict(list)
+    for line in open(path, encoding="utf-8", errors="replace"):
+        m = RESULT.match(line)
+        if m:
+            results[m.group(1).split("::")[-1]].append(m.group(2))
+    if not results:
+        sys.exit(f"{path}: no test results in it (what `cargo test --all` prints)")
+    return results
+
+
+def check(well_known, tests):
     rows = read_table()
+    declared, places = declared_tests()
+    results = test_results(tests) if tests else None
+    by_test = collections.defaultdict(list)
     headings = {line.lstrip("#").strip() for line in open(README, encoding="utf-8") if line.startswith("#")}
     document = json.load(open(well_known)) if well_known else None
     wrong, met, kinds = [], [], collections.Counter()
@@ -194,13 +254,34 @@ def check(well_known):
             heading = answer[len("operator "):].strip()
             if heading not in headings:
                 wrong.append(f"{i}: '{answer}': README.md has no heading '{heading}'")
-        elif kind in ("inferno", "test"):
+        elif kind == "test":
             met.append(i)
-            wrong.append(f"{i}: '{answer}': nothing reads the results an '{kind}' answer stands on yet")
+            name = answer[len("test "):]
+            by_test[name].append(i)
+            if not re.fullmatch(r"[a-z0-9_]+", name):
+                wrong.append(f"{i}: '{answer}' is not 'test <the name of a test function>'")
+            elif len(places[name]) != 1:
+                wrong.append(f"{i}: '{answer}': {len(places[name])} functions of that name "
+                             f"({', '.join(places[name]) or 'none'}), not one")
+            elif i not in declared.get(name, ("", []))[1]:
+                wrong.append(f"{i}: '{answer}': the test's doc comment ({places[name][0]}) "
+                             f"has no `requirement: {i}`")
+            elif results is not None and (results.get(name) or ["not run"]) != ["ok"]:
+                wrong.append(f"{i}: '{answer}': in {tests} the test is "
+                             f"{', '.join(results.get(name) or ['not run'])}, not ok once")
+        elif kind == "inferno":
+            met.append(i)
+            wrong.append(f"{i}: '{answer}': nothing reads the results an 'inferno' answer stands on yet")
         else:
-            wrong.append(f"{i}: '{answer}' is not an answer (planned, n/a, operator, inferno, test)")
+            wrong.append(f"{i}: '{answer}' is not an answer (planned, n/a, operator, test, inferno)")
     if document is not None and not isinstance(document.get("capabilities"), list):
         wrong.append(f"{well_known}: no list of capabilities: not a well-known SMART configuration")
+    for name, (where, ids) in sorted(declared.items()):
+        for i in ids:
+            if i not in by_test.get(name, []):
+                wrong.append(f"{where}: {name} says `requirement: {i}`, and that row isn't answered 'test {name}'")
+        if len(ids) > MOST_ROWS or len(ids) != len(set(ids)):
+            wrong.append(f"{where}: {name} names {len(ids)} rows: at most {MOST_ROWS}, each once")
     listed = json.load(open(BASELINE))["answered"]
     if listed != sorted(set(listed)):
         wrong.append(f"{BASELINE}: not sorted, or an id twice")
@@ -212,7 +293,8 @@ def check(well_known):
         print(w)
     counts = ", ".join(f"{c} {k}" for k, c in sorted(kinds.items()))
     how = f"compared with {well_known}" if well_known else "form only, no well-known document given"
-    print(f"{len(rows)} rows: {counts}. n/a rows: {how}.")
+    ran = f"each ran and passed in {tests}" if tests else "against the source only, no test results given"
+    print(f"{len(rows)} rows: {counts}. n/a rows: {how}. test rows: {ran}.")
     if wrong:
         sys.exit(f"{len(wrong)} wrong")
 
@@ -221,9 +303,10 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if len(args) == 3 and args[0] == "generate":
         generate(args[1], args[2])
-    elif args == ["check"]:
-        check(None)
-    elif len(args) == 3 and args[:2] == ["check", "--well-known"]:
-        check(args[2])
+    elif args[:1] == ["check"] and len(args) % 2 == 1:
+        given = dict(zip(args[1::2], args[2::2]))
+        if set(given) - {"--well-known", "--tests"} or len(given) != len(args) // 2:
+            sys.exit(__doc__)
+        check(given.get("--well-known"), given.get("--tests"))
     else:
         sys.exit(__doc__)

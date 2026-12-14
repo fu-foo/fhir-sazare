@@ -87,7 +87,9 @@ rule is in the change that taught it (CHANGELOG, the PR named).
 - What SMART App Launch and US Core require of a server that authorizes
   (`ci/smart_requirements.tsv`, the CI `generated` job; design/smart-authorization.md):
   the Inferno kits' requirement lists, each row with how it is met or the milestone that
-  will (`ci/smart_requirements.py`). A row met stays met
+  will (`ci/smart_requirements.py`). A row met by a test names it, the test's doc comment
+  names the row (`/// requirement: <id>`), and the CI `test` job's own results must show
+  it ran and passed. A row met stays met
   (`ci/smart_requirements_baseline.json`); the README claims the flow when none is planned.
 - After a rebase, look for conflict markers before committing.
 
