@@ -36,8 +36,14 @@ fn now() -> u64 {
 }
 
 /// A server with `auth.smart` and these clients (`client_id`, how its keys are
-/// registered as YAML, the scopes it may be granted).
+/// registered as YAML, the scopes it may be granted), started long enough ago
+/// that no assertion could be from before.
 async fn start(clients: &[(&str, String, &[&str])]) -> (String, TempDir) {
+    start_at(clients, now() - 3600).await
+}
+
+/// The same, having started at `started` (seconds since the epoch).
+async fn start_at(clients: &[(&str, String, &[&str])], started: u64) -> (String, TempDir) {
     let dir = TempDir::new().unwrap();
     let mut yaml = format!(
         "auth:\n  enabled: true\n  jwt:\n    issuer: \"{ISSUER}\"\n    audience: \"{AUDIENCE}\"\n    secret: \"{SECRET}\"\n  \
@@ -66,7 +72,7 @@ async fn start(clients: &[(&str, String, &[&str])]) -> (String, TempDir) {
         ws_registry: Arc::new(sazare_server::websocket::WsRegistry::new()),
         webhook: Arc::new(sazare_server::webhook::WebhookManager::new(Default::default())),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
-        seen_jti: std::sync::Mutex::new(std::collections::HashMap::new()),
+        seen_jti: sazare_server::smart::SeenAssertions::started_at(started),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });
@@ -335,6 +341,76 @@ async fn a_client_assertion_is_taken_only_as_rfc_7523_says() {
         assert_eq!(body["error"], "invalid_client", "{what}: {body}");
         assert!(body.get("access_token").is_none(), "{what}: {body}");
     }
+}
+
+/// An assertion is taken once. The memory of those taken doesn't outlive the
+/// process, so after a start the server refuses every assertion it could have
+/// taken before it (one expiring within five minutes of the start, the
+/// longest an assertion may live), and says when one made the same way will
+/// be taken.
+///
+/// requirement: client-confidential-asymmetric-336
+#[tokio::test]
+async fn an_assertion_is_taken_once_also_across_a_restart() {
+    let clients: [(&str, String, &[&str]); 2] =
+        [("app", inline(RS384_JWK), &["system/Patient.read"]), ("ec-app", inline(ES384_JWK), &["system/Patient.read"])];
+    let scope = "system/Patient.read";
+    // Shown twice: taken once.
+    let (before, _dir) = start(&clients).await;
+    let shown = rs384(&claims("app"));
+    let (code, body) = token_for(&before, &shown, scope).await;
+    assert_eq!(code, 200, "{body}");
+    let (code, body) = token_for(&before, &shown, scope).await;
+    assert_eq!((code, &body["error"]), (400, &json!("invalid_client")), "{body}");
+    assert!(body["error_description"].as_str().unwrap().contains("already been used"), "{body}");
+    // A `jti` is one client's: another client's assertion with the same one
+    // is refused as well (stricter than asked, and no way to use up a `jti`
+    // of someone else's: the assertion is verified first).
+    let mut same = claims("ec-app");
+    same["jti"] = serde_json::from_slice::<Value>(
+        &base64::Engine::decode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, shown.split('.').nth(1).unwrap()).unwrap(),
+    )
+    .unwrap()["jti"]
+        .clone();
+    let (code, body) = token_for(&before, &es384(&same, ES384_PEM), scope).await;
+    assert_eq!((code, &body["error"]), (400, &json!("invalid_client")), "{body}");
+
+    // Taken before a restart, shown again after it. The second server is the
+    // first one started again: the same clients, an empty memory.
+    let taken = rs384(&claims("app"));
+    let (code, body) = token_for(&before, &taken, scope).await;
+    assert_eq!(code, 200, "{body}");
+    let started = now() - 10;
+    let (after, _dir2) = start_at(&clients, started).await;
+    let resp = reqwest::Client::new()
+        .post(format!("{after}/token"))
+        .form(&[("grant_type", "client_credentials"), ("client_assertion_type", ASSERTION_TYPE), ("client_assertion", &taken), ("scope", scope)])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 400);
+    // `claims` expire 120 s from now: 180 s short of five minutes after the
+    // start 10 s ago, less those 10 s, and a second.
+    let wait: u64 = resp.headers()["retry-after"].to_str().unwrap().parse().unwrap();
+    assert!((169..=172).contains(&wait), "{wait}");
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["error"], "invalid_client", "{body}");
+    // A new one that expires as soon is refused too (the server can't tell
+    // them apart), up to the last second it could be from before; one
+    // expiring after that is taken, and only once.
+    let expiring = |at: u64| {
+        let mut c = claims("app");
+        c["exp"] = json!(at);
+        rs384(&c)
+    };
+    let (code, body) = token_for(&after, &expiring(started + 300), scope).await;
+    assert_eq!((code, &body["error"]), (400, &json!("invalid_client")), "{body}");
+    let later = expiring(started + 301);
+    let (code, body) = token_for(&after, &later, scope).await;
+    assert_eq!(code, 200, "{body}");
+    let (code, body) = token_for(&after, &later, scope).await;
+    assert_eq!((code, &body["error"]), (400, &json!("invalid_client")), "{body}");
+    assert!(body["error_description"].as_str().unwrap().contains("already been used"), "{body}");
 }
 
 /// A client's keys are registered as a JWK Set or as the URL of one, which

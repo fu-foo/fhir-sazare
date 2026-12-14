@@ -599,7 +599,7 @@ async fn serve(args: Vec<String>) {
             config.webhook.clone(),
         )),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::in_dir(config.storage.data_dir.join("exports"))),
-        seen_jti: std::sync::Mutex::new(std::collections::HashMap::new()),
+        seen_jti: sazare_server::smart::SeenAssertions::starting_now(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });

@@ -1302,7 +1302,7 @@ mod tests {
             ws_registry: Arc::new(crate::websocket::WsRegistry::new()),
             webhook: Arc::new(crate::webhook::WebhookManager::new(Default::default())),
             export_jobs: Arc::new(crate::bulk_export::ExportJobs::new()),
-            seen_jti: std::sync::Mutex::new(std::collections::HashMap::new()),
+            seen_jti: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
         })

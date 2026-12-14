@@ -4,6 +4,37 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Security
+- **A client assertion could be used again after a restart.** `/token` (SMART Backend
+  Services) takes a client's signed assertion once: it remembers the `jti`s taken, in
+  memory. A restart forgot them, so an assertion already taken was taken again after
+  it, for as long as it was in time (five minutes at most, plus the minute's leeway on
+  `exp`). Who could use it: someone holding a copy of an assertion a client had sent,
+  on a server restarted within that time; they got a token with that client's scopes.
+  Now, after a start, every assertion that could have been taken before it is refused:
+  one that expires within five minutes of the start, which is the longest an assertion
+  may live. Nothing is kept on disk. Affected: servers with `auth.smart`, since 0.6.1.
+  Found reading the code against SMART's requirement (client-confidential-asymmetric,
+  the `jti` check), which a test now holds (`ci/smart_requirements.tsv`).
+- **A client assertion living the full five minutes could be used a second time in the
+  minute after it expired**, with no restart. An assertion is taken until a minute past
+  its `exp` (the leeway for clocks that differ), and its `jti` was remembered until its
+  `exp` or five minutes from when it was shown, whichever is later: for an assertion
+  made to expire in exactly five minutes, the usual one, those are the same moment, and
+  the minute after it was open. Now a `jti` is remembered for as long as its assertion
+  would be taken. Same servers, same holder of a copy, since 0.6.1. Found while fixing
+  the one above.
+
+### Behavior changes
+- **For five minutes after a start, `/token` refuses an assertion that expires within
+  five minutes of the start** (Security, above): 400 `invalid_client`, saying why, with
+  `Retry-After`; not counted towards the lockout. A client whose assertions live the
+  full five minutes is never refused for this. One with shorter ones is refused until
+  five minutes after the start, less their life (four minutes for assertions of one
+  minute), and gets its token when it tries again.
+
 ## 0.32.10 — 2026-12-13
 
 ### Security

@@ -504,7 +504,13 @@ from one address in a minute lock it out: 429). A string that isn't a JWT is jud
 the identity provider: 401, counted. `/token` (SMART
 Backend Services, `auth.smart`) signs what it issues with `secret`, so it needs `secret`
 set, and its URL (`auth.smart.token_endpoint`, or `auth.jwt.issuer` + `/token`), the `aud`
-a client's assertion names: an absolute http(s) URL, or sazare doesn't start.
+a client's assertion names: an absolute http(s) URL, or sazare doesn't start. An assertion
+is taken once, and only if it expires within five minutes. Those taken are remembered in
+memory, not across a restart, so after a start `/token` refuses every assertion that
+expires within five minutes of the start: it could have been taken before
+(`invalid_client`, with `Retry-After`; not counted as a failed login). A client whose
+assertions live the full five minutes never meets this; one with shorter ones is refused
+until five minutes after the start, less their life, and tries again.
 
 `/.well-known/smart-configuration` (read without credentials) says what `/token` does
 and nothing more: `client_credentials` with a signed assertion, the algorithms it
