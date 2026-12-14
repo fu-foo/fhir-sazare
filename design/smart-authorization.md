@@ -606,9 +606,11 @@ where each is done, not carried over as it is:
   be; what is missing is the refusal. The same row asks for one key by `kid`, and
   failure when none or more than one matches: today an assertion with no `kid` is
   verified with a client's only key, and of two keys with one `kid` the first is used.
-- **The JWKS cache** (#341, #342). A key set fetched from a client's URL is used for
-  five minutes, whatever the response's `Cache-Control` says: longer than a client that
-  says `max-age=60`, or `no-store`, allows.
+- **The JWKS cache** (#341, #342; **done**, 2026-12-14: kept as the response's
+  `Cache-Control` says, five minutes at most, and a test answers both rows). A key set
+  fetched from a client's URL was used for five minutes, whatever the response's
+  `Cache-Control` said: longer than a client that says `max-age=60`, or `no-store`,
+  allows.
 - **`jti` after a restart** (#336). The `jti`s seen are in memory, and an assertion
   taken before a restart was taken again after it, while in time. **Fixed without
   waiting for A1** (the maintainer, 2026-12-14): after a start, an assertion that

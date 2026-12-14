@@ -588,6 +588,78 @@ async fn the_key_is_resolved_by_jku_and_kid_as_smart_says() {
     taken(ask("shared", es, Some("shared"), None).await, "the EC key of two under one kid");
 }
 
+/// A key set fetched from a client's URL is kept as its response's
+/// `Cache-Control` says: not fetched anew for every assertion, and never used
+/// longer than the client allowed.
+///
+/// requirement: client-confidential-asymmetric-341, client-confidential-asymmetric-342
+#[tokio::test]
+async fn a_key_set_is_kept_as_long_as_the_client_says() {
+    // The client's key set at four URLs, each answering with another
+    // `Cache-Control` and counting how often it is asked for.
+    let policies = [("unsaid", None), ("long", Some("max-age=3600")), ("short", Some("max-age=1")), ("never", Some("no-store"))];
+    let counts: Vec<Arc<AtomicUsize>> = policies.iter().map(|_| Arc::new(AtomicUsize::new(0))).collect();
+    let set: Value = serde_json::from_str(&format!("{{\"keys\": [{ES384_JWK}]}}")).unwrap();
+    let mut app = axum::Router::new();
+    for ((name, policy), count) in policies.iter().zip(&counts) {
+        let (count, set, policy) = (count.clone(), set.clone(), *policy);
+        app = app.route(
+            &format!("/{name}.json"),
+            axum::routing::get(move || {
+                let (count, set) = (count.clone(), set.clone());
+                async move {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    let mut response = axum::response::IntoResponse::into_response(axum::Json(set));
+                    if let Some(policy) = policy {
+                        response.headers_mut().insert("cache-control", policy.parse().unwrap());
+                    }
+                    response
+                }
+            }),
+        );
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let scope: &[&str] = &["system/Patient.read"];
+    let clients: Vec<(&str, String, &[&str])> =
+        policies.iter().map(|(name, _)| (*name, format!("jwks_url: \"{at}/{name}.json\""), scope)).collect();
+    let (base, _dir) = start(&clients).await;
+    let fetched = |name: &str| counts[policies.iter().position(|(n, _)| *n == name).unwrap()].load(Ordering::SeqCst);
+    let ask = |name: &'static str| {
+        let base = base.clone();
+        async move {
+            let (code, body) = token_for(&base, &es384(&claims(name), ES384_PEM), "system/Patient.read").await;
+            assert_eq!(code, 200, "{name}: {body}");
+        }
+    };
+
+    // Kept: one fetch serves the assertions after it.
+    for name in ["unsaid", "long", "short"] {
+        for _ in 0..3 {
+            ask(name).await;
+        }
+        assert_eq!(fetched(name), 1, "{name}: fetched once for three assertions");
+    }
+    // Not to be kept: fetched for each.
+    for asked in 1..=3 {
+        ask("never").await;
+        assert_eq!(fetched("never"), asked, "no-store: fetched for each assertion");
+    }
+    // Kept for a second, and no longer.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    ask("short").await;
+    assert_eq!(fetched("short"), 2, "max-age=1: fetched again after a second");
+    ask("short").await;
+    assert_eq!(fetched("short"), 2, "and kept again");
+    // The others weren't asked again meanwhile.
+    for name in ["unsaid", "long"] {
+        ask(name).await;
+        assert_eq!(fetched(name), 1, "{name}");
+    }
+}
+
 /// `/.well-known/smart-configuration` of a server that takes asymmetric
 /// clients: the capability, and the properties that go with it.
 ///
