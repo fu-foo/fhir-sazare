@@ -94,6 +94,9 @@ NA_OF = {
     # The token response's parameters that go with a capability.
     "scopes-and-launch-context-173": ("capability", "context-banner"),  # need_patient_banner
     "scopes-and-launch-context-175": ("capability", "context-style"),  # smart_style_url
+    # "This profile is not intended for SMART Backend Services clients": of
+    # a server that has the profile (a client secret) at all.
+    "client-confidential-symmetric-344": ("capability", "client-confidential-symmetric"),
 }
 LISTING = re.compile(r"\[Servers listing the\] `([a-z0-9-]+)` \[capability")
 README = os.path.join(os.path.dirname(HERE), "README.md")
