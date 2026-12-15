@@ -1402,6 +1402,56 @@ fn ct_eq(a: &str, b: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// The authorization server reads a scope as this file does: what it
+    /// may grant (`sazare_authz::scopes`) is judged on the same reading the
+    /// token is then held to. Every scope made of these parts, well formed
+    /// or not.
+    #[test]
+    fn the_authorization_server_reads_a_scope_as_the_resource_server_does() {
+        let contexts = ["patient", "user", "system", "Patient", "launch", ""];
+        let types = ["*", "Observation", "Condition", "", "observation"];
+        let actions = ["read", "write", "*", "c", "r", "s", "rs", "cruds", "cud", "sr", "rr", "x", "", "Read", "crudsx", "ds"];
+        let queries = ["", "?category=a", "?category=a&status=final", "?", "?a=b?c=d"];
+        let (mut read, mut not) = (0, 0);
+        for context in contexts {
+            for resource_type in types {
+                for action in actions {
+                    for query in queries {
+                        for scope in [
+                            format!("{context}/{resource_type}.{action}{query}"),
+                            format!("{context}/{resource_type}{query}"),
+                            format!("{context}.{action}{query}"),
+                            format!("{context}/{resource_type}.{action}.{action}{query}"),
+                        ] {
+                            let here = super::parse_scope(&scope).map(|s| {
+                                let context = match s.context {
+                                    super::Context::Patient => "patient",
+                                    super::Context::User => "user",
+                                    super::Context::System => "system",
+                                };
+                                (context, s.resource_type, s.perms, s.query)
+                            });
+                            let there = sazare_authz::scopes::parse(&scope).map(|s| {
+                                let context = match s.context {
+                                    sazare_authz::scopes::Context::Patient => "patient",
+                                    sazare_authz::scopes::Context::User => "user",
+                                    sazare_authz::scopes::Context::System => "system",
+                                };
+                                (context, s.resource_type, s.perms, s.query)
+                            });
+                            assert_eq!(here, there, "`{scope}`");
+                            if here.is_some() { read += 1 } else { not += 1 }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(read > 200 && not > 2000, "{read} read, {not} not");
+        for scope in ["openid", "launch/patient", "fhirUser", "offline_access", "patient/Observation.rs ", " patient/Observation.rs"] {
+            assert_eq!(super::parse_scope(scope).is_some(), sazare_authz::scopes::parse(scope).is_some(), "`{scope}`");
+        }
+    }
+
     /// A link followed from another site opens the dashboard's pages (`/`,
     /// `/ui/…` when served, `$browse`), and nothing else: the API answers it
     /// 403 (the integration test checks `/` and `$browse` on a server; `/ui`
