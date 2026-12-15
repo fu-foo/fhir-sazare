@@ -572,8 +572,8 @@ async fn a_query_outside_what_is_evaluated_grants_nothing() {
 }
 
 /// Where a scope with a query grants nothing, and tells nothing of what is
-/// outside the query: a write of any kind (the design's 12.6), an instance's
-/// history, an export; and a chain or a `_has` through the narrowed type.
+/// outside the query: a write of any kind (the design's 12.6), an export;
+/// and a chain or a `_has` through the narrowed type.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn elsewhere_a_scope_with_a_query_grants_nothing() {
     let server = start().await;
@@ -591,10 +591,10 @@ async fn elsewhere_a_scope_with_a_query_grants_nothing() {
     // scope does each thing refused below.
     assert_eq!(get(base, &token, "/Observation/lab-a").await.0, 200);
     let plain = jwt("patient/Observation.cruds patient/Patient.rs", Some("a"));
-    assert_eq!(get(base, &plain, "/Observation/lab-a/_history").await.0, 200, "control: a history");
 
-    // Not a read of the resource or of a version, of what the scope does reach.
-    for path in ["/Observation/lab-a/_history", "/Observation/$export", "/Observation/_history"] {
+    // Not a read of the resource, of a version or of its history, of what
+    // the scope does reach.
+    for path in ["/Observation/$export", "/Observation/_history"] {
         let (status, body) = get(base, &token, path).await;
         let said = body["issue"][0]["diagnostics"].as_str().unwrap_or("").to_string();
         if status != 403 || !said.contains("grants nothing") {
@@ -719,6 +719,85 @@ async fn what_a_scope_reaches_follows_the_resource_as_stored() {
     // within reach, not there otherwise.
     assert_eq!(get(base, &token, "/Observation/lab-a-amended/_history/2").await.0, 410);
     assert_eq!(get(base, &token, "/Observation/survey-a/_history/2").await.0, 404);
+    server.stop().await;
+}
+
+/// An instance's history shows the versions within what the token reaches,
+/// each judged by itself as a read of it is (the design's 6.1): by its
+/// category for a scope with a query, by its patient for any `patient/`
+/// scope. The versions outside are left out, of the entries and of the
+/// total; what is said of the ones shown (created or updated) is still true
+/// of the resource; and a resource with no version within reach is not there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_history_shows_the_versions_within_reach() {
+    let server = start().await;
+    seed(&server.base).await;
+    let base = &server.base;
+    let granular = jwt(&format!("patient/Observation.rs?category={OBS}|laboratory"), Some("a"));
+    let plain_a = jwt("patient/Observation.rs", Some("a"));
+    let plain_b = jwt("patient/Observation.rs", Some("b"));
+    let c = reqwest::Client::new();
+    let put = |categories: &'static [(Option<&'static str>, &'static str)], patient: &'static str| {
+        let b = body(&seeded("Observation", "lab-a", patient, categories, "final"));
+        let req = c.put(format!("{base}/Observation/lab-a")).bearer_auth(ADMIN_KEY).header("Content-Type", "application/fhir+json").body(b.to_string());
+        async move { assert!(req.send().await.unwrap().status().is_success()) }
+    };
+    // lab-a: 1 a laboratory result of a's, 2 a vital sign of a's, 3 a
+    // laboratory result of a's again, 4 a laboratory result of b's.
+    put(&[(Some(OBS), "vital-signs")], "a").await;
+    put(&[(Some(OBS), "laboratory")], "a").await;
+    put(&[(Some(OBS), "laboratory")], "b").await;
+    // (version, response.status) of each entry, newest first, and the total.
+    let shown = |b: &Value| -> (Vec<(String, String)>, Value) {
+        let entries = b["entry"].as_array().cloned().unwrap_or_default();
+        let of = |e: &Value| {
+            let etag = e["response"]["etag"].as_str().unwrap();
+            (etag.trim_start_matches("W/\"").trim_end_matches('"').to_string(), e["response"]["status"].as_str().unwrap().to_string())
+        };
+        (entries.iter().map(of).collect(), b["total"].clone())
+    };
+    let v = |pairs: &[(&str, &str)]| pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+    let history = "/Observation/lab-a/_history";
+
+    // Control: an operator sees the four, the first a create.
+    let (status, b) = get(base, ADMIN_KEY, history).await;
+    assert_eq!((status, shown(&b)), (200, (v(&[("4", "200"), ("3", "200"), ("2", "200"), ("1", "201")]), json!(4))));
+    // The scope with a query: the two laboratory results of a's. The third
+    // is an update though the version before it isn't shown.
+    let (status, b) = get(base, &granular, history).await;
+    assert_eq!((status, shown(&b)), (200, (v(&[("3", "200"), ("1", "201")]), json!(2))), "{b}");
+    assert!(b["entry"].as_array().unwrap().iter().all(|e| e["resource"]["subject"]["reference"] == "Patient/a"
+        && e["resource"]["category"][0]["coding"][0]["code"] == "laboratory"), "{b}");
+    // A `patient/` scope without a query: the versions that were a's.
+    let (status, b) = get(base, &plain_a, history).await;
+    assert_eq!((status, shown(&b)), (200, (v(&[("3", "200"), ("2", "200"), ("1", "201")]), json!(3))), "{b}");
+    // Patient b's: the one that is b's, an update and not a create.
+    let (status, b) = get(base, &plain_b, history).await;
+    assert_eq!((status, shown(&b)), (200, (v(&[("4", "200")]), json!(1))), "{b}");
+    // Pages are of what is shown.
+    let (status, b) = get(base, &granular, &format!("{history}?_count=1")).await;
+    assert_eq!((status, shown(&b)), (200, (v(&[("3", "200")]), json!(2))), "{b}");
+    let next = b["link"].as_array().unwrap().iter().find(|l| l["relation"] == "next").expect("a next page")["url"].as_str().unwrap().to_string();
+    let (status, b) = get(base, &granular, &next[next.find("/Observation").unwrap()..]).await;
+    assert_eq!((status, shown(&b)), (200, (v(&[("1", "201")]), json!(2))), "{b}");
+
+    // Deleted while b's: the record of the delete is b's to see, not a's.
+    assert!(c.delete(format!("{base}/Observation/lab-a")).bearer_auth(ADMIN_KEY).send().await.unwrap().status().is_success());
+    let (_, b) = get(base, &plain_b, history).await;
+    assert_eq!(shown(&b), (v(&[("5", "204"), ("4", "200")]), json!(2)), "{b}");
+    let (_, b) = get(base, &granular, history).await;
+    assert_eq!(shown(&b), (v(&[("3", "200"), ("1", "201")]), json!(2)), "{b}");
+
+    // No version within reach: not there, as an id that doesn't exist, for
+    // another patient's resource and for one outside the query.
+    let (missing, said) = get(base, &granular, "/Observation/no-such/_history").await;
+    assert_eq!(missing, 404);
+    for id in ["lab-b", "survey-a"] {
+        let (status, b) = get(base, &granular, &format!("/Observation/{id}/_history")).await;
+        assert_eq!(status, 404, "{id}: {b}");
+        assert_eq!(b["issue"][0]["code"], said["issue"][0]["code"], "{id}");
+    }
+    assert_eq!(get(base, &plain_a, "/Observation/survey-a/_history").await.0, 200, "control: a's survey, a plain scope");
     server.stop().await;
 }
 

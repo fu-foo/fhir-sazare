@@ -48,6 +48,16 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Unreleased
+
+- **Nothing on disk changes from 0.33.0.**
+- **An instance's history, for a token with `patient/` scopes**, shows the versions that
+  were the token's patient's and leaves the others out, where a history with any
+  version outside was refused whole (404). A client that took the 404 to mean "not
+  mine" now gets the versions that are. A token's scope with a query
+  (`?category=…`) now reads a history too, of the versions its query matched (it was a
+  403).
+
 ### To 0.33.0
 
 - **`resources.sqlite` is unchanged from 0.32.10; the search index is rebuilt once**

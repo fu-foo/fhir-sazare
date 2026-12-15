@@ -405,7 +405,12 @@ two-valued `Grant` are replaced by this list; tests hold mixed tokens of each sh
   version by itself, as here; an instance's history is refused whole when any of its
   versions is outside the compartment, which shows less than this rule and never
   more. G2 decides between them; G1 changes neither (a scope with a query grants
-  nothing for a version or a history yet).
+  nothing for a version or a history yet). Decided (2026-12-15, the maintainer): the
+  rule here. An instance's history shows the versions within reach and leaves the
+  others out, of its entries and its total, for the compartment as for a query; with
+  no version within reach it is the 404 of an id that isn't there. What it says of a
+  version shown (created or updated, the time it was current) is read from all the
+  versions. It tells nothing a vread of each version didn't.
 - **Out of scope looks like not there**: a read of a resource the grant leaves out is a
   404, as another patient's is (Inferno takes any 4xx), and no OperationOutcome names
   an id the grant leaves out.
@@ -698,9 +703,8 @@ itself, the record of a delete by the content it deleted); what a search brings
 what is shown (the total counted what the pages left out, also for a `patient/` scope
 without a query asked for another patient: fixed with this); the match of a
 conditional interaction and of a conditional reference (`visible_upto` is a
-`search_within_reach`). Left: an instance's history (whether a history with a version
-outside is refused whole, as today, or shown without it, is the maintainer's to say),
-writes (§12.6: nothing in 1.0), and the general rows of the table planned G2, which
+`search_within_reach`). An instance's history, each version judged by itself (§6.1, decided 2026-12-15).
+Left: writes (§12.6: nothing in 1.0), and the general rows of the table planned G2, which
 today's tests answer and which need their `requirement:` comments.
 
 ## 12. Decisions
