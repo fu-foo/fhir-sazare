@@ -769,7 +769,17 @@ them in the crate, each part with its tests and no way in from outside:
    server's own lookup, not a trait: the patients offered are the first 200 by id,
    with no search and no pages, which a deployment with more needs before this is
    done. STABILITY.md says the authorization server is not a promise yet.
-   Left: the rows of the table and Inferno's Standalone Launch in CI.
+   **Done, the rows** (65, by thirteen tests in `authorization_flow_test.rs`): PKCE,
+   CORS for a browser-based app, an app's registration, the decision reaching the app
+   at its `redirect_uri`, the `state`, what the capabilities listed say, the token
+   response and its headers, the launch context, the two standalone capability sets,
+   and US Core's required scopes (`<patient|user|system>/Type.rs` for the 23 types the
+   table's own rows name, read from the table and not written by hand, each granted by
+   a launch or to a backend client and then used). One row of A2's stays planned: US
+   Core #168 (`scopes_supported` listing every required scope: the document lists an
+   app's scopes as registered, `patient/*.rs` and not one a type), to be settled with
+   what Inferno's test of it reads. Left: Inferno's Standalone Launch in CI, and the
+   walk through a browser as a CI job.
 
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
