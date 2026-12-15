@@ -111,21 +111,12 @@ pub(crate) async fn do_search(
     let mut query = SearchQuery::parse_with_registry(&raw_query, Some(&resource_type), &state.search_param_registry).map_err(super::query_refused)?;
 
     // A chain or a `_has` goes through another type's resources and tells
-    // of them by what matches: through a type the caller's scopes narrow
-    // with a query it would tell what is outside them. Refused.
-    if let Some(user) = &auth_user {
-        let through = query.chain_parameters.iter().flat_map(|c| c.links.iter().map(|l| l.target_type.as_str())).chain(query.has_parameters.iter().map(|h| h.source_type.as_str()));
-        for t in through {
-            if user.reach(&state.search_param_registry, t, 's').is_some_and(|r| r.has_queries()) {
-                return Err((
-                    StatusCode::FORBIDDEN,
-                    Json(json!(OperationOutcome::forbidden(format!(
-                        "A chained or _has parameter through {t} is refused: the token's scopes narrow {t} with a query \
-                         (a SMART v2 granular scope), and what matched would tell of resources outside it"
-                    )))),
-                ));
-            }
-        }
+    // of them by what matches: it needs that type's `s`, and goes only
+    // through what the caller reaches of it (`through_limits`).
+    if let Some(user) = &auth_user
+        && let Some(why) = crate::auth::through_refusal(user, &state.search_param_registry, &query)
+    {
+        return Err((StatusCode::FORBIDDEN, Json(json!(OperationOutcome::forbidden(why)))));
     }
 
     // A reference to this server by its absolute URL is the local reference:

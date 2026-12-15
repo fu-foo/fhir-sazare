@@ -108,6 +108,9 @@ impl rusqlite::ToSql for Arg {
     }
 }
 
+/// `SearchQuery::through`: a limit by type.
+type Through = HashMap<String, Vec<Vec<SearchParameter>>>;
+
 /// SQL with its arguments, `?` placeholders in order.
 #[derive(Clone, Debug, Default)]
 struct Sql {
@@ -608,7 +611,7 @@ impl IndexV2 {
     /// Errors a query's values can carry (`:missing` not true/false, a
     /// number that doesn't parse), as the 400 message.
     fn validate(query: &SearchQuery) -> std::result::Result<(), String> {
-        for p in query.parameters.iter().chain(query.any_of.iter().flatten().flatten()) {
+        for p in query.parameters.iter().chain(query.any_of.iter().flatten().flatten()).chain(query.through.values().flatten().flatten()) {
             if p.modifier.as_deref() == Some("missing") {
                 let v = p.value.trim();
                 if v != "true" && v != "false" {
@@ -936,10 +939,10 @@ impl IndexV2 {
             crits.push(self.parameter(tid, p)?);
         }
         for c in &query.chain_parameters {
-            crits.push(self.chain(tid, c)?);
+            crits.push(self.chain(tid, c, &query.through)?);
         }
         for h in &query.has_parameters {
-            crits.push(self.has(tid, h)?);
+            crits.push(self.has(tid, h, &query.through)?);
         }
         if let Some(groups) = &query.any_of
             && let Some(limit) = self.any_of(tid, groups)?
@@ -1382,17 +1385,30 @@ impl IndexV2 {
 
     /// A chain: rids whose reference (through each hop) reaches a target that
     /// matches the terminal parameter.
-    fn chain(&self, tid: i64, c: &ChainParameter) -> Result<Criterion> {
+    /// A set of rids of `resource_type` and the check of one (`?X?`), held
+    /// to the type's limit in `through` (`SearchQuery::through`), if it has one.
+    fn within(&self, through: &Through, resource_type: &str, set: Sql, probe: Sql) -> Result<(Sql, Sql)> {
+        let Some(groups) = through.get(resource_type) else { return Ok((set, probe)) };
+        let tid = self.tid(resource_type, false)?.unwrap_or(-1);
+        let Some(limit) = self.any_of(tid, groups)? else { return Ok((set, probe)) };
+        let on_set = limit.probe.with_rid("w.rid");
+        Ok((
+            Sql::new(format!("SELECT w.rid AS rid FROM ({}) w WHERE {}", set.text, on_set.text), [set.args, on_set.args].concat()),
+            Sql::new(format!("({} AND {})", probe.text, limit.probe.text), [probe.args, limit.probe.args].concat()),
+        ))
+    }
+
+    fn chain(&self, tid: i64, c: &ChainParameter, through: &Through) -> Result<Criterion> {
         // Walk outward: the set of target rids at the end, then back hop by hop.
         let last = c.links.last().expect("a chain has a link");
         let ttid = self.tid(&last.target_type, false)?.unwrap_or(-1);
         let terminal = crate::search_executor::terminal_parameter(&c.target_param, &c.target_param_type, &c.value);
         let terminal_c = self.parameter(ttid, &terminal)?;
-        let mut targets = terminal_c.set;
+        // Only targets within their type's limit count, at every hop.
+        let (mut targets, mut probe) = self.within(through, &last.target_type, terminal_c.set, terminal_c.probe)?;
         // The per-candidate check, built from the end: each hop follows the
         // candidate's own references (v_ref_r) to a target checked by the
         // next hop's probe — no set of all targets is built.
-        let mut probe = terminal_c.probe;
         for i in (0..c.links.len()).rev() {
             let hop_tid = if i == 0 { tid } else { self.tid(&c.links[i - 1].target_type, false)?.unwrap_or(-1) };
             let hop_pid = self.pid(hop_tid, &c.links[i].reference_param, None)?.map(|p| p.0).unwrap_or(-1);
@@ -1401,6 +1417,11 @@ impl IndexV2 {
                 format!("EXISTS (SELECT 1 FROM v_ref c{i} INDEXED BY v_ref_r WHERE c{i}.rid = ?X? AND c{i}.pid = ? AND {})", inner.text),
                 [vec![Arg::Int(hop_pid)], inner.args].concat(),
             );
+            if i > 0 {
+                // The resource this hop starts from is itself the target of
+                // the hop before: of that type, within its limit.
+                probe = self.within(through, &c.links[i - 1].target_type, Sql::default(), probe)?.1;
+            }
         }
         // Hops before the last: each set is the rids of hop i's type whose
         // reference param points into the next set.
@@ -1411,6 +1432,7 @@ impl IndexV2 {
                 format!("SELECT rid FROM v_ref NOT INDEXED WHERE pid = ? AND target IN ({})", targets.text),
                 [vec![Arg::Int(pid)], targets.args].concat(),
             );
+            targets = self.within(through, &c.links[i - 1].target_type, targets, Sql::default())?.0;
         }
         let pid = self.pid(tid, &c.links[0].reference_param, None)?.map(|p| p.0).unwrap_or(-1);
         let multi: i64 = self
@@ -1429,11 +1451,12 @@ impl IndexV2 {
 
     /// `_has`: rids of the searched type that a matching source resource
     /// references (existing resources of this type only).
-    fn has(&self, tid: i64, h: &HasParameter) -> Result<Criterion> {
+    fn has(&self, tid: i64, h: &HasParameter, through: &Through) -> Result<Criterion> {
         let stid = self.tid(&h.source_type, false)?.unwrap_or(-1);
         let inner = crate::search_executor::terminal_parameter(&h.target_param, &h.target_param_type, &h.value);
         let inner_c = self.parameter(stid, &inner)?;
-        let sources = inner_c.set;
+        // Only sources within their type's limit count.
+        let (sources, inner_probe) = self.within(through, &h.source_type, inner_c.set, inner_c.probe)?;
         let pid = self.pid(stid, &h.reference_param, None)?.map(|p| p.0).unwrap_or(-1);
         // Driving: walk the matching sources, follow their references to
         // existing resources of this type, each once — a page stops early
@@ -1450,7 +1473,7 @@ impl IndexV2 {
         );
         // Per candidate: the sources referencing it (v_ref_t), each checked
         // against the inner criterion — a handful of rows, not every source.
-        let check = inner_c.probe.with_rid("h.rid");
+        let check = inner_probe.with_rid("h.rid");
         let probe = Sql::new(
             format!("EXISTS (SELECT 1 FROM v_ref h INDEXED BY v_ref_t WHERE h.target = ?X? AND h.pid = ? AND {})", check.text),
             [vec![Arg::Int(pid)], check.args].concat(),

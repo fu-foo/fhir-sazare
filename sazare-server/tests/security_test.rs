@@ -1053,3 +1053,118 @@ async fn static_scripts_and_styles_are_served_with_their_types() {
         }
     }
 }
+
+/// A chained or `_has` parameter searches the type it goes through: it needs
+/// that type's `s`, and goes only through what the token reaches of it. A
+/// patient's token learned of another patient's resources by what a search
+/// of a type outside the compartment returned (`Practitioner?_has:
+/// Observation:performer:…` matched on anyone's Observations), and a token
+/// with no scope for a type could ask about its resources one criterion at
+/// a time.
+#[tokio::test]
+async fn a_chain_or_has_goes_only_through_what_the_token_reaches() {
+    let (c, _t, _d) = two_patients().await;
+    for (id, patient) in [("pr1", "p1"), ("pr2", "p2")] {
+        assert_eq!(c.put(&format!("/Practitioner/{id}"), ADMIN_KEY, json!({"resourceType": "Practitioner", "id": id, "active": true})).await, 201);
+        let o = json!({"resourceType": "Observation", "id": format!("by-{id}"), "status": "final", "code": {"text": "x"},
+                       "subject": {"reference": format!("Patient/{patient}")}, "performer": [{"reference": format!("Practitioner/{id}")}]});
+        assert_eq!(c.put(&format!("/Observation/by-{id}"), ADMIN_KEY, o).await, 201);
+    }
+    let ids = |b: &Value, rt: &str| {
+        let mut v = ids_of(b, rt);
+        v.sort();
+        v
+    };
+    let has = "/Practitioner?_has:Observation:performer:status=final";
+    // The control: an operator's search goes through everyone's Observations.
+    let (status, b) = c.get(has, ADMIN_KEY).await;
+    assert_eq!((status, ids(&b, "Practitioner")), (200, vec!["pr1".to_string(), "pr2".to_string()]), "{b}");
+
+    // p1's token: both Practitioners are readable (outside the compartment),
+    // and only p1's Observations say which of them is found.
+    let p1 = jwt("patient/*.rs", Some("p1"));
+    let (_, b) = c.get("/Practitioner", &p1).await;
+    assert_eq!(ids(&b, "Practitioner"), ["pr1", "pr2"], "the control: {b}");
+    let (status, b) = c.get(has, &p1).await;
+    assert_eq!((status, ids(&b, "Practitioner"), &b["total"]), (200, vec!["pr1".to_string()], &json!(1)), "{b}");
+    for of_p2 in [
+        "/Practitioner?_has:Observation:performer:patient=p2",
+        "/Practitioner?_has:Observation:performer:subject=Patient/p2",
+        "/Practitioner?_has:Observation:performer:_id=by-pr2",
+        "/Practitioner?_has:Observation:performer:status=final&_id=pr2",
+        "/Practitioner?_has:Observation:performer:status=final&_id=pr2&_summary=count",
+    ] {
+        let (status, b) = c.get(of_p2, &p1).await;
+        assert_eq!((status, ids(&b, "Practitioner"), &b["total"]), (200, vec![], &json!(0)), "{of_p2}: {b}");
+    }
+    // A chain, from the patient's own Observations to a Patient: its own.
+    let (status, b) = c.get("/Observation?subject:Patient._id=p1", &p1).await;
+    assert_eq!((status, ids(&b, "Observation")), (200, vec!["by-pr1".to_string(), "o-p1".to_string()]), "{b}");
+    let (status, b) = c.get("/Observation?subject:Patient._id=p2", &p1).await;
+    assert_eq!((status, ids(&b, "Observation")), (200, vec![]), "{b}");
+    // Without a patient in the token: nothing reached, nothing gone through.
+    let (status, _) = c.get(has, &jwt("patient/*.rs", None)).await;
+    assert_eq!(status, 403);
+    // A patient's scope for Observation beside a user's for Practitioner.
+    let (status, b) = c.get(has, &jwt("user/Practitioner.rs patient/Observation.rs", Some("p2"))).await;
+    assert_eq!((status, ids(&b, "Practitioner")), (200, vec!["pr2".to_string()]), "{b}");
+
+    // No scope for the type gone through: refused, naming it, each way a
+    // search is made.
+    let says = |b: &Value| b["issue"][0]["diagnostics"].as_str().unwrap_or_default().to_string();
+    for (scopes, path, through) in [
+        ("user/Practitioner.rs", has, "Observation"),
+        ("user/Practitioner.rs user/Observation.r", has, "Observation"),
+        ("user/Patient.rs", "/Patient?_has:Observation:subject:status=final", "Observation"),
+        ("user/Observation.rs", "/Observation?subject:Patient._id=p2", "Patient"),
+        ("user/Observation.rs", "/Observation?subject:Patient.active=true&_summary=count", "Patient"),
+        ("user/Observation.rs user/Practitioner.rs", "/Observation?performer:Practitioner.active=true&subject:Patient._id=p1", "Patient"),
+    ] {
+        let token = jwt(scopes, None);
+        let (status, b) = c.get(path, &token).await;
+        assert!(status == 403 && says(&b).contains(&format!("through {through} searches {through}")), "[{scopes}] {path}: {status} {b}");
+        let (query_type, query) = path.trim_start_matches('/').split_once('?').unwrap();
+        let r = c.http.post(format!("{}/{query_type}/_search", c.base)).bearer_auth(&token)
+            .header("Content-Type", "application/x-www-form-urlencoded").body(query.to_string()).send().await.unwrap();
+        assert_eq!(r.status(), 403, "[{scopes}] POST {query_type}/_search {query}");
+        let batch = json!({"resourceType": "Bundle", "type": "batch", "entry": [{"request": {"method": "GET", "url": path.trim_start_matches('/')}}]});
+        let (status, b) = c.post("/", &token, batch, &[]).await;
+        let entry = b["entry"][0]["response"]["status"].as_str().unwrap_or_default().to_string();
+        assert!(status == 200 && entry.starts_with("403"), "[{scopes}] a batch's {path}: {status} {b}");
+    }
+    // With the scope: answered, as an operator is.
+    let (status, b) = c.get(has, &jwt("user/Practitioner.rs user/Observation.s", None)).await;
+    assert_eq!((status, ids(&b, "Practitioner")), (200, vec!["pr1".to_string(), "pr2".to_string()]), "{b}");
+
+    // A conditional interaction's criteria are a search too.
+    let writer = jwt("user/Observation.cruds", None);
+    let chained = "subject:Patient._id=p2";
+    let o = json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": {"reference": "Patient/p2"}});
+    let (status, b) = c.post("/Observation", &writer, o.clone(), &[("If-None-Exist", chained)]).await;
+    assert!(status == 403 && says(&b).contains("through Patient searches Patient"), "If-None-Exist: {status} {b}");
+    let (status, b) = c.send(reqwest::Method::DELETE, &format!("/Observation?{chained}"), &writer, None).await;
+    assert!(status == 403 && says(&b).contains("through Patient"), "a conditional delete: {status} {b}");
+    let (status, b) = c.send(reqwest::Method::PUT, &format!("/Observation?{chained}"), &writer, Some(o)).await;
+    assert!(status == 403 && says(&b).contains("through Patient"), "a conditional update: {status} {b}");
+    // Nothing was deleted or written by them.
+    let (_, b) = c.get("/Observation", ADMIN_KEY).await;
+    assert_eq!(ids(&b, "Observation"), ["by-pr1", "by-pr2", "o-p1", "o-p2"], "{b}");
+    // A conditional delete whose criteria go through another patient's
+    // Observations matches nothing: pr2 is not found by p2's Observation,
+    // and stays. Through the token's own patient's, pr1 is found and deleted.
+    let mixed = jwt("user/Practitioner.cruds patient/Observation.rs", Some("p1"));
+    let (status, _) = c.send(reqwest::Method::DELETE, "/Practitioner?_has:Observation:performer:patient=p2", &mixed, None).await;
+    assert_eq!(status, 204);
+    let (_, b) = c.get("/Practitioner", ADMIN_KEY).await;
+    assert_eq!(ids(&b, "Practitioner"), ["pr1", "pr2"], "{b}");
+    let (status, _) = c.send(reqwest::Method::DELETE, "/Practitioner?_has:Observation:performer:patient=p1", &mixed, None).await;
+    assert_eq!(status, 204);
+    let (_, b) = c.get("/Practitioner", ADMIN_KEY).await;
+    assert_eq!(ids(&b, "Practitioner"), ["pr2"], "the control: {b}");
+    // A patient's conditional delete through its own Patient finds its own.
+    let p2_writer = jwt("patient/Observation.cruds patient/Patient.rs", Some("p2"));
+    let (status, _) = c.send(reqwest::Method::DELETE, "/Observation?subject:Patient._id=p1", &p2_writer, None).await;
+    assert_eq!(status, 204, "another patient's: nothing matched");
+    let (_, b) = c.get("/Observation", ADMIN_KEY).await;
+    assert_eq!(ids(&b, "Observation").len(), 4, "{b}");
+}

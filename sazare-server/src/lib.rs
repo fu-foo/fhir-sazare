@@ -333,36 +333,13 @@ pub fn compartment_search(
     Ok((ids, total))
 }
 
-/// A search of a type as the caller's scopes reach it, scopes with a query
-/// evaluated (design/smart-authorization.md, 6.1): the page `query` asks for
-/// and the total, of the matches within a term of the grant. The terms go
-/// into the search itself (`SearchQuery::any_of`), where the patient
-/// compartment alone went before, so totals, pages and counts are of what
-/// the token may see.
-pub fn search_within_reach(
-    state: &AppState,
-    executor: &SearchExecutor<'_>,
-    index: &SearchIndex,
-    auth_user: Option<&auth::AuthUser>,
-    resource_type: &str,
-    query: &sazare_core::SearchQuery,
-) -> Result<(Vec<String>, usize), String> {
-    let Some(user) = auth_user else {
-        return executor.search_with_total(resource_type, query);
-    };
-    let terms = match user.reach(&state.search_param_registry, resource_type, 's') {
-        // Nothing reached (the middleware refuses before this).
-        None => return Ok((Vec::new(), 0)),
-        Some(auth::Reach::Everything) => return executor.search_with_total(resource_type, query),
-        Some(reach) if !reach.has_queries() => {
-            // `patient/` scopes without a query: the compartment, as it was.
-            return compartment_search(state, executor, index, auth_user, resource_type, query);
-        }
-        Some(auth::Reach::Terms(terms)) => terms,
-    };
+/// A grant's terms for a type as the groups of a limit on a search
+/// (`SearchQuery::any_of`): a term's patient as the compartment's criterion,
+/// then its query.
+fn reach_groups(state: &AppState, user: &auth::AuthUser, resource_type: &str, terms: &[auth::Term]) -> Vec<Vec<sazare_core::SearchParameter>> {
     let in_compartment = state.compartment_def.is_in_compartment(resource_type);
     let mut groups = Vec::new();
-    for term in &terms {
+    for term in terms {
         let mut group = Vec::new();
         if term.patient {
             // Without a patient in the token a `patient/` scope reaches nothing.
@@ -380,6 +357,72 @@ pub fn search_within_reach(
         group.extend(term.query.iter().cloned());
         groups.push(group);
     }
+    groups
+}
+
+/// The limits on what a search's chained and `_has` parameters go through
+/// (`SearchQuery::through`): of each such type, what the caller reaches for
+/// a search of it. A chain or a `_has` matched on any resource of the type
+/// it goes through, so a patient's token learned of other patients'
+/// resources by what a search of a type outside the compartment
+/// (Practitioner) returned. A type the caller reaches nothing of has the
+/// limit of no group (`auth::through_refusal` refuses the request before).
+pub fn through_limits(
+    state: &AppState,
+    index: &SearchIndex,
+    user: &auth::AuthUser,
+    query: &sazare_core::SearchQuery,
+) -> Result<std::collections::HashMap<String, Vec<Vec<sazare_core::SearchParameter>>>, String> {
+    let mut limits = std::collections::HashMap::new();
+    for t in auth::through_types(query) {
+        let groups = match user.reach(&state.search_param_registry, t, 's') {
+            Some(auth::Reach::Everything) => continue,
+            Some(auth::Reach::Terms(terms)) => reach_groups(state, user, t, &terms),
+            None => Vec::new(),
+        };
+        if !index.has_compartments() && groups.iter().flatten().any(|p| p.name == sazare_store::COMPARTMENT_PARAM) {
+            // An index from before compartments, while its replacement is built.
+            return Err(format!(
+                "{}: a chained or _has parameter through {t} with a patient's token needs it (GET /health shows the progress)",
+                sazare_store::INDEX_NOT_READY
+            ));
+        }
+        limits.insert(t.to_string(), groups);
+    }
+    Ok(limits)
+}
+
+/// A search of a type as the caller's scopes reach it, scopes with a query
+/// evaluated (design/smart-authorization.md, 6.1): the page `query` asks for
+/// and the total, of the matches within a term of the grant. The terms go
+/// into the search itself (`SearchQuery::any_of`), where the patient
+/// compartment alone went before, so totals, pages and counts are of what
+/// the token may see.
+pub fn search_within_reach(
+    state: &AppState,
+    executor: &SearchExecutor<'_>,
+    index: &SearchIndex,
+    auth_user: Option<&auth::AuthUser>,
+    resource_type: &str,
+    query: &sazare_core::SearchQuery,
+) -> Result<(Vec<String>, usize), String> {
+    let Some(user) = auth_user else {
+        return executor.search_with_total(resource_type, query);
+    };
+    let mut held = query.clone();
+    held.through = through_limits(state, index, user, query)?;
+    let query = &held;
+    let terms = match user.reach(&state.search_param_registry, resource_type, 's') {
+        // Nothing reached (the middleware refuses before this).
+        None => return Ok((Vec::new(), 0)),
+        Some(auth::Reach::Everything) => return executor.search_with_total(resource_type, query),
+        Some(reach) if !reach.has_queries() => {
+            // `patient/` scopes without a query: the compartment, as it was.
+            return compartment_search(state, executor, index, auth_user, resource_type, query);
+        }
+        Some(auth::Reach::Terms(terms)) => terms,
+    };
+    let groups = reach_groups(state, user, resource_type, &terms);
     if index.has_compartments() || !groups.iter().flatten().any(|p| p.name == sazare_store::COMPARTMENT_PARAM) {
         let mut q = query.clone();
         q.any_of = Some(groups);
@@ -434,6 +477,12 @@ pub fn visible_upto(
             auth::insufficient_scope(user, resource_type, 's')
         )));
     }
+    // What the criteria go through (a chain, a `_has`) is searched too.
+    if let Some(user) = auth_user
+        && let Some(why) = auth::through_refusal(user, &state.search_param_registry, query)
+    {
+        return Err(MatchError::NoSearch(why));
+    }
     // A match needs a criterion: a query of result parameters only (`_count`,
     // `_sort`, `_format`, `_summary` …) holds none, and matched everything (a
     // conditional delete deleted the one resource of a type). The empty query
@@ -449,6 +498,9 @@ pub fn visible_upto(
     q.offset = None;
     q.sort.clear();
     q.omit_total = true;
+    if let Some(user) = auth_user {
+        q.through = through_limits(state, index, user, query).map_err(MatchError::Failed)?;
+    }
     if auth_user.is_some_and(|u| u.compartment_restricted(resource_type, 's')) {
         compartment_search(state, executor, index, auth_user, resource_type, &q).map(|(ids, _)| ids)
     } else {

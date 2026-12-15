@@ -24,6 +24,12 @@ pub struct SearchQuery {
     /// terms). `None`: no limit. `Some` of no group: nothing matches. A group
     /// of no parameter: everything does.
     pub any_of: Option<Vec<Vec<SearchParameter>>>,
+    /// [`SearchQuery::any_of`] for the other types the query goes through:
+    /// the resources a chain follows a reference to, at each hop, and the
+    /// resources a `_has` looks back from, by their type. Only those within
+    /// the type's limit count, so a chain or a `_has` tells nothing of the
+    /// rest. A type not named has no limit. Set by the server, as `any_of`.
+    pub through: std::collections::HashMap<String, Vec<Vec<SearchParameter>>>,
 }
 
 /// One `_sort` key: a search parameter name (or `_id` / `_lastUpdated`),
@@ -162,6 +168,7 @@ impl SearchQuery {
                 sort,
                 omit_total,
                 any_of: None,
+                through: Default::default(),
             });
         }
 
@@ -458,6 +465,7 @@ impl SearchQuery {
             sort,
             omit_total,
             any_of: None,
+            through: Default::default(),
         })
     }
 

@@ -202,8 +202,11 @@ impl<'a> SearchExecutor<'a> {
 }
 
 /// Whether a query has a quantity criterion (directly, in a chain or `_has`).
+/// `SearchQuery::through`: a limit by type.
+type Through = std::collections::HashMap<String, Vec<Vec<SearchParameter>>>;
+
 fn uses_quantity(q: &SearchQuery) -> bool {
-    q.parameters.iter().chain(q.any_of.iter().flatten().flatten()).any(|p| p.param_type == SearchParamType::Quantity)
+    q.parameters.iter().chain(q.any_of.iter().flatten().flatten()).chain(q.through.values().flatten().flatten()).any(|p| p.param_type == SearchParamType::Quantity)
         || q.chain_parameters.iter().any(|c| c.target_param_type == SearchParamType::Quantity)
         || q.has_parameters.iter().any(|h| h.target_param_type == SearchParamType::Quantity)
         || q.sort.iter().any(|k| k.param_type == Some(SearchParamType::Quantity))
@@ -393,12 +396,12 @@ impl<'a> V1Executor<'a> {
             self.index.clear_scope();
             scoped.set(false);
             for chain in &query.chain_parameters {
-                if narrow(&mut result, self.search_chain(resource_type, chain)?) {
+                if narrow(&mut result, self.search_chain(resource_type, chain, &query.through)?) {
                     break 'criteria;
                 }
             }
             for has in &query.has_parameters {
-                if narrow(&mut result, self.search_has(resource_type, has)?) {
+                if narrow(&mut result, self.search_has(resource_type, has, &query.through)?) {
                     break 'criteria;
                 }
             }
@@ -406,18 +409,8 @@ impl<'a> V1Executor<'a> {
             // every parameter of the group. A group of no parameter is
             // everything, so no limit; no group is nothing.
             if let Some(groups) = &query.any_of
-                && !groups.iter().any(Vec::is_empty)
+                && let Some(allowed) = self.within_groups(resource_type, groups)?
             {
-                let mut allowed: HashSet<String> = HashSet::new();
-                for group in groups {
-                    let mut of_group: Option<Vec<String>> = None;
-                    for param in group {
-                        if narrow(&mut of_group, self.search_parameter_within(resource_type, param, None)?) {
-                            break;
-                        }
-                    }
-                    allowed.extend(of_group.unwrap_or_default());
-                }
                 let all = match result.take() {
                     Some(ids) => ids,
                     None => self.store.list_ids(resource_type).map_err(|e| e.to_string())?,
@@ -434,6 +427,40 @@ impl<'a> V1Executor<'a> {
             // No parameters: list all resource IDs (id column only — don't load
             // every resource body just to drop it). Already ORDER BY id.
             None => self.store.list_ids(resource_type).map_err(|e| e.to_string()),
+        }
+    }
+
+    /// The ids of `resource_type` within a limit of groups
+    /// (`SearchQuery::any_of`): in one of the groups, by every parameter of
+    /// it. `None`: no limit (a group of no parameter is everything).
+    fn within_groups(&self, resource_type: &str, groups: &[Vec<SearchParameter>]) -> Result<Option<HashSet<String>>, String> {
+        if groups.iter().any(Vec::is_empty) {
+            return Ok(None);
+        }
+        let mut allowed: HashSet<String> = HashSet::new();
+        for group in groups {
+            let mut of_group: Option<HashSet<String>> = None;
+            for param in group {
+                let ids: HashSet<String> = self.search_parameter_within(resource_type, param, None)?.into_iter().collect();
+                of_group = Some(match of_group {
+                    None => ids,
+                    Some(so_far) => so_far.intersection(&ids).cloned().collect(),
+                });
+            }
+            allowed.extend(of_group.unwrap_or_default());
+        }
+        Ok(Some(allowed))
+    }
+
+    /// `ids` of `resource_type`, those within the type's limit in `through`
+    /// (`SearchQuery::through`) if it has one.
+    fn within_through(&self, through: &Through, resource_type: &str, ids: Vec<String>) -> Result<Vec<String>, String> {
+        match through.get(resource_type) {
+            None => Ok(ids),
+            Some(groups) => Ok(match self.within_groups(resource_type, groups)? {
+                None => ids,
+                Some(allowed) => ids.into_iter().filter(|id| allowed.contains(id)).collect(),
+            }),
         }
     }
 
@@ -606,6 +633,7 @@ impl<'a> V1Executor<'a> {
         &self,
         resource_type: &str,
         chain: &ChainParameter,
+        through: &Through,
     ) -> Result<Vec<String>, String> {
         let Some(last) = chain.links.last() else {
             return Ok(Vec::new());
@@ -613,7 +641,8 @@ impl<'a> V1Executor<'a> {
 
         // Search the final target type by the terminal parameter.
         let terminal = terminal_parameter(&chain.target_param, &chain.target_param_type, &chain.value);
-        let mut current_ids = self.search_parameter(&last.target_type, &terminal)?;
+        // Only targets within their type's limit count, at every hop.
+        let mut current_ids = self.within_through(through, &last.target_type, self.search_parameter(&last.target_type, &terminal)?)?;
 
         // Walk hops backward. For hop i, the resources holding `reference_param`
         // are of the previous hop's target type (or `resource_type` at i == 0).
@@ -636,6 +665,9 @@ impl<'a> V1Executor<'a> {
                 .index
                 .search_reference_any(source_type, &link.reference_param, &references)
                 .map_err(|e| e.to_string())?;
+            if i > 0 {
+                current_ids = self.within_through(through, source_type, current_ids)?;
+            }
         }
 
         Ok(current_ids)
@@ -652,9 +684,11 @@ impl<'a> V1Executor<'a> {
         &self,
         resource_type: &str,
         has: &HasParameter,
+        through: &Through,
     ) -> Result<Vec<String>, String> {
         let inner = terminal_parameter(&has.target_param, &has.target_param_type, &has.value);
-        let source_ids = self.search_parameter(&has.source_type, &inner)?;
+        // Only sources within their type's limit count.
+        let source_ids = self.within_through(through, &has.source_type, self.search_parameter(&has.source_type, &inner)?)?;
         if source_ids.is_empty() {
             return Ok(Vec::new());
         }

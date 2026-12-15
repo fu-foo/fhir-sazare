@@ -25,6 +25,9 @@
 //!     forbidden (403). A PUT updates, never creates: on an id with nothing
 //!     stored it answers 404 too (clients choose PUT ids, a hospital's
 //!     patient numbers among them: a create would tell them apart).
+//! - A chained or `_has` parameter searches the type it goes through: it
+//!   needs that type's `s` (403 without), and finds through it only what the
+//!   token sees of that type.
 //! - A PUT that creates (nothing stored under the id) is a create: it needs
 //!   the `c` permission too.
 //! - No credentials: 401.
@@ -514,10 +517,13 @@ struct Search {
     perm: char,
     /// For a read of one patient's data ($everything): whose.
     of: Option<&'static str>,
+    /// The type a chained or `_has` parameter goes through: searched too,
+    /// so it needs that type's `s`.
+    through: Option<&'static str>,
 }
 
 fn searches() -> Vec<Search> {
-    let get = |what, path, rt| Search { what, method: reqwest::Method::GET, path, body: None, rt, perm: 's', of: None };
+    let get = |what, path, rt| Search { what, method: reqwest::Method::GET, path, body: None, rt, perm: 's', of: None, through: None };
     vec![
         get("all Observations", "/Observation", "Observation"),
         get("all Patients", "/Patient", "Patient"),
@@ -527,11 +533,11 @@ fn searches() -> Vec<Search> {
         get("Observation by _id of p2's", "/Observation?_id=o-p2", "Observation"),
         get("with _include subject", "/Observation?_include=Observation:subject", "Observation"),
         get("with _revinclude Observation", "/Patient?_revinclude=Observation:subject", "Patient"),
-        get("chain to p2's name", "/Observation?subject:Patient._id=p2", "Observation"),
-        get("_has an Observation", "/Patient?_has:Observation:subject:status=final", "Patient"),
-        Search { what: "POST _search", method: reqwest::Method::POST, path: "/Observation/_search", body: None, rt: "Observation", perm: 's', of: None },
-        Search { what: "$everything p1", method: reqwest::Method::GET, path: "/Patient/p1/$everything", body: None, rt: "Patient", perm: 'r', of: Some("p1") },
-        Search { what: "$everything p2", method: reqwest::Method::GET, path: "/Patient/p2/$everything", body: None, rt: "Patient", perm: 'r', of: Some("p2") },
+        Search { through: Some("Patient"), ..get("chain to p2's name", "/Observation?subject:Patient._id=p2", "Observation") },
+        Search { through: Some("Observation"), ..get("_has an Observation", "/Patient?_has:Observation:subject:status=final", "Patient") },
+        Search { what: "POST _search", method: reqwest::Method::POST, path: "/Observation/_search", body: None, rt: "Observation", perm: 's', of: None, through: None },
+        Search { what: "$everything p1", method: reqwest::Method::GET, path: "/Patient/p1/$everything", body: None, rt: "Patient", perm: 'r', of: Some("p1"), through: None },
+        Search { what: "$everything p2", method: reqwest::Method::GET, path: "/Patient/p2/$everything", body: None, rt: "Patient", perm: 'r', of: Some("p2"), through: None },
     ]
 }
 
@@ -586,6 +592,8 @@ async fn every_search_shows_what_the_policy_lets_the_token_see() {
             let refused = match tok.scopes {
                 None => Some(401),
                 Some("") => None,
+                // The type a chain or a `_has` goes through is searched too.
+                Some(sc) if s.through.is_some_and(|t| reach_for(sc, s.rt, s.perm, true).is_some() && reach_for(sc, t, 's', true).is_none()) => Some(403),
                 Some(sc) => match reach_for(sc, s.rt, s.perm, s.perm == 's') {
                     None => Some(403),
                     Some(Reach::All) => None,
