@@ -250,8 +250,9 @@ def check_backend(path):
 
 def prepare_standalone(url, client_id, scope, user, patient, out):
     # Group 1 of the suite is Standalone Launch, run as one group. While
-    # Inferno waits for the browser (the redirect test, after the launch
-    # group's first test), the command plays the user.
+    # Inferno waits for the browser (in the redirect test, 1.2.02, which is
+    # what the runner then names as last completed), the command plays the
+    # user.
     launch = (f'python3 "{sys.path[0]}/inferno_launch.py" "{{wait_outputs.authorization_url}}" '
               f'"{user}" "{patient}"')
     script = {
@@ -263,7 +264,7 @@ def prepare_standalone(url, client_id, scope, user, patient, out):
                     "auth_type": "public", "use_discovery": "true", "client_id": client_id,
                     "requested_scopes": scope, "pkce_support": "enabled", "pkce_code_challenge_method": "S256"}}},
              "timeout": 600},
-            {"status": "waiting", "last_completed": "1.2.01", "command": launch, "timeout": 600},
+            {"status": "waiting", "last_completed": "1.2.02", "command": launch, "timeout": 600},
             {"status": "done", "last_completed": "1", "action": "END_SCRIPT"},
         ],
     }
