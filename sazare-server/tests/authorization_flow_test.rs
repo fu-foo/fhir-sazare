@@ -1353,7 +1353,8 @@ async fn an_asymmetric_app_authenticates_with_a_signed_assertion_at_the_token_en
         jsonwebtoken::encode(&header, &json!({"iss": "signed-app", "sub": "signed-app", "aud": format!("{ISSUER}/token"), "exp": now + 120, "jti": "hs"}),
             &jsonwebtoken::EncodingKey::from_secret(SECRET.as_bytes())).unwrap()
     };
-    let refusals: Vec<(&str, Vec<(&'static str, String)>, u16)> = vec![
+    type Fields = Vec<(&'static str, String)>;
+    let refusals: Vec<(&str, Fields, u16)> = vec![
         ("its client_id alone", vec![("client_id", "signed-app".to_string())], 401),
         ("nothing at all", vec![], 400),
         ("another client's assertion", vec![("client_assertion_type", JWT_BEARER.to_string()), ("client_assertion", assertion_of("backend", "r1", &[]))], 400),
