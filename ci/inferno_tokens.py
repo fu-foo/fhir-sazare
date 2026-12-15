@@ -32,13 +32,13 @@ passes or is in NOT_YET, failing as listed there and for the reason listed
 A granular search test that gets no 200 from the server passes too, when the
 search isn't for a value the scope names: the kit takes "nothing returned" as
 "nothing out of scope returned" and has nothing more to compare
-(granular_scope_search_test.rb). Today every such search is refused (403), so
-these tests pass having checked nothing. They are listed in ON_NOTHING and
-held to it both ways: one that gets a 200 is a stale entry, and a test not
-listed must get one. So green here says what was checked, and milestone G1 is
-not done by this job's colour: a server that answers such a search with the
-resources the scope does cover (the design, section 6.1) is asked for by
-sazare's own tests, not by the kit. Exit 0 when all is so; 2 when the only tests not as expected are errors
+(granular_scope_search_test.rb). Until milestone G1's first part every such
+search was refused (403), and those tests passed having checked nothing. A
+test that passes so is listed in ON_NOTHING and held to it both ways: one
+that gets a 200 is a stale entry, and a test not listed must get one. Both
+lists are empty now. Green here still says only what the kit compares: that
+a search answers with the resources the scope does cover (the design,
+section 6.1) is asked for by sazare's own tests (granular_scopes_test.rs). Exit 0 when all is so; 2 when the only tests not as expected are errors
 (the HL7 validator sometimes errs while it is still loading packages, and the
 workflow runs the script once more); 1 otherwise.
 
@@ -71,38 +71,15 @@ SUITES = {"us_core_v800": "v800", "us_core_v700": "v700"}
 # before this is changed (a kit is raised here and in ci/regenerate.sh together).
 FHIR_API_TESTS = {"us_core_v800": 544}
 
-# The granular tests sazare fails today: a scope with a query grants nothing
-# (README, Authorization), so a search by the category the scope names finds
-# none of what the resource-level token found, and a read is a 403. Milestone
-# G1 makes them pass, and this list empty. By the test's name after the suite
-# (the same in both granular groups) and what its message must be.
-FEWER = r"Resources with the following ids were received when using resource-level scopes, but not when using granular scopes: .*"
-REFUSED = r"Unexpected response status: expected 200, but received 403"
-NOT_YET = {
-    "Condition_patient_category_granular_scope_search_test": FEWER,
-    "Condition_patient_category_encounter_granular_scope_search_test": FEWER,
-    "Condition_patient_category_clinical_status_granular_scope_search_test": FEWER,
-    "Condition_granular_scope_read_test": REFUSED,
-    "Observation_patient_category__lastUpdated_granular_scope_search_test": FEWER,
-    "Observation_patient_category_granular_scope_search_test": FEWER,
-    "Observation_patient_category_status_granular_scope_search_test": FEWER,
-    "Observation_patient_category_date_granular_scope_search_test": FEWER,
-    "Observation_granular_scope_read_test": REFUSED,
-}
-# The granular tests that pass today on nothing: none of the test's own
-# requests is answered 200 (see the top). Until milestone G1 too.
-ON_NOTHING = {
-    "Condition_patient_granular_scope_search_test",
-    "Condition_patient_recorded_date_granular_scope_search_test",
-    "Condition_patient__lastUpdated_granular_scope_search_test",
-    "Condition_patient_onset_date_granular_scope_search_test",
-    "Condition_patient_code_granular_scope_search_test",
-    "Condition_patient_clinical_status_granular_scope_search_test",
-    "Condition_patient_asserted_date_granular_scope_search_test",
-    "Condition_patient_abatement_date_granular_scope_search_test",
-    "Observation_patient_code_granular_scope_search_test",
-    "Observation_patient_code_date_granular_scope_search_test",
-}
+# The granular tests sazare fails: none since milestone G1's first part (a
+# scope with a query is evaluated for a read and a search). An entry here is
+# a test by its name after the suite (the same in both granular groups) and
+# what its message must be; one listed that passes is a stale entry.
+NOT_YET = {}
+# The granular tests that pass on nothing, none of the test's own requests
+# being answered 200 (see the top): none since G1's first part either. A
+# test not listed must get a 200.
+ON_NOTHING = set()
 
 
 # The SMART kit's Backend Services group (suite smart_stu2_2, group 3): each
@@ -318,7 +295,7 @@ def check(path, suite):
     for n, group in granular.items():
         counts = collections.Counter(t["result"] for t in group)
         print(f"Granular Scopes {n}, FHIR API part: {len(group)} tests, {dict(counts)} "
-              f"(until milestone G1: {len(NOT_YET)} listed as failing, {len(ON_NOTHING)} as passing on nothing)")
+              f"({len(NOT_YET)} listed as failing, {len(ON_NOTHING)} as passing on nothing)")
     for w in wrong:
         print(w)
     if wrong:

@@ -240,17 +240,36 @@ fn entry_permission(e: &BundleEntry) -> char {
 fn authorize_scopes(state: &AppState, user: &AuthUser, entries: &[BundleEntry]) -> Result<(), OperationOutcome> {
     for (i, e) in entries.iter().enumerate() {
         let rt = e.resource_type.split('?').next().unwrap_or("");
-        let perm = entry_permission(e);
-        if user.grant(rt, perm).is_none() {
-            return Err(OperationOutcome::error(
-                IssueType::Forbidden,
-                format!("entry[{i}]: {}", crate::auth::insufficient_scope(user, rt, perm)),
-            ));
-        }
-        crate::auth::patient_scope_may(user, &state.compartment_def, rt, perm)
+        entry_scope(state, user, e, rt, entry_permission(e))
             .map_err(|m| OperationOutcome::error(IssueType::Forbidden, format!("entry[{i}]: {m}")))?;
     }
     Ok(())
+}
+
+/// Whether an entry is a read of a resource or a search of a type: what a
+/// scope's query is evaluated for, as for the same request alone
+/// (`auth::evaluates_queries`).
+pub(crate) fn evaluates_queries(e: &BundleEntry) -> bool {
+    matches!(e.method.as_str(), "GET" | "HEAD") && e.id.as_deref().is_none_or(|id| !id.contains('/') && !id.starts_with(['$', '_']))
+}
+
+/// An entry's type and permission against the token's scopes, as the same
+/// request alone is checked before its handler: why it is refused.
+fn entry_scope(state: &AppState, user: &AuthUser, e: &BundleEntry, rt: &str, perm: char) -> Result<(), String> {
+    if evaluates_queries(e) {
+        let registry = &state.search_param_registry;
+        return match user.reach(registry, rt, perm) {
+            None => Err(crate::auth::insufficient_reach(user, registry, rt, perm)),
+            Some(crate::auth::Reach::Terms(terms)) if user.patient_id.is_none() && terms.iter().all(|t| t.patient) => {
+                Err("Patient-scoped token without patient context".to_string())
+            }
+            Some(_) => Ok(()),
+        };
+    }
+    if user.grant(rt, perm).is_none() {
+        return Err(crate::auth::insufficient_scope(user, rt, perm));
+    }
+    crate::auth::patient_scope_may(user, &state.compartment_def, rt, perm)
 }
 
 /// Apply the per-request authorization rules to each Bundle entry: JWT scopes
@@ -274,7 +293,6 @@ impl From<OperationOutcome> for EntryRefusal {
 }
 
 fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEntry], transaction: bool) -> Result<(), EntryRefusal> {
-    use crate::auth::patient_scope_may;
     use crate::compartment_check::{check_compartment_target, check_compartment_write};
 
     let deny = |i: usize, why: String| {
@@ -299,10 +317,7 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEnt
         // `Type?query` (conditional/search URLs) authorizes as `Type`.
         let rt = e.resource_type.split('?').next().unwrap_or("");
         let perm = entry_permission(e);
-        if user.grant(rt, perm).is_none() {
-            return Err(deny(i, crate::auth::insufficient_scope(user, rt, perm)).into());
-        }
-        patient_scope_may(user, &state.compartment_def, rt, perm).map_err(|m| deny(i, m))?;
+        entry_scope(state, user, e, rt, perm).map_err(|m| deny(i, m))?;
         let writes = !matches!(perm, 'r' | 's');
 
         let to_resp = |_| deny(i, "resource is not in the patient compartment".to_string());

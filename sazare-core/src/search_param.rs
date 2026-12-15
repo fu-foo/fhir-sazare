@@ -17,6 +17,13 @@ pub struct SearchQuery {
     /// `_total=none` — leave `Bundle.total` out (`estimate`/`accurate` and
     /// absence all include it).
     pub omit_total: bool,
+    /// A limit on what may match, beside the criteria: every parameter of at
+    /// least one group (the groups joined by OR, a group's parameters by
+    /// AND). Never parsed from a request: the server sets it from what a
+    /// token's scopes allow (design/smart-authorization.md, 6.1: a grant's
+    /// terms). `None`: no limit. `Some` of no group: nothing matches. A group
+    /// of no parameter: everything does.
+    pub any_of: Option<Vec<Vec<SearchParameter>>>,
 }
 
 /// One `_sort` key: a search parameter name (or `_id` / `_lastUpdated`),
@@ -154,6 +161,7 @@ impl SearchQuery {
                 elements,
                 sort,
                 omit_total,
+                any_of: None,
             });
         }
 
@@ -449,6 +457,7 @@ impl SearchQuery {
             elements,
             sort,
             omit_total,
+            any_of: None,
         })
     }
 

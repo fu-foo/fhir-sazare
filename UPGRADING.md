@@ -71,6 +71,11 @@ into `data_dir`, delete every `search_index*` file — the index generations
   names the setting). Before upgrading, set it to 3600 or less, or take it out for the
   default, 300. Over 300 starts, with a line at start saying SMART advises 300 or
   less. Tokens already issued keep the life they were given.
+- **A scope with a query (`patient/Observation.rs?category=…`) now grants what its
+  query matches, for a read and a search.** It granted nothing. If your identity
+  provider puts such scopes in tokens, see that they say what you mean a token to
+  read: a token whose only scope for a type was one of these was refused, and is
+  answered now.
 
 ### To 0.32.10
 

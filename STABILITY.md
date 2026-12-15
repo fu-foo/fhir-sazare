@@ -78,7 +78,8 @@ case group), the search comparison (`ci/search_compare.py`), and the tests under
   a security fix is the one exception (see below). *Checked by* `authz_matrix_test.rs`
   (every token kind, interaction and target against a policy written from SMART's rules),
   `security_test.rs`, `jwks_test.rs`, `token_kinds_test.rs` (each kind of key: the tokens
-  it signed read alike, the others refused).
+  it signed read alike, the others refused), `granular_scopes_test.rs` (scopes with a
+  query: what a read and a search show, against a model written from the scopes).
 
 ### Configuration
 

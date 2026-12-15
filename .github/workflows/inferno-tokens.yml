@@ -5,8 +5,8 @@ name: Inferno US Core (tokens, TLS)
 # says what runs and what is expected). inferno.yml runs the FHIR API group
 # against a server with auth off over plain HTTP, where the TLS test is left
 # out and the CapabilityStatement has no security section; here both are in.
-# The granular-scope tests run with tokens CI makes, and those sazare fails
-# today are listed, each with its reason, until milestone G1.
+# The granular-scope tests run with tokens CI makes; one sazare fails would
+# be listed with its reason (none since milestone G1's first part).
 on:
   push:
     branches: [main]

@@ -4,7 +4,8 @@ use sazare_core::compartment::{patient_references, CompartmentDef};
 use sazare_core::OperationOutcome;
 use serde_json::{json, Value};
 
-use crate::auth::AuthUser;
+use crate::auth::{AuthUser, Reach, Term};
+use crate::AppState;
 
 tokio::task_local! {
     /// The compartment refusals of the request being handled (see
@@ -25,6 +26,8 @@ pub struct Refusal {
 
 /// Another patient's resource, or a type the grant can't change.
 pub const OUTSIDE_COMPARTMENT: &str = "refused: outside the token's patient compartment";
+/// A resource none of the token's scopes reaches, queries evaluated.
+pub const OUTSIDE_REACH: &str = "refused: outside what the token's scopes reach";
 /// A resource that names another patient, or a Patient it can't be told which.
 pub const NAMES_ANOTHER_PATIENT: &str = "refused: the resource names a patient other than the token's";
 /// A PUT that would create, with a patient-scoped token.
@@ -123,6 +126,66 @@ pub fn check_compartment_access_for(
             ))),
         ))
     }
+}
+
+/// Whether a term of a grant holds for one resource (one version of it):
+/// the token's patient's compartment, if the term is a `patient/` scope's,
+/// and the scope's query, if it has one. The query is answered from the
+/// resource itself, by the values the index is built from
+/// (`sazare_store::matches_all`), since only the current version is in the
+/// index. What can't be judged doesn't hold.
+fn term_holds(state: &AppState, user: &AuthUser, resource_type: &str, resource: &Value, term: &Term) -> bool {
+    if term.patient {
+        let Some(patient_id) = &user.patient_id else { return false };
+        // Outside the patient compartment (Practitioner, Organization): readable
+        // by a patient-scoped token, for reference resolution.
+        if state.compartment_def.is_in_compartment(resource_type)
+            && !state.compartment_def.resource_belongs_to_patient(resource_type, resource, patient_id)
+        {
+            return false;
+        }
+    }
+    if term.query.is_empty() {
+        return true;
+    }
+    let entries = sazare_store::IndexBuilder::extract_indices_with_registry(&state.search_param_registry, resource_type, resource);
+    sazare_store::matches_all(&entries, &term.query) == Ok(true)
+}
+
+/// Whether `resource` is within what the caller reaches of its type for
+/// `perm` (`r` for a read, `s` for a search's match), scopes with a query
+/// evaluated: a term of the grant holds for it.
+pub fn within_reach(state: &AppState, auth_user: Option<&AuthUser>, resource_type: &str, resource: &Value, perm: char) -> bool {
+    let Some(user) = auth_user else { return true };
+    match user.reach(&state.search_param_registry, resource_type, perm) {
+        None => false,
+        Some(Reach::Everything) => true,
+        Some(Reach::Terms(terms)) => terms.iter().any(|t| term_holds(state, user, resource_type, resource, t)),
+    }
+}
+
+/// The check of a read (`GET /Type/id`): the resource is within what the
+/// caller's scopes reach, queries evaluated. Out of reach looks like not
+/// there: the same 404 as an id that doesn't exist, whether it is another
+/// patient's or outside a scope's query.
+pub fn check_read(
+    state: &AppState,
+    auth_user: Option<&AuthUser>,
+    resource_type: &str,
+    resource: &Value,
+) -> Result<(), (StatusCode, Json<Value>)> {
+    let Some(user) = auth_user else { return Ok(()) };
+    let reach = user.reach(&state.search_param_registry, resource_type, 'r');
+    if !reach.as_ref().is_some_and(Reach::has_queries) {
+        // No scope with a query: the compartment check as it was.
+        return check_compartment_access(auth_user, &state.compartment_def, resource_type, resource);
+    }
+    if within_reach(state, auth_user, resource_type, resource, 'r') {
+        return Ok(());
+    }
+    let id = resource.get("id").and_then(|v| v.as_str()).unwrap_or("");
+    note(resource_type, id, 'r', OUTSIDE_REACH);
+    Err((StatusCode::NOT_FOUND, Json(json!(OperationOutcome::not_found(resource_type, id)))))
 }
 
 /// [`check_compartment_access`] for a write (create, update, patch, delete).

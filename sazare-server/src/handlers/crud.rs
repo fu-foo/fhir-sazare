@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crate::audit::{self, AuditContext};
 use crate::auth::AuthUser;
-use crate::compartment_check::{check_compartment_access, check_compartment_target, check_compartment_write, check_put_creates};
+use crate::compartment_check::{check_compartment_target, check_compartment_write, check_put_creates, check_read};
 use crate::subscription::SubscriptionManager;
 use crate::{AppState, ConditionalResult};
 use super::{
@@ -218,8 +218,8 @@ pub async fn read(
                 )
             })?;
 
-            // Compartment check
-            check_compartment_access(auth_user.as_ref(), &state.compartment_def, &resource_type, &resource)?;
+            // What the caller's scopes reach: the compartment, and a scope's query.
+            check_read(&state, auth_user.as_ref(), &resource_type, &resource)?;
 
             audit::log_operation_success(&audit_ctx, "READ", &resource_type, &id, &state.audit);
             Ok(response_with_etag(StatusCode::OK, resource).into_response())
@@ -228,7 +228,7 @@ pub async fn read(
             // A previously-deleted resource is Gone (410), not merely Not Found —
             // to whom it belonged: someone else's is a 403 (as it was).
             if let Some(was) = deleted_content(&state, &resource_type, &id) {
-                check_compartment_access(auth_user.as_ref(), &state.compartment_def, &resource_type, &was)?;
+                check_read(&state, auth_user.as_ref(), &resource_type, &was)?;
             }
             if state.store.is_deleted(&resource_type, &id).unwrap_or(false) {
                 return Err((
