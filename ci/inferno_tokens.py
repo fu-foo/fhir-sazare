@@ -2,8 +2,8 @@
 """Inferno's US Core suite against a sazare that requires tokens, over TLS,
 without a browser (design/smart-authorization.md, milestone 0).
 
-  ci/inferno_tokens.py prepare KIT_DIR SECRET URL ISSUER OUT_DIR SUITE  -> OUT_DIR/tokens.yaml
-  ci/inferno_tokens.py check RESULTS_JSON SUITE
+  ci/inferno_tokens.py prepare KIT_DIR URL CLIENT_ID USER OUT_DIR SUITE    -> OUT_DIR/tokens.yaml
+  ci/inferno_tokens.py check RESULTS_JSON SUITE OUT_DIR/tokens_asked.json
   ci/inferno_tokens.py prepare-backend URL CLIENT_ID SCOPE OUT_DIR      -> OUT_DIR/backend.yaml
   ci/inferno_tokens.py check-backend RESULTS_JSON
   ci/inferno_tokens.py prepare-standalone URL CLIENT_ID SCOPE USER PATIENT OUT_DIR  -> OUT_DIR/standalone.yaml
@@ -11,23 +11,34 @@ without a browser (design/smart-authorization.md, milestone 0).
 
 The other Inferno job (inferno.yml) runs the US Core FHIR API group against a
 server with auth off, over plain HTTP. This one runs, in one Inferno session
-(`inferno execute_script`):
+(`inferno execute_script`), each token got as the suite itself gets it, by a
+SMART App Launch (milestone A2; until then `prepare` made the tokens):
 
-  1. the same FHIR API group with a token of resource-level scopes
-     (`user/*.rs`), so the CapabilityStatement's security section and the TLS
-     test are in it;
-  2. the FHIR API parts of Granular Scopes 1 and 2, each with a token of that
-     group's scopes (the kit's own lists, smart_scopes_constants.rb) and the
-     patient. They compare what a search returns with what the FHIR API group
-     got, which is why all three are one session.
+  1. the suite's Standalone Launch (SMART App Launch 2.0), Inferno a public
+     app asking for the kit's resource-level scopes
+     (SMART_V2_RESOURCE_LEVEL_SCOPES, `patient/Type.rs` for each type);
+  2. the FHIR API group with that launch's token, so the CapabilityStatement's
+     security section and the TLS test are in it, and every read and search
+     is a patient's token's;
+  3. Granular Scopes 1 and 2: each one's Standalone Launch for that group's
+     scopes (the kit's own lists, smart_scopes_constants.rb), with the kit's
+     test that they were granted, then its FHIR API part with the launch's
+     token. They compare what a search returns with what the FHIR API group
+     got, which is why all are one session.
 
-The kit's granular groups each begin with a SMART App Launch to get their
-token. sazare has no authorization endpoint yet, so the launch is left out and
-`prepare` makes the tokens, signed with the secret sazare is configured with
-(`auth.jwt`). The launches are added as the milestones reach them.
+While Inferno waits for the browser, the script's step for that state runs
+ci/inferno_launch.py, the user (USER, who picks the patient). Three of the
+scopes the kit asks for by default are left out of what is asked: `openid`,
+`fhirUser` (an id_token, milestone A4) and `offline_access` (a refresh token,
+A3), which sazare doesn't grant yet; so the OpenID Connect and token refresh
+tests of each launch are skipped, each listed (LAUNCH). The kit's EHR launches
+are not run (A5). `received_scopes`, which the kit has typed into each FHIR
+API part by hand, is given as what was asked, and `check` holds the launch's
+answer to it.
 
 `check`: every test of the FHIR API group passes, none listed otherwise, and
-there are as many as the pinned kit has (FHIR_API_TESTS). Each granular test
+there are as many as the pinned kit has (FHIR_API_TESTS). Each test of the
+three launches ends as LAUNCH says. Each granular test
 passes or is in NOT_YET, failing as listed there and for the reason listed
 (its message); one listed that passes is a stale entry and fails.
 
@@ -67,14 +78,10 @@ whole (the kit has it so): discovery, the launch, and the OpenID Connect and
 token refresh groups, whose tests are listed with what each ends as until the
 milestones that make an id_token (A4) and a refresh token (A3).
 """
-import base64
 import collections
-import hashlib
-import hmac
 import json
 import re
 import sys
-import time
 
 PATIENT = "patient-example"
 SUITES = {"us_core_v800": "v800", "us_core_v700": "v700"}
@@ -123,21 +130,6 @@ BACKEND_NO_REQUEST = {"smart_backend_services_token_tls_version", "smart_backend
                       "well_known_capabilities_stu2"}
 
 
-def b64(data):
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-
-def token(secret, audience, issuer, scope, patient=None):
-    now = int(time.time())
-    claims = {"iss": issuer, "aud": audience, "sub": "inferno", "iat": now, "exp": now + 4 * 3600, "scope": scope}
-    if patient:
-        claims["patient"] = patient
-    head = b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
-    body = b64(json.dumps(claims).encode())
-    sig = hmac.new(secret.encode(), f"{head}.{body}".encode(), hashlib.sha256).digest()
-    return f"{head}.{body}.{b64(sig)}"
-
-
 def granular_scopes(kit, version):
     """The kit's own lists: GROUP1 and GROUP2 for this version."""
     src = open(f"{kit}/lib/us_core_test_kit/custom_groups/smart_scopes_constants.rb").read()
@@ -153,35 +145,75 @@ def granular_scopes(kit, version):
     return out
 
 
-def prepare(kit, secret, url, issuer, out, suite):
+# What sazare doesn't grant yet, left out of what a launch asks for.
+NOT_ASKED = {"openid", "fhirUser", "offline_access"}
+
+
+def resource_scopes(kit):
+    """The kit's resource-level scopes for SMART 2.0, without NOT_ASKED."""
+    src = open(f"{kit}/lib/us_core_test_kit/custom_groups/smart_scopes_constants.rb").read()
+    found = re.search(r"SMART_V2_RESOURCE_LEVEL_SCOPES = '([^']+)'", src)
+    if not found:
+        sys.exit("SMART_V2_RESOURCE_LEVEL_SCOPES: not found in the kit")
+    scopes = [s for s in found.group(1).split() if s not in NOT_ASKED]
+    if "launch/patient" not in scopes or sum(s.startswith("patient/") for s in scopes) < 20:
+        sys.exit(f"SMART_V2_RESOURCE_LEVEL_SCOPES: not what was expected: {scopes}")
+    return scopes
+
+
+def asked(scopes):
+    return " ".join(["launch/patient", *scopes])
+
+
+def prepare(kit, url, client_id, user, out, suite):
     g1, g2 = granular_scopes(kit, SUITES[suite])
-    auth = lambda scope, patient=None: {"access_token": token(secret, url, issuer, scope, patient)}
+    resource = resource_scopes(kit)
+    app = lambda scope: {"auth_type": "public", "use_discovery": "true", "client_id": client_id,
+                         "requested_scopes": scope, "pkce_support": "enabled", "pkce_code_challenge_method": "S256"}
+    launch = (f'python3 "{sys.path[0]}/inferno_launch.py" "{{wait_outputs.authorization_url}}" '
+              f'"{user}" "{PATIENT}"')
     # The suite's groups are numbered as defined, whatever the option: 1-3 the
     # SMART App Launch groups (1.0, 2.0, 2.2), 4 the US Core FHIR API, 5 the
-    # granular scopes under SMART 2.0 (6 under 2.2). 5.1.2 and 5.2.2 are the
-    # FHIR API parts of Granular Scopes 1 and 2 (5.x.1 is the launch). `check`
-    # reads the tests by their ids, not these numbers: a renumbering runs
-    # other groups, and their tests aren't the ones it asks for.
+    # granular scopes under SMART 2.0 (6 under 2.2). In 2, the launches are
+    # numbered the same way: 2.3 is the Standalone Launch of SMART 2.0 (after
+    # 1.0's two), run as one group: discovery, the launch (2.3.2, whose second
+    # test builds the address and waits for the browser), OpenID Connect,
+    # token refresh. 5.1 and 5.2 are Granular Scopes 1 and 2: 5.x.1.1 the
+    # Standalone Launch (5.x.1.3 would be the EHR launch), 5.x.2 the FHIR API
+    # part. `check` reads the tests by their ids, not these numbers: a
+    # renumbering runs other groups, and their tests aren't the ones it asks
+    # for.
+    steps = [
+        {"status": "created", "start_run": {"runnable": "2.3", "inputs": {
+            "url": url, "smart_auth_info": app(" ".join(resource))}}, "timeout": 600},
+        {"status": "waiting", "last_completed": "2.3.2.02", "command": launch, "timeout": 600},
+        {"status": "done", "last_completed": "2.3", "start_run": {"runnable": "4", "inputs": {
+            "url": url, "patient_ids": PATIENT}}, "timeout": 2400},
+    ]
+    before = "4"
+    for n, scopes in ((1, g1), (2, g2)):
+        steps += [
+            {"status": "done", "last_completed": before, "start_run": {"runnable": f"5.{n}.1.1", "inputs": {
+                f"granular_scopes_{n}_auth_info": app(asked(scopes))}}, "timeout": 600},
+            {"status": "waiting", "last_completed": f"5.{n}.1.1.2.02", "command": launch, "timeout": 600},
+            {"status": "done", "last_completed": f"5.{n}.1.1", "start_run": {"runnable": f"5.{n}.2", "inputs": {
+                "received_scopes": asked(scopes)}}, "timeout": 1200},
+        ]
+        before = f"5.{n}.2"
+    steps.append({"status": "done", "last_completed": before, "action": "END_SCRIPT"})
     script = {
         "sessions": [{"suite": suite, "suite_options": {"smart_app_launch_version": "smart_app_launch_2"}}],
-        "steps": [
-            {"status": "created", "start_run": {"runnable": "4", "inputs": {
-                "url": url, "patient_ids": PATIENT, "smart_auth_info": auth("user/*.rs")}},
-             "timeout": 2400},
-            {"status": "done", "last_completed": "4", "start_run": {"runnable": "5.1.2", "inputs": {
-                "granular_scopes_1_auth_info": auth(" ".join(g1), PATIENT), "received_scopes": " ".join(g1)}},
-             "timeout": 1200},
-            {"status": "done", "last_completed": "5.1.2", "start_run": {"runnable": "5.2.2", "inputs": {
-                "granular_scopes_2_auth_info": auth(" ".join(g2), PATIENT), "received_scopes": " ".join(g2)}},
-             "timeout": 1200},
-            {"status": "done", "last_completed": "5.2.2", "action": "END_SCRIPT"},
-        ],
+        "steps": steps,
     }
     # YAML is a superset of JSON: the runner reads this as it is.
     with open(f"{out}/tokens.yaml", "w") as f:
         json.dump(script, f, indent=1)
-    print("granular 1:", " ".join(g1))
-    print("granular 2:", " ".join(g2))
+    # What `check` holds each launch's answer to.
+    with open(f"{out}/tokens_asked.json", "w") as f:
+        json.dump({"resource": " ".join(resource), "granular_1": asked(g1), "granular_2": asked(g2)}, f)
+    print("resource-level:", " ".join(resource))
+    print("granular 1:", asked(g1))
+    print("granular 2:", asked(g2))
 
 
 def prepare_backend(url, client_id, scope, out):
@@ -369,13 +401,69 @@ def check_standalone(path):
     print("Each as expected.")
 
 
-def check(path, suite):
+# What each test of a US Core Standalone Launch (SMART 2.0) must end as, by
+# its id after the launch's group: as STANDALONE above, for the STU2 groups.
+NO_REFRESH_STU2 = r"Request `token_refresh` was not made in a previous test as expected\."
+LAUNCH = {
+    "smart_discovery_stu2-well_known_endpoint": "pass",
+    "smart_discovery_stu2-well_known_capabilities_stu2": "pass",
+    "smart_standalone_launch_stu2-standalone_auth_tls": "pass",
+    "smart_standalone_launch_stu2-smart_app_redirect_stu2": "pass",
+    "smart_standalone_launch_stu2-smart_code_received": "pass",
+    "smart_standalone_launch_stu2-standalone_token_tls": "pass",
+    "smart_standalone_launch_stu2-smart_token_exchange_stu2": "pass",
+    "smart_standalone_launch_stu2-smart_token_response_body": "pass",
+    "smart_standalone_launch_stu2-smart_token_response_headers": "pass",
+    "smart_openid_connect-smart_openid_decode_id_token": ("skip", r"Input 'standalone_id_token' is nil, skipping test\."),
+    "smart_openid_connect-smart_openid_retrieve_configuration": ("skip", r"Input 'id_token_payload_json' is nil, skipping test\."),
+    "smart_openid_connect-smart_openid_required_configuration_fields": ("skip", r"Input 'openid_configuration_json' is nil, skipping test\."),
+    "smart_openid_connect-smart_openid_retrieve_jwks": ("skip", r"Input 'openid_jwks_uri' is nil, skipping test\."),
+    "smart_openid_connect-smart_openid_token_header": ("skip", r"Input 'id_token_header_json' is nil, skipping test\."),
+    "smart_openid_connect-smart_openid_token_payload": ("skip", r"Input 'standalone_id_token' is nil, skipping test\."),
+    "smart_openid_connect-smart_openid_fhir_user_claim": ("skip", r"Input 'id_token_payload_json' is nil, skipping test\."),
+    "smart_token_refresh-smart_token_refresh": ("skip", r""),
+    "smart_token_refresh-smart_token_refresh_body": ("skip", NO_REFRESH_STU2),
+    "smart_token_refresh-smart_token_response_headers": ("skip", NO_REFRESH_STU2),
+}
+# The kit's own test in a granular launch: the scopes were granted.
+GRANTED = "smart_standalone_launch_stu2-us_core_granted_granular_scopes"
+LAUNCH_NO_REQUEST = {
+    "smart_discovery_stu2-well_known_capabilities_stu2",
+    "smart_standalone_launch_stu2-standalone_auth_tls",
+    "smart_standalone_launch_stu2-standalone_token_tls",
+    "smart_standalone_launch_stu2-smart_app_redirect_stu2",
+    GRANTED,
+}
+STANDALONE_STU2 = "-us_core_smart_standalone_launch_stu2-"
+
+
+def check(path, suite, asked_path):
     if suite not in SUITES:
         sys.exit(f"{suite}: not one of {sorted(SUITES)}")
+    asked_for = json.load(open(asked_path))
     tests = [r for r in json.load(open(path)) if r.get("test_id")]
     api = [t for t in tests if t["test_id"].startswith(f"{suite}-{suite}_fhir_api-")]
     granular = {n: [t for t in tests if f"granular_scope_{n}_group-" in t["test_id"]] for n in (1, 2)}
-    other = len(tests) - len(api) - sum(len(g) for g in granular.values())
+    # The three launches: the suite's own (its SMART App Launch group), and
+    # each granular group's, told apart by the test's run (one run a launch)
+    # and the order they were run in.
+    launch_tests = [t for t in tests if STANDALONE_STU2 in t["test_id"]]
+    runs = collections.defaultdict(list)
+    for t in launch_tests:
+        runs[t["test_run_id"]].append(t)
+    launches, granular_launches = {}, 0
+    for run in sorted(runs.values(), key=lambda run: min(t["created_at"] for t in run)):
+        first = run[0]["test_id"]
+        if first.startswith(f"{suite}-{suite}_smart_app_launch_stu2-"):
+            key = "resource"
+        elif f"{suite}_smart_granular_scopes" in first:
+            # Granular Scopes 1's launch is run before 2's.
+            granular_launches += 1
+            key = f"granular_{granular_launches}"
+        else:
+            key = first
+        launches.setdefault(key, []).extend(run)
+    other = len(tests) - len(api) - sum(len(g) for g in granular.values()) - len(launch_tests)
     wrong, errors_only = [], True
 
     def not_as_expected(text, result):
@@ -384,20 +472,53 @@ def check(path, suite):
         errors_only &= result == "error"
 
     def message(t):
-        return (t.get("result_message") or "").replace("\n", " ")
+        return (t.get("result_message") or "").replace("\n", " ").strip()
+
+    def requests_of(t):
+        requests = t.get("requests") or []
+        return json.loads(requests) if isinstance(requests, str) else requests
 
     def answered(t):
         """How many of the test's own requests (not the earlier group's it
         loads to compare with) were answered 200."""
-        requests = t.get("requests") or []
-        if isinstance(requests, str):
-            requests = json.loads(requests)
-        return sum(1 for r in requests if r.get("result_id") == t["id"] and str(r.get("status")) == "200")
+        return sum(1 for r in requests_of(t) if r.get("result_id") == t["id"] and str(r.get("status")) == "200")
+
+    for key in ("resource", "granular_1", "granular_2"):
+        expected = dict(LAUNCH)
+        if key != "resource":
+            expected[GRANTED] = "pass"
+        seen = collections.Counter()
+        for t in launches.pop(key, []):
+            name = t["test_id"].split(STANDALONE_STU2, 1)[1]
+            seen[name] += 1
+            listed = expected.get(name)
+            if listed is None:
+                not_as_expected(f"{t['result']} launch {key} {name}: not a test listed in LAUNCH", None)
+            elif listed == "pass":
+                if t["result"] != "pass":
+                    not_as_expected(f"{t['result']} launch {key} {name}: {message(t)[:300]}", t["result"])
+                elif name in LAUNCH_NO_REQUEST and not (t.get("messages") or t.get("inputs")):
+                    not_as_expected(f"pass launch {key} {name}: it had nothing to look at", None)
+                elif name not in LAUNCH_NO_REQUEST and not requests_of(t):
+                    not_as_expected(f"pass launch {key} {name}: it asked the server nothing", None)
+                if name.endswith("-smart_token_response_body"):
+                    got = [o.get("value") for o in outputs(t) if o.get("name", "").endswith("received_scopes")]
+                    if got != [asked_for[key]]:
+                        not_as_expected(f"launch {key}: the scopes received are {got}, not the ones asked for: {asked_for[key]}", None)
+            elif t["result"] != listed[0]:
+                not_as_expected(f"{t['result']} launch {key} {name} (listed as {listed[0]}: a stale entry, or an error): {message(t)[:200]}", t["result"])
+            elif not re.fullmatch(listed[1], message(t)):
+                not_as_expected(f"{t['result']} launch {key} {name}: {message(t)[:300]} (not the reason listed)", None)
+        for name in expected:
+            if seen[name] != 1:
+                not_as_expected(f"launch {key} {name}: {seen[name]} tests of this id in the results, not one", None)
+    for key, run in launches.items():
+        not_as_expected(f"{len(run)} tests of a launch that is none of the three: {key}", None)
 
     if len(api) != FHIR_API_TESTS.get(suite):
         not_as_expected(f"{len(api)} tests of the FHIR API group in the results ({FHIR_API_TESTS.get(suite)} with the pinned kit)", None)
     if other:
-        not_as_expected(f"{other} tests of neither the FHIR API group nor the granular groups", None)
+        not_as_expected(f"{other} tests of neither the FHIR API group, the granular groups nor the launches", None)
     for t in api:
         if t["result"] != "pass":
             not_as_expected(f"{t['result']} {t['test_id'].split('-', 2)[2]}: {message(t)[:300]}", t["result"])
@@ -425,11 +546,15 @@ def check(path, suite):
         for name, times in sorted(seen.items()):
             if times > 1:
                 not_as_expected(f"granular {n} {name}: {times} tests of this name", None)
+    counts = collections.Counter(t["result"] for t in launch_tests)
+    skipped = sum(1 for v in LAUNCH.values() if v != "pass")
+    print(f"Standalone Launch, three times (resource-level scopes, Granular Scopes 1 and 2): {len(launch_tests)} tests, "
+          f"{dict(counts)} ({skipped} of each launch listed as skipped until an id_token and a refresh token)")
     counts = collections.Counter(t["result"] for t in api)
-    print(f"FHIR API group, with a token, over TLS: {len(api)} tests, {dict(counts)}")
+    print(f"FHIR API group, with the launch's token, over TLS: {len(api)} tests, {dict(counts)}")
     for n, group in granular.items():
         counts = collections.Counter(t["result"] for t in group)
-        print(f"Granular Scopes {n}, FHIR API part: {len(group)} tests, {dict(counts)} "
+        print(f"Granular Scopes {n}, FHIR API part, with its launch's token: {len(group)} tests, {dict(counts)} "
               f"({len(NOT_YET)} listed as failing, {len(ON_NOTHING)} as passing on nothing)")
     for w in wrong:
         print(w)
@@ -439,11 +564,16 @@ def check(path, suite):
     print("Each as expected.")
 
 
+def outputs(t):
+    found = t.get("outputs") or []
+    return json.loads(found) if isinstance(found, str) else found
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 8 and sys.argv[1] == "prepare":
         prepare(*sys.argv[2:8])
-    elif len(sys.argv) == 4 and sys.argv[1] == "check":
-        check(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) == 5 and sys.argv[1] == "check":
+        check(sys.argv[2], sys.argv[3], sys.argv[4])
     elif len(sys.argv) == 6 and sys.argv[1] == "prepare-backend":
         prepare_backend(*sys.argv[2:6])
     elif len(sys.argv) == 3 and sys.argv[1] == "check-backend":
