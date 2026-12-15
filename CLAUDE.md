@@ -94,6 +94,11 @@ rule is in the change that taught it (CHANGELOG, the PR named).
   it ran and passed; one met by an Inferno test names the test's id, read from the
   `us-core tokens` job's results. A row met stays met
   (`ci/smart_requirements_baseline.json`); the README claims the flow when none is planned.
+- The authorization server's pages (`ci/authorization_walk.py`, the CI
+  `authorization-browser` job): a standalone launch walked through in Firefox and in
+  Chrome. What a browser alone enforces is checked in a browser: a test of the
+  `form-action` header passed while nothing showed that Chromium needs it, and with the
+  app's origin taken out, Firefox passed and Chrome stopped the consent's redirect.
 - After a rebase, look for conflict markers before committing.
 
 ## Releases and compatibility

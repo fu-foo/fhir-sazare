@@ -57,6 +57,22 @@ jobs:
           node-version: 22
       - run: node --test sazare-server/tests/dashboard.test.mjs
 
+  # The authorization server's pages in a real browser, Firefox and Chrome
+  # (ci/authorization_walk.py): what only a browser enforces of them, the CSP,
+  # the cookie's attributes and the redirect after the consent's post.
+  authorization-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --release
+      - name: Firefox
+        run: python3 ci/authorization_walk.py target/release/sazare-server firefox "$GECKOWEBDRIVER/geckodriver"
+      - name: Chrome
+        if: always()
+        run: python3 ci/authorization_walk.py target/release/sazare-server chrome "$CHROMEWEBDRIVER/chromedriver"
+
   # Known vulnerabilities in the dependencies (RustSec). Fails on an advisory;
   # "unmaintained" notices are shown, not failed on.
   audit:

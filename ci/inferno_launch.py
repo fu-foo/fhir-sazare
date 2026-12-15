@@ -20,7 +20,7 @@ A page other than the one expected ends the launch with what the page says
 not the password, the cookie, the form token, the code or the state.
 
 What this can't show is what a browser alone enforces (the pages' CSP, the
-cookie's attributes): README, Authorization, says how those are checked.
+cookie's attributes): ci/authorization_walk.py walks the pages in a browser.
 """
 import html.parser
 import os

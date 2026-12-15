@@ -44,7 +44,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   not a promise of STABILITY.md yet. `apps.dir` together with it is refused at start
   (a page under `/apps/` would share the login page's origin). The pages hold no
   script; the flow is tested with the user played by HTTP requests, and walked through
-  in Firefox. See the README, Authorization.
+  in Firefox and Chrome by a CI job. See the README, Authorization.
 - **SMART v2 granular scopes, for an instance's history.** A scope with a query
   (`patient/Observation.rs?category=…|laboratory`) granted nothing there (403); it now
   reads the history, of the versions its query matched. With this, a scope with a
