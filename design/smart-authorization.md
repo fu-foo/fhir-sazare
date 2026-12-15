@@ -676,6 +676,25 @@ endpoints of its own to list, A2), keys and `/jwks` (§12.3), the refusal of `ap
 with the authorization server (§12.8), and B's findings still open (each a change of
 behaviour, one PR each).
 
+**A1's rows (2026-12-15).** Fifteen of the rows planned A1 are met by today's code
+and answered by tests: the well-known document at its place, as `application/json`
+whatever is accepted, with the token endpoint, the grant types, the capabilities (the
+ones this server has, and all of them) and absolute URLs; a server that lists
+`client-confidential-asymmetric` taking such a client with RS384 and with ES384; a
+client registered with its `client_id` before it asks; a system-level scope reaching
+every patient's data of its type with no user. Four rows are of the authorization flow
+and are milestone A2's: the authorization endpoint in the document (#373),
+`code_challenge_methods_supported` (#394: PKCE of a flow there isn't yet), the document
+"as described" whole (app-launch #30), and US Core's required scopes in
+`scopes_supported` (US Core #168: today's list is what the registered clients may be
+granted). Left `planned A1`: #247, #249 and #305 (above), US Core #122 (asked of a
+requestor, not of a server: the table has no answer of that form yet), and US Core
+#130 (the required scopes at system level, to be read from US Core's own list, not
+from memory). **Found**: two entries of `auth.smart.backend_clients` with one
+`client_id` are taken at start, and the second is never used (the first found by its
+id answers): what is written there is ignored silently. Not changed here: refusing it
+at start is a change to what a configuration may say, the maintainer's to decide.
+
 **G1's first part (2026-12-15).** The grant as a list of terms (`auth::scope_reach`,
 `Term`, `Reach`), for a read of a resource and a search of its type, alone or as a
 batch's entry (a Bundle entry answers as the request alone, which the authorization
