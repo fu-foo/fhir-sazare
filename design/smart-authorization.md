@@ -1,6 +1,6 @@
 # SMART authorization, in the one binary
 
-Status: **proposed, revision 3** (after Opus's and Gemini's reviews of #236, and of #238–#242); §12.1 decided, the rest of §12 open · Target: 1.0 (the maintainer, 2026-12-13: 1.0 waits for this) · Author: Claude Code, with the maintainer
+Status: **proposed, revision 3** (after Opus's and Gemini's reviews of #236, and of #238–#242); §12 decided (the maintainer, 2026-12-15) · Target: 1.0 (the maintainer, 2026-12-13: 1.0 waits for this) · Author: Claude Code, with the maintainer
 
 ## 1. Why
 
@@ -469,9 +469,10 @@ One the pages can't close by themselves: **a page under `/apps/` is the same ori
 as the login and consent pages (`apps.dir` serves the operator's static apps from this
 server). Script from that origin can fetch the consent page, read its token and post
 it: whatever the forms carry. And a SMART app served from `/apps/` and launched by this
-server is just what one would set up. It is closed by another origin, which another
-port is: with the authorization server on, `/apps/` is served on a port of its own
-(§12.8), in the same process. Until that is built, both configured is refused at start.
+server is just what one would set up. It is closed by another origin. In 1.0 the two
+aren't served together: `apps.dir` configured with the authorization server on is
+refused at start (§12.8), and an operator who wants both serves the apps from another
+origin (another server, or another sazare without the authorization server).
 
 ## 8. Audit
 
@@ -523,7 +524,7 @@ At start:
 - A `client_id` that is this server's FHIR base URL is refused (an `id_token` for that
   app would carry the access tokens' audience).
 - `auth.jwt.secret` is required and at least 32 bytes, as today's check has it.
-- Together with `apps.dir`: refused until `/apps/` has a port of its own (§7, §12.8).
+- Together with `apps.dir`: refused (§7, §12.8).
 
 Not settings: PKCE, the code's life, rotation, the pages' headers, consent every time.
 
@@ -569,7 +570,7 @@ names the Inferno groups it turns green and the rows of the table it meets.
 | G1 | The grant as a list of terms; granular scopes for read and search; the differential tests grown to them; (the readers of test results and of Inferno's results, which the table's `test` and `inferno` answers stand on, came with B) | Granular Scopes 1 and 2, FHIR API parts, with CI's tokens |
 | B | Before the crate: the rows today's code already meets (an expired token and a wrong `aud` refused; Backend Services; asymmetric client authentication) answered by tests and in the ratchet; the SMART kit's Backend Services group run against today's server, as the base A1 is compared with | the SMART kit's Backend Services group |
 | G2 | Granular scopes: every other path of §6.1 | (sazare's tests) |
-| A1 | The crate; Backend Services moved in; keys, `/jwks`, the well-known documents; `/apps/` on its own port | discovery; the SMART kit's Backend Services group |
+| A1 | The crate; Backend Services moved in; keys, `/jwks`, the well-known documents; `apps.dir` with the authorization server refused at start; the bound on `token_ttl_secs` | discovery; the SMART kit's Backend Services group |
 | A2 | Apps, users, login, consent, codes, PKCE, `/token` for a public app | Standalone Launch; the FHIR API group with the launch's token; the granular groups' launches |
 | A3 | Asymmetric apps at `/token`; refresh tokens, revoking, `authz.sqlite` | Token Refresh |
 | A4 | `id_token`, `fhirUser`, `openid-configuration` | OpenID Connect |
@@ -589,7 +590,8 @@ today is most likely to break, and a row in the ratchet is what would show it. G
 next: it is the
 resource server's own duty with or without this design, it is needed by every later
 step that runs the granular groups, and it corrects what the well-known document says
-today. `/apps/` gets its port in A1, before there is a login page to protect (A2).
+today. `apps.dir` with the authorization server is refused from A1, before there is a
+login page to protect (A2).
 
 **What B found (2026-12-14).** Twenty-six rows are answered by tests of today's code
 (`sazare-server/tests/smart_requirements_test.rs`: an expired token refused, a scope's
@@ -623,12 +625,15 @@ where each is done, not carried over as it is:
 - **"Short-lived"** (backend-services #261). `token_ttl_secs` has no upper bound: 300 by
   default, and a configuration may say a year. The row is met by a bound (SMART: an
   `expires_in` over 300 SHOULD NOT be), which is a setting's promise changed
-  (STABILITY.md), so decided with A1.
-- **The access token's `aud`** (app-launch #96). Compared when `auth.jwt.audience` is
-  set, and not at all when it isn't; and `auth.smart` doesn't ask for the setting. §7
-  counts on "`aud` required and checked", which is so only with it: A1 makes it so
-  always (the setting required with `auth.smart`, or the FHIR base taken when it is
-  absent: a setting's promise either way, decided there).
+  (STABILITY.md). Decided (§12.14): over 3600 refused at start, over 300 warned of.
+- **The access token's `aud`** (app-launch #96). **No finding** (corrected 2026-12-15).
+  This said `aud` is compared only when `auth.jwt.audience` is set and that
+  `auth.smart` doesn't ask for the setting. It does: `auth.smart` needs
+  `auth.jwt.secret`, and since 0.30.0 a configuration with a key and no audience is
+  refused at start, so a server that issues tokens always has an audience and always
+  compares it (§7's "`aud` required and checked" holds). What the row asks beyond that
+  is of the launch: the authorization request's `aud` is this server's FHIR base
+  (§5, A2), where the row stays planned.
 
 Left `planned` without a finding: what is the operator's act and not a request's
 (#240 a client pre-authorized, #316 assigned its `client_id`, #305 the registered keys
@@ -656,8 +661,9 @@ server hands it what `auth.smart` and `auth.jwt` say (a borrowed view,
 with Basic logins), for which the crate says which answers count. A test holds that the
 crate names no other crate of the workspace. Not yet in the crate: the well-known
 document (it also says what the resource server does; it moves when the crate has
-endpoints of its own to list, A2), keys and `/jwks` (§12.3), `/apps/` on its own port
-(§12.8), and B's four findings still open (each a change of behaviour, one PR each).
+endpoints of its own to list, A2), keys and `/jwks` (§12.3), the refusal of `apps.dir`
+with the authorization server (§12.8), and B's findings still open (each a change of
+behaviour, one PR each).
 
 ## 12. Decisions
 
@@ -667,7 +673,9 @@ Decided (the maintainer):
    and Gemini's views). What opens a login page is one line to see and one line to turn
    off; §9 says what start refuses and what it warns of.
 
-To decide. Each has the proposal and what the two reviews said:
+Decided as proposed (the maintainer, 2026-12-15): 2 to 7 and 9 to 13, each as its
+proposal below says, with what the two reviews said. 8 was decided otherwise than
+proposed, and 14 is B's finding:
 
 2. **Users in the configuration file only** (proposed; both for): no user database, no
    screen, a restart to change one, as Basic users and API keys today.
@@ -679,8 +687,8 @@ To decide. Each has the proposal and what the two reviews said:
 4. **Symmetric apps (a client secret)**: not in 1.0, the capability not listed
    (proposed; both for). Public meets the capability sets, asymmetric is SMART's
    preferred. The table has two rows that follow this decision and wait for it
-   (`conformance-356`, `planned A2`, becomes `n/a capability
-   client-confidential-symmetric`; `client-confidential-symmetric-344` with it).
+   (`conformance-356` and `client-confidential-symmetric-344`, now `n/a capability
+   client-confidential-symmetric`).
 5. **TLS in the Inferno job**: serve sazare over TLS there (proposed now; both for).
    "Every group" includes the TLS tests, and the claim is of a server over TLS (§3).
 6. **Granular scopes on writes** (§6.1): granting nothing in 1.0 (proposed; both for).
@@ -694,12 +702,14 @@ To decide. Each has the proposal and what the two reviews said:
    session's `smart_auth_info`, so within the kit's own tests a rotated token isn't
    used again. Not read: every place the US Core suite wires a group's inputs to
    another's; A3's run is what shows that.
-8. **`/apps/` on the same origin** (§7). Proposed now, after the reviews: with the
-   authorization server on, `/apps/` is served on a second port (a setting for the
-   port: one more promise), built in A1; until then both configured is refused at
-   start. Not chosen: saying it and warning (the first proposal; both against), or a
-   sandboxed origin for `/apps/` (it would break apps that use storage or call the API
-   as same-origin).
+8. **`/apps/` on the same origin** (§7). **Decided (2026-12-15): with the authorization
+   server on, `apps.dir` is refused at start**, and 1.0 has no second port. The
+   proposal after the reviews was a second port for `/apps/` (a setting for the port:
+   one more promise), with the refusal until it was built. The refusal alone closes the
+   hole and promises nothing; a port can be added later without breaking a
+   configuration, and taken back it could not be. Not chosen: saying it and warning
+   (the first proposal; both reviews against), or a sandboxed origin for `/apps/` (it
+   would break apps that use storage or call the API as same-origin).
 9. **`permission-v2` today**: take it out of the well-known document now, in a small
    change of its own, and put it back with G1 (proposed; both for).
 10. **SMART 2.0 and 2.2 both in CI** (proposed; both for). The requirements table is
@@ -727,3 +737,8 @@ To decide. Each has the proposal and what the two reviews said:
     and it has a ceiling (a minute, say), so the user it is for is never kept out long;
     trusting a forwarded-address header is a setting and a risk of its own, not
     proposed.
+14. **The life of a Backend Services token** (§11, backend-services #261).
+    **Decided (2026-12-15)**: `auth.smart.token_ttl_secs` over 3600 is refused at
+    start, and over 300 (what SMART says an `expires_in` should not exceed) is warned
+    of. A behaviour change for a configuration that says more than an hour, listed as
+    one; the row is answered by a test of the bound.
