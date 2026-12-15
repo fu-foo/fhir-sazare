@@ -715,7 +715,14 @@ them in the crate, each part with its tests and no way in from outside:
    left out or downgraded, each shown to fail with its check taken out. `launch` is
    refused until A5 makes launches.
 2. Sessions, the form tokens, login and its lockout, and the pages with their headers
-   (§5.3).
+   (§5.3). **Done** (`session`, `login`, `pages`): a session before login, a new id at
+   login with everything moved and nothing left under the old one; requests kept ten
+   minutes, eight a session; sessions thirty minutes unused and eight hours at most,
+   ten thousand of them; a login at one cost for a known and an unknown user, held
+   back by name 1, 2, 4 … 60 seconds after each failure (§12.13), answered at once
+   with the wait; the login page and its headers. Each with tests shown to fail with
+   the check taken out. Not seen in a browser yet: nothing serves the pages (part 4
+   walks them through Chromium and Firefox, §5.3).
 3. Consent, the scopes cut to what the app may have and the user may grant (§5.1), the
    authorization code, and `/token` for `authorization_code` with a public app (§5.4).
 4. The settings (§9) with what start refuses (`apps.dir` among it), the routes, the

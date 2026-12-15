@@ -1,0 +1,219 @@
+//! The pages of the authorization server (design/smart-authorization.md,
+//! §5.3): HTML forms with no script at all, and the headers they are sent
+//! with. Nothing on a page comes from a request without being escaped, and
+//! the headers leave nothing to inject into: no script runs, nothing frames
+//! the page, a form posts only to this server.
+//!
+//! The login page and the page that says a request was refused are here;
+//! the consent page comes with consent. No route serves them yet.
+
+/// Where the pages' one stylesheet is served (`style-src 'self'`: no style
+/// is written in a page).
+pub const STYLE_PATH: &str = "/authorize/style.css";
+
+/// The stylesheet.
+pub const STYLE: &str = "\
+body{font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;color:#1a1a1a;background:#fff}
+h1{font-size:1.3rem}
+label{display:block;margin-top:1rem}
+input[type=text],input[type=password]{display:block;width:100%;box-sizing:border-box;padding:.5rem;font-size:1rem}
+button{margin-top:1.25rem;padding:.5rem 1.25rem;font-size:1rem}
+.message{padding:.75rem;border:1px solid #b00020;color:#b00020}
+@media (prefers-color-scheme:dark){body{color:#eee;background:#161616}.message{border-color:#ff8a80;color:#ff8a80}}
+";
+
+/// The headers every page is sent with. `form_action` is where its forms
+/// may post besides this server: none for the login page, and for the
+/// consent page the origin of the request's `redirect_uri` (Chromium and
+/// WebKit hold the redirect that answers a form post to `form-action`, so
+/// without it the consent's redirect to the app would be stopped there).
+pub fn headers(form_action: Option<&str>) -> Vec<(&'static str, String)> {
+    let form_action = match form_action.and_then(origin) {
+        Some(origin) => format!("'self' {origin}"),
+        None => "'self'".to_string(),
+    };
+    vec![
+        ("content-type", "text/html; charset=utf-8".to_string()),
+        (
+            "content-security-policy",
+            format!("default-src 'none'; style-src 'self'; form-action {form_action}; frame-ancestors 'none'; base-uri 'none'"),
+        ),
+        ("referrer-policy", "no-referrer".to_string()),
+        ("cache-control", "no-store".to_string()),
+        ("x-content-type-options", "nosniff".to_string()),
+        ("x-frame-options", "DENY".to_string()),
+    ]
+}
+
+/// The origin of an http(s) URL (`https://app.example:8443`), as a CSP
+/// source: nothing else of the URL, and nothing for what isn't one, so no
+/// `;` or space from a `redirect_uri` reaches the header.
+fn origin(url: &str) -> Option<String> {
+    let url = url::Url::parse(url).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let origin = url.origin().ascii_serialization();
+    origin.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._:/[]".contains(&b)).then_some(origin)
+}
+
+/// Text as HTML shows it, in an element or in an attribute's quotes.
+pub fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn page(title: &str, body: &str) -> String {
+    format!(
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <title>{title}</title>\n<link rel=\"stylesheet\" href=\"{STYLE_PATH}\">\n</head>\n<body>\n{body}</body>\n</html>\n",
+        title = escape(title)
+    )
+}
+
+/// The login page: user and password, the session's form token, and the id
+/// of the authorization request the login is for, when there is one.
+/// `action` is this server's path the form posts to; `message` what went
+/// wrong the last time (one message for every failure).
+pub fn login(action: &str, form_token: &str, request_id: Option<&str>, message: Option<&str>) -> String {
+    let mut body = String::from("<h1>Sign in</h1>\n");
+    if let Some(message) = message {
+        body += &format!("<p class=\"message\" role=\"alert\">{}</p>\n", escape(message));
+    }
+    body += &format!("<form method=\"post\" action=\"{}\">\n", escape(action));
+    body += &format!("<input type=\"hidden\" name=\"form_token\" value=\"{}\">\n", escape(form_token));
+    if let Some(request_id) = request_id {
+        body += &format!("<input type=\"hidden\" name=\"request\" value=\"{}\">\n", escape(request_id));
+    }
+    body += "<label>User <input type=\"text\" name=\"username\" autocomplete=\"username\" autocapitalize=\"none\" required autofocus></label>\n\
+             <label>Password <input type=\"password\" name=\"password\" autocomplete=\"current-password\" required></label>\n\
+             <button type=\"submit\">Sign in</button>\n</form>\n";
+    page("Sign in", &body)
+}
+
+/// A page that says something to the person at the browser and offers
+/// nothing to do: a request refused before its app was known, a form whose
+/// token wasn't this session's.
+pub fn message(title: &str, text: &str) -> String {
+    page(title, &format!("<h1>{}</h1>\n<p>{}</p>\n", escape(title), escape(text)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn header(headers: &[(&'static str, String)], name: &str) -> String {
+        let mut found = headers.iter().filter(|(n, _)| *n == name);
+        let value = found.next().unwrap_or_else(|| panic!("no {name}")).1.clone();
+        assert!(found.next().is_none(), "{name} twice");
+        value
+    }
+
+    /// The pages framed, scripted, cached or leaking where they were (§7):
+    /// what each header says.
+    #[test]
+    fn the_headers_leave_nothing_to_run_frame_or_keep() {
+        let h = headers(None);
+        let csp = header(&h, "content-security-policy");
+        let directives: Vec<&str> = csp.split("; ").collect();
+        assert_eq!(directives, ["default-src 'none'", "style-src 'self'", "form-action 'self'", "frame-ancestors 'none'", "base-uri 'none'"]);
+        // No directive lets a script run: none names script-src, and
+        // default-src is 'none'.
+        assert!(!csp.contains("script") && !csp.contains("unsafe") && !csp.contains('*'), "{csp}");
+        assert_eq!(header(&h, "referrer-policy"), "no-referrer");
+        assert_eq!(header(&h, "cache-control"), "no-store");
+        assert_eq!(header(&h, "x-content-type-options"), "nosniff");
+        assert_eq!(header(&h, "x-frame-options"), "DENY");
+        assert_eq!(header(&h, "content-type"), "text/html; charset=utf-8");
+    }
+
+    /// The consent page's forms may also post to where the app is: the
+    /// origin of its `redirect_uri` and nothing else of it, and nothing at
+    /// all for what isn't an http(s) URL.
+    #[test]
+    fn form_action_names_the_redirect_s_origin_and_nothing_else_of_it() {
+        let action = |uri: &str| {
+            let csp = header(&headers(Some(uri)), "content-security-policy");
+            let directive = csp.split("; ").find(|d| d.starts_with("form-action ")).unwrap().to_string();
+            assert_eq!(csp.split("; ").count(), 5, "{csp}");
+            directive
+        };
+        assert_eq!(action("https://app.example/callback?x=1#f"), "form-action 'self' https://app.example");
+        assert_eq!(action("https://app.example:8443/cb"), "form-action 'self' https://app.example:8443");
+        assert_eq!(action("http://127.0.0.1:4000/cb"), "form-action 'self' http://127.0.0.1:4000");
+        assert_eq!(action("http://[::1]:4000/cb"), "form-action 'self' http://[::1]:4000");
+        assert_eq!(action("https://user:pw@app.example/cb"), "form-action 'self' https://app.example");
+        assert_eq!(action("HTTPS://APP.example/cb"), "form-action 'self' https://app.example");
+        // What could add a directive or a source of its own adds nothing.
+        for uri in [
+            "https://app.example/cb; script-src *",
+            "https://app.example; script-src 'unsafe-inline'",
+            "https://app.example 'unsafe-inline'",
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "com.example.app:/callback",
+            "not a url",
+            "",
+        ] {
+            let got = action(uri);
+            assert!(got == "form-action 'self'" || got == "form-action 'self' https://app.example", "{uri}: {got}");
+            assert!(!got.contains("script") && !got.contains("unsafe") && !got.contains(';'), "{uri}: {got}");
+        }
+    }
+
+    /// Nothing from a request reaches a page unescaped: in an element, in an
+    /// attribute, in the title.
+    #[test]
+    fn what_a_page_is_given_is_escaped_wherever_it_goes() {
+        assert_eq!(escape(r#"<a href="x" on='y'>&</a>"#), "&lt;a href=&quot;x&quot; on=&#39;y&#39;&gt;&amp;&lt;/a&gt;");
+        let hostile = r#""><script>alert(1)</script><img src=x onerror='alert(2)'>&"#;
+        for html in [
+            login(hostile, hostile, Some(hostile), Some(hostile)),
+            message(hostile, hostile),
+        ] {
+            assert!(!html.contains("<script") && !html.contains("<img") && !html.contains("onerror='"), "{html}");
+            assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"), "{html}");
+            // Every `"` that is left closes an attribute this file wrote:
+            // none from the hostile text.
+            assert!(!html.contains("\"\">") && !html.contains("value=\"\""), "{html}");
+        }
+    }
+
+    /// The login page: a form that posts to this server with the session's
+    /// token and the request it is for, no script, no style of its own, and
+    /// nothing loaded from elsewhere.
+    #[test]
+    fn the_login_page_is_a_form_with_its_token_and_no_script() {
+        let html = login("/authorize/login", "tok-1", Some("req-1"), None);
+        assert!(html.starts_with("<!doctype html>"));
+        assert!(html.contains("<form method=\"post\" action=\"/authorize/login\">"), "{html}");
+        assert!(html.contains("<input type=\"hidden\" name=\"form_token\" value=\"tok-1\">"), "{html}");
+        assert!(html.contains("<input type=\"hidden\" name=\"request\" value=\"req-1\">"), "{html}");
+        assert!(html.contains("name=\"username\"") && html.contains("type=\"password\" name=\"password\""), "{html}");
+        assert!(!html.contains("class=\"message\""), "no message without a failure: {html}");
+        for none in ["<script", "javascript:", " style=", "<style", "http://", "https://", " on"] {
+            let found = html.to_lowercase().matches(none).count();
+            // " on" is in the text of no attribute this page has.
+            assert_eq!(found, 0, "`{none}` in the page: {html}");
+        }
+        assert_eq!(html.matches("<link ").count(), 1);
+        assert!(html.contains(&format!("<link rel=\"stylesheet\" href=\"{STYLE_PATH}\">")), "{html}");
+        // Without a request, and with a message.
+        let html = login("/authorize/login", "tok-1", None, Some("That user and password don't match."));
+        assert!(!html.contains("name=\"request\""), "{html}");
+        assert!(html.contains("<p class=\"message\" role=\"alert\">That user and password don&#39;t match.</p>"), "{html}");
+        // The stylesheet loads nothing either.
+        assert!(!STYLE.contains("url(") && !STYLE.contains("@import") && !STYLE.contains("expression"), "{STYLE}");
+    }
+}

@@ -4,12 +4,17 @@
 //! No dependency on `sazare-server` or `sazare-store`: the server hands over
 //! its settings and learns back only what it would of any identity provider
 //! (a token's claims, the keys to check it with). Today this is the token
-//! endpoint of SMART Backend Services, moved here as it was, and the check
-//! of an authorization request (`authorize`), which no route uses yet.
+//! endpoint of SMART Backend Services, moved here as it was, and the parts
+//! of the authorization flow built so far, which no route uses yet: the
+//! check of a request (`authorize`), the browser's session (`session`),
+//! login (`login`) and the pages (`pages`).
 
 pub mod authorize;
 pub mod endpoint;
 pub mod keys;
+pub mod login;
+pub mod pages;
+pub mod session;
 pub mod token;
 
 pub use endpoint::Urls;
