@@ -1,0 +1,10 @@
+# The packages the CI `jp-core` job loads, each held to its SHA-256
+# (ci/fetch_pinned.sh): <sha256>  <file name>  <url>
+#
+# jpfhir.jp serves both and nothing else serves the second. Pinned so that a
+# package changed where it is served is seen as that, and kept in the job's
+# cache (keyed by this file) so that the site being away doesn't fail the job
+# while the cache lives. To change a package: its line here, with the hash of
+# the file you read.
+PENDING-until-jpfhir.jp-answers  jp-core-1.2.0.tgz  https://jpfhir.jp/fhir/core/1.2.0/package.tgz
+PENDING-until-jpfhir.jp-answers  jpfhir-terminology.r4-2.2611.0.tgz  https://jpfhir.jp/fhir/core/terminology/jpfhir-terminology.r4-2.2611.0.tgz

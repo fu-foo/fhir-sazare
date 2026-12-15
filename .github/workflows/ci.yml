@@ -163,11 +163,29 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked --release
-      - name: Fetch JP Core and its terminology
+      # The two packages, each held to its SHA-256 (ci/jp-core-packages.txt),
+      # and kept from one run to the next: jpfhir.jp being away failed this
+      # job on every change for days (v0.33.0 was released without it).
+      - name: Packages kept from an earlier run
+        id: jp-packages
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/jp-packages
+          key: jp-packages-${{ hashFiles('ci/jp-core-packages.txt') }}
+      - name: Fetch JP Core and its terminology, by hash
+        run: bash ci/fetch_pinned.sh ci/jp-core-packages.txt "$RUNNER_TEMP/jp-packages"
+      # Saved here, not at the job's end: a later step failing doesn't lose them.
+      - name: Keep the packages for later runs
+        if: steps.jp-packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/jp-packages
+          key: ${{ steps.jp-packages.outputs.cache-primary-key }}
+      - name: Lay out JP Core and its terminology
         run: |
           bash examples/ig/setup.sh --dir "$RUNNER_TEMP/jp" --terminology \
-            https://jpfhir.jp/fhir/core/1.2.0/package.tgz \
-            --terminology-package https://jpfhir.jp/fhir/core/terminology/jpfhir-terminology.r4-2.2611.0.tgz
+            "file://$RUNNER_TEMP/jp-packages/jp-core-1.2.0.tgz" \
+            --terminology-package "file://$RUNNER_TEMP/jp-packages/jpfhir-terminology.r4-2.2611.0.tgz"
       - name: Start sazare on JP Core
         working-directory: ${{ runner.temp }}/jp
         run: |
