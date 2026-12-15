@@ -11,4 +11,4 @@ pub mod keys;
 pub mod token;
 
 pub use endpoint::Urls;
-pub use token::{is_failed_attempt, oauth_error, BackendServices, Client, SeenAssertions, TokenRequest};
+pub use token::{is_failed_attempt, oauth_error, BackendServices, Client, SeenAssertions, TokenRequest, TOKEN_LIFE_DEFAULT, TOKEN_LIFE_MAX};

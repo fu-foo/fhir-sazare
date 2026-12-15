@@ -75,7 +75,6 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   400 `invalid_client`, saying which. With a `jku` that is the URL registered, the keys
   are that URL's, also for a client with keys inline too. A client that signs without
   a `kid` must add it (UPGRADING); Inferno's client sends one.
-
 - **Keys fetched from a backend client's `jwks_url` are kept no longer than the
   response's `Cache-Control` says.** They were used for five minutes whatever it said,
   where SMART has the server keep a client's key set no longer than the client's header
@@ -86,6 +85,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   response with `Expires` and no `max-age` isn't kept (the time isn't worked out). A
   client's server that answers `no-store` is now asked for its keys at every token
   request of that client's: one that should be asked less says `max-age`.
+- **`auth.smart.token_ttl_secs` over 3600 is refused at start**, and over 300 is noted
+  there. The setting had no upper bound: a Backend Services token lived as long as it
+  said, a day or a year, and a token issued can't be taken back before it expires.
+  SMART has these tokens short-lived (SHALL), with an `expires_in` that should not
+  exceed 300, the default. A server configured with more than an hour doesn't start
+  until the setting is 3600 or less (UPGRADING); its clients ask for a new token when
+  theirs expires, as they do today.
 
 ### Changed
 - **The token endpoint has a crate of its own, `sazare-authz`** (the first step of the

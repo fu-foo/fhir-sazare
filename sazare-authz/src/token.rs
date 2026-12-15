@@ -37,6 +37,14 @@ const ASSERTION_MAX_LIFETIME_SECS: u64 = 300;
 /// remembered for as long as it would be taken, this included.
 const ASSERTION_LEEWAY_SECS: u64 = 60;
 
+/// An access token's life when the server names none, and the longest SMART
+/// says one should have (backend-services.html: "expires_in ... SHOULD NOT
+/// exceed 300").
+pub const TOKEN_LIFE_DEFAULT: u64 = 300;
+/// The longest life an access token is given: Backend Services tokens "SHALL
+/// be short-lived", and one can't be taken back once issued.
+pub const TOKEN_LIFE_MAX: u64 = 3600;
+
 /// The client assertions taken, so that none is taken twice (its `jti` → when
 /// it expires; pruned as they do), and when this server started.
 ///
@@ -300,7 +308,8 @@ pub struct BackendServices<'a> {
     pub issuer: Option<&'a str>,
     /// `auth.jwt.audience`: an access token's `aud`.
     pub audience: Option<&'a str>,
-    /// `auth.smart.token_ttl_secs`: an access token's life.
+    /// `auth.smart.token_ttl_secs`: an access token's life, `TOKEN_LIFE_MAX`
+    /// at most whatever this says.
     pub token_ttl_secs: Option<u64>,
     /// The assertions taken.
     pub seen: &'a SeenAssertions,
@@ -501,7 +510,7 @@ impl BackendServices<'_> {
             );
         }
 
-        let ttl = self.token_ttl_secs.unwrap_or(300);
+        let ttl = self.token_ttl_secs.unwrap_or(TOKEN_LIFE_DEFAULT).min(TOKEN_LIFE_MAX);
         let iat = unix_now();
         let claims = AccessTokenClaims {
             iss: self.issuer.unwrap_or("sazare"),

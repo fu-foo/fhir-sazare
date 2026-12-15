@@ -622,8 +622,9 @@ where each is done, not carried over as it is:
   if refusing short-lived assertions after a start proves a burden. Fixing it found a
   second way to use one twice: a `jti` was forgotten at the assertion's `exp`, and the
   assertion taken for a minute after (the leeway); remembered now through that minute.
-- **"Short-lived"** (backend-services #261). `token_ttl_secs` has no upper bound: 300 by
-  default, and a configuration may say a year. The row is met by a bound (SMART: an
+- **"Short-lived"** (backend-services #261; **done**, 2026-12-15: the bound of §12.14,
+  and a test answers the row). `token_ttl_secs` had no upper bound: 300 by
+  default, and a configuration could say a year. The row is met by a bound (SMART: an
   `expires_in` over 300 SHOULD NOT be), which is a setting's promise changed
   (STABILITY.md). Decided (§12.14): over 3600 refused at start, over 300 warned of.
 - **The access token's `aud`** (app-launch #96). **No finding** (corrected 2026-12-15).

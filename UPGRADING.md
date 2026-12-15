@@ -67,6 +67,10 @@ into `data_dir`, delete every `search_index*` file — the index generations
   the client's key in `auth.smart.backend_clients` or at its `jwks_url`. A key
   registered without a `kid` can no longer be used: give it one, in the key set and in
   the client.
+- **A server whose `auth.smart.token_ttl_secs` is over 3600 doesn't start** (the error
+  names the setting). Before upgrading, set it to 3600 or less, or take it out for the
+  default, 300. Over 300 starts, with a line at start saying SMART advises 300 or
+  less. Tokens already issued keep the life they were given.
 
 ### To 0.32.10
 
