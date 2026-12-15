@@ -6,7 +6,9 @@ name: Inferno US Core (tokens, TLS)
 # against a server with auth off over plain HTTP, where the TLS test is left
 # out and the CapabilityStatement has no security section; here both are in.
 # The granular-scope tests run with tokens CI makes; one sazare fails would
-# be listed with its reason (none since milestone G1's first part).
+# be listed with its reason (none since milestone G1's first part). The SMART
+# kit's Backend Services group and its Standalone Launch group run too, the
+# second with a script as the user (ci/inferno_launch.py).
 on:
   push:
     branches: [main]
@@ -316,11 +318,12 @@ jobs:
           exit "$status"
 
       # The rows of the requirements table answered `inferno <test id>` stand
-      # on the two runs above: each named test is in their results, passed.
+      # on the runs above: each named test is in their results, passed.
       - name: The requirements table's inferno rows, against these runs
         run: |
           python3 -I ci/smart_requirements.py check --well-known "$RUNNER_TEMP/well-known.json" \
-            --inferno "$RUNNER_TEMP/tokens/tokens_expected.json" --inferno "$RUNNER_TEMP/tokens/backend_expected.json"
+            --inferno "$RUNNER_TEMP/tokens/tokens_expected.json" --inferno "$RUNNER_TEMP/tokens/backend_expected.json" \
+            --inferno "$RUNNER_TEMP/tokens/standalone_expected.json"
 
       - name: Logs
         if: always()

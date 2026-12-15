@@ -778,8 +778,20 @@ them in the crate, each part with its tests and no way in from outside:
    a launch or to a backend client and then used). One row of A2's stays planned: US
    Core #168 (`scopes_supported` listing every required scope: the document lists an
    app's scopes as registered, `patient/*.rs` and not one a type), to be settled with
-   what Inferno's test of it reads. Left: Inferno's Standalone Launch in CI, and the
-   walk through a browser as a CI job.
+   what Inferno's test of it reads. **Done, Inferno's Standalone Launch in CI**
+   (the tokens job): the SMART kit's STU2.2 suite, its Standalone Launch group, with
+   Inferno registered as a public app. Inferno makes the authorization request and
+   waits for the browser; the script's step for that state runs
+   `ci/inferno_launch.py`, which logs in, allows what is offered for the seed's
+   patient, and goes where the server sends it. The launch's seven tests pass, with
+   discovery's four and the TLS test before them; the OpenID Connect tests (8) and the
+   token refresh tests (6) are skipped for want of an `id_token` and a refresh token,
+   each listed with the input it didn't get, until A4 and A3. With the authorization
+   server on in that job, the Backend Services group's discovery test that asked for
+   an authorization endpoint passes too: all ten. Not run yet: the US Core suite's own
+   launches (its granular groups begin with one, and CI still makes their tokens), and
+   the FHIR API group with a launch's token. Left: those, and the walk through a
+   browser as a CI job.
 
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
