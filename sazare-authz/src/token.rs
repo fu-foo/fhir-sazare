@@ -165,6 +165,56 @@ fn candidate_key<'a>(jwks: &'a JwkSet, header: &Header) -> Result<&'a jsonwebtok
     }
 }
 
+/// The longest a key set fetched from a client's URL is used, whatever its
+/// response allows: what it was before the response was read.
+const JWKS_MAX_LIFE: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// How long a fetch that failed (or didn't give a key set) isn't tried again.
+const JWKS_FAILED_LIFE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long a key set may be used, by its response's headers: never longer
+/// than the client's `Cache-Control` says (SMART, client-confidential-
+/// asymmetric: SHALL NOT), and [`JWKS_MAX_LIFE`] at most.
+///
+/// `no-store` and `no-cache`: not kept. `max-age=N`: N seconds, less the
+/// response's `Age`; the smallest when it is said more than once, and none
+/// when it isn't a number (HTTP reads that as stale). Without `max-age`, an
+/// `Expires` header also says a time, which isn't worked out: not kept.
+/// Nothing said: [`JWKS_MAX_LIFE`]. `s-maxage` is for a cache shared between
+/// users, which this isn't.
+fn jwks_life(headers: &reqwest::header::HeaderMap) -> std::time::Duration {
+    use reqwest::header::{AGE, CACHE_CONTROL, EXPIRES};
+    let none = std::time::Duration::ZERO;
+    let mut max_age: Option<u64> = None;
+    for value in headers.get_all(CACHE_CONTROL) {
+        // A value that isn't text can't be read: nothing is taken from it
+        // as leave to keep.
+        let Ok(value) = value.to_str() else { return none };
+        for directive in value.split(',') {
+            let (name, argument) = match directive.split_once('=') {
+                Some((name, argument)) => (name.trim(), Some(argument.trim().trim_matches('"'))),
+                None => (directive.trim(), None),
+            };
+            match name.to_ascii_lowercase().as_str() {
+                "no-store" | "no-cache" => return none,
+                "max-age" => {
+                    let said = argument.and_then(|a| a.parse::<u64>().ok()).unwrap_or(0);
+                    max_age = Some(max_age.map_or(said, |before| before.min(said)));
+                }
+                _ => {}
+            }
+        }
+    }
+    match max_age {
+        Some(max_age) => {
+            let age = headers.get(AGE).and_then(|a| a.to_str().ok()).and_then(|a| a.trim().parse::<u64>().ok()).unwrap_or(0);
+            std::time::Duration::from_secs(max_age.saturating_sub(age)).min(JWKS_MAX_LIFE)
+        }
+        None if headers.contains_key(EXPIRES) => none,
+        None => JWKS_MAX_LIFE,
+    }
+}
+
 /// A client's public keys: those registered inline, else those at the URL
 /// registered; with `from_url` (the assertion named that URL, `jku`) those
 /// at the URL, whatever is inline.
@@ -173,26 +223,33 @@ async fn client_jwks(client: &Client<'_>, from_url: bool, http: &reqwest::Client
         return serde_json::from_value(inline.clone()).map_err(|e| format!("bad inline jwks: {e}"));
     }
     if let Some(url) = client.jwks_url {
-        // Cached: a key set fetched is used for 5 minutes, a failed fetch is
+        // Cached: a key set fetched is used for as long as its response said
+        // it may be ([`jwks_life`]: five minutes at most), a failed fetch is
         // not retried for 10 s — each (even forged) assertion naming a client
-        // no longer makes this server fetch its JWKS again.
-        type Cached = (std::time::Instant, Result<JwkSet, String>);
+        // doesn't make this server fetch its JWKS again, unless the client
+        // said its keys aren't to be kept.
+        type Cached = (std::time::Instant, std::time::Duration, Result<JwkSet, String>);
         static CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Cached>>> =
             std::sync::LazyLock::new(Default::default);
-        if let Some((at, result)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(url) {
-            let fresh = match result {
-                Ok(_) => at.elapsed() < std::time::Duration::from_secs(300),
-                Err(_) => at.elapsed() < std::time::Duration::from_secs(10),
-            };
-            if fresh {
-                return result.clone();
-            }
+        if let Some((at, life, result)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(url)
+            && at.elapsed() < *life
+        {
+            return result.clone();
         }
-        let fetched = match http.get(url).send().await {
-            Ok(resp) => resp.json::<JwkSet>().await.map_err(|e| format!("bad jwks json: {e}")),
-            Err(e) => Err(format!("jwks fetch failed: {e}")),
+        let (life, fetched) = match http.get(url).send().await {
+            Ok(resp) => {
+                let life = jwks_life(resp.headers());
+                (life, resp.json::<JwkSet>().await.map_err(|e| format!("bad jwks json: {e}")))
+            }
+            Err(e) => (JWKS_FAILED_LIFE, Err(format!("jwks fetch failed: {e}"))),
         };
-        CACHE.lock().unwrap_or_else(|e| e.into_inner()).insert(url.to_string(), (std::time::Instant::now(), fetched.clone()));
+        let life = if fetched.is_ok() { life } else { JWKS_FAILED_LIFE };
+        let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        match life.is_zero() {
+            // Not to be kept: nor is an older answer.
+            true => cache.remove(url),
+            false => cache.insert(url.to_string(), (std::time::Instant::now(), life, fetched.clone())),
+        };
         return fetched;
     }
     Err("client has no jwks or jwks_url".into())
@@ -539,6 +596,39 @@ mod tests {
         let after = exp + super::ASSERTION_LEEWAY_SECS + 1;
         assert!(seen.take("b", after + 300, after));
         assert_eq!(seen.seen.lock().unwrap().keys().collect::<Vec<_>>(), ["b"]);
+    }
+
+    /// A key set is used no longer than its response's `Cache-Control` says,
+    /// and five minutes at most.
+    #[test]
+    fn a_key_set_lives_as_long_as_its_response_says() {
+        use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+        let life = |headers: &[(&str, &str)]| {
+            let mut map = HeaderMap::new();
+            for (name, value) in headers {
+                map.append(HeaderName::from_bytes(name.as_bytes()).unwrap(), HeaderValue::from_str(value).unwrap());
+            }
+            jwks_life(&map).as_secs()
+        };
+        let cc = |value: &str| life(&[("cache-control", value)]);
+        assert_eq!(life(&[]), 300, "nothing said");
+        assert_eq!(cc("max-age=60"), 60);
+        assert_eq!(cc("public, max-age=60, must-revalidate"), 60);
+        assert_eq!(cc("MAX-AGE = \"60\""), 60, "any case, spaces, quoted");
+        assert_eq!(cc("max-age=86400"), 300, "never longer than before");
+        assert_eq!(cc("max-age=0"), 0);
+        for none in ["no-store", "no-cache", "No-Store", "max-age=600, no-store", "private, no-cache", "max-age=soon", "max-age", "max-age=-1"] {
+            assert_eq!(cc(none), 0, "{none}");
+        }
+        assert_eq!(cc("max-age=60, max-age=30"), 30, "said twice: the smaller");
+        assert_eq!(life(&[("cache-control", "max-age=60"), ("cache-control", "no-store")]), 0, "in two headers");
+        assert_eq!(life(&[("cache-control", "max-age=60"), ("cache-control", "max-age=20")]), 20);
+        assert_eq!(cc("s-maxage=5"), 300, "for a shared cache");
+        assert_eq!(cc("s-maxage=5, max-age=60"), 60);
+        assert_eq!(life(&[("cache-control", "max-age=60"), ("age", "45")]), 15, "less its age");
+        assert_eq!(life(&[("cache-control", "max-age=60"), ("age", "90")]), 0);
+        assert_eq!(life(&[("expires", "Thu, 01 Dec 2026 16:00:00 GMT")]), 0, "a time not worked out");
+        assert_eq!(life(&[("expires", "Thu, 01 Dec 2026 16:00:00 GMT"), ("cache-control", "max-age=60")]), 60, "max-age over Expires");
     }
 
     /// A refusal counts towards the lockout, one that says when to come back

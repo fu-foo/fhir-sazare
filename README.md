@@ -507,7 +507,9 @@ set, and its URL (`auth.smart.token_endpoint`, or `auth.jwt.issuer` + `/token`),
 a client's assertion names: an absolute http(s) URL, or sazare doesn't start. An assertion
 is verified with the one key of the client's that its header's `kid` names (no `kid`, a
 `kid` no key or more than one key has: refused), and a `jku` in the header must be the
-`jwks_url` registered for the client. An assertion
+`jwks_url` registered for the client. Keys fetched from a `jwks_url` are kept as long as
+the response's `Cache-Control` allows (`max-age`; `no-store` or `no-cache`: fetched for
+each assertion), five minutes at most and when it says nothing. An assertion
 is taken once, and only if it expires within five minutes. Those taken are remembered in
 memory, not across a restart, so after a start `/token` refuses every assertion that
 expires within five minutes of the start: it could have been taken before

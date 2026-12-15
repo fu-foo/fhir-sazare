@@ -76,6 +76,17 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   are that URL's, also for a client with keys inline too. A client that signs without
   a `kid` must add it (UPGRADING); Inferno's client sends one.
 
+- **Keys fetched from a backend client's `jwks_url` are kept no longer than the
+  response's `Cache-Control` says.** They were used for five minutes whatever it said,
+  where SMART has the server keep a client's key set no longer than the client's header
+  allows: a client that answered `max-age=60` and then took a key out of its set had it
+  still verify for up to five minutes. Now `max-age` is the time (less the response's
+  `Age`), `no-store` and `no-cache` mean the set is fetched for each assertion, and
+  five minutes stays the longest, and the time when the response says nothing. A
+  response with `Expires` and no `max-age` isn't kept (the time isn't worked out). A
+  client's server that answers `no-store` is now asked for its keys at every token
+  request of that client's: one that should be asked less says `max-age`.
+
 ### Changed
 - **The token endpoint has a crate of its own, `sazare-authz`** (the first step of the
   authorization server, design/smart-authorization.md): what answers `/token` for SMART
