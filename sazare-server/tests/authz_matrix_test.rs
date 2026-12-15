@@ -28,6 +28,9 @@
 //! - A chained or `_has` parameter searches the type it goes through: it
 //!   needs that type's `s` (403 without), and finds through it only what the
 //!   token sees of that type.
+//! - A PATCH reads the resource it changes (its operations depend on what is
+//!   stored, and it answers with the whole resource): it needs `r` as well
+//!   as `u` (403 without, whatever the target).
 //! - A PUT that creates (nothing stored under the id) is a create: it needs
 //!   the `c` permission too.
 //! - No credentials: 401.
@@ -255,6 +258,10 @@ fn expected(tok: &Token, case: &Case) -> Option<u16> {
     // A read of a resource (not of a version, a history or an operation).
     let read = case.method == reqwest::Method::GET && case.perm == 'r' && case.path == format!("/{}/{}", case.rt, case.path.rsplit('/').next().unwrap_or(""));
     let Some(r) = reach_for(scopes, case.rt, case.perm, read) else { return Some(403) };
+    // A patch reads what it changes (and answers with it): `r` as well as `u`.
+    if case.method == reqwest::Method::PATCH && reach_for(scopes, case.rt, 'r', true).is_none() {
+        return Some(403);
+    }
     if r == Reach::All {
         // A PUT where nothing is stored creates: that needs a `c` reaching
         // every resource too. One from patient/ scopes only: as a patient

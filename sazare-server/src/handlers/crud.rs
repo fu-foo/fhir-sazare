@@ -526,6 +526,23 @@ pub(crate) async fn patch_by_id(
             ))),
         ));
     }
+    // A patch reads what it changes: its operations depend on the stored
+    // content (a `test` succeeds or fails by a value, a `copy` moves one),
+    // and the answer is the whole resource. So it takes `r` as well as `u`
+    // (a token with `u` alone read any resource by patching it), decided by
+    // the type before any resource is looked up.
+    if let Some(user) = &auth_user
+        && user.reach(&state.search_param_registry, &resource_type, 'r').is_none()
+    {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!(OperationOutcome::forbidden(format!(
+                "A PATCH is applied to the resource as stored and answers with it, so it reads it: it needs the 'r' \
+                 permission as well as 'u'. {}",
+                crate::auth::insufficient_reach(user, &state.search_param_registry, &resource_type, 'r')
+            )))),
+        ));
+    }
     // Index and store writes happen under the write gate (shared), so an index
     // switch never finds a write between its two steps. Taken once the body
     // is in: a slow upload must not hold up a switch (or, behind a waiting
@@ -565,6 +582,9 @@ pub(crate) async fn patch_by_id(
 
         // Compartment check on existing resource
         check_compartment_target(auth_user.as_ref(), &state.compartment_def, &resource_type, &resource, 'u')?;
+        // And it is one the caller may read: outside what its `r` reaches (a
+        // scope's query) it is not there, as for a read.
+        check_read(&state, auth_user.as_ref(), &resource_type, &resource)?;
 
         // If-Match check
         let if_match = headers

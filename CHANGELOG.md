@@ -59,6 +59,15 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   accept JWTs (`auth.jwt`) with `patient/` scopes and hold resources of those types,
   since 0.1.0. Upgrading is recommended for such servers. Found comparing the list with
   R4's definition, after the two above.
+- **A token that may update a type, and not read it, read it by PATCH.** A JSON Patch
+  is applied to the resource as stored: a `test` operation succeeds or fails by a stored
+  value, and the answer to a PATCH is the whole resource. The request took `u` alone,
+  so a token with `user/Observation.u` and no `r` (a client meant only to write) got
+  any Observation back by patching it with a `test` that holds, or learned a value from
+  whether one did. Now a PATCH takes `r` too, and a resource the token's `r` doesn't
+  reach is not there for it. Affected: servers that accept JWTs (`auth.jwt`) with a
+  scope that updates a type without reading it (SMART v2's `u` without `r`; v1's
+  `.write` without `.read`), since 0.1.0.
 - **A token with a scope for Subscription was sent resources it couldn't read.** A
   Subscription's criteria name a type (`Observation?status=final`), and each resource
   written that matches is sent to its rest-hook endpoint, whole when it asks for a
@@ -78,6 +87,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   after the chained parameters above.
 
 ### Behavior changes
+- **A PATCH needs the `r` permission as well as `u`** (Security, above): with `u` alone
+  it is a 403 saying so, where it was applied. A PUT needs `u` alone, as before: it
+  sends the whole content and is answered with what it sent.
 - **Appointment, AppointmentResponse, AuditEvent, ClaimResponse, Group and Schedule are
   in the patient compartment** (Security, above). With a `patient/` scope: another
   patient's is a 404 to read and left out of searches, as an Observation is; the

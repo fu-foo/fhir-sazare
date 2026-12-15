@@ -1464,3 +1464,68 @@ async fn a_patients_search_of_a_type_new_to_the_compartment_on_an_older_index() 
     let (status, _) = c.get("/Patient?_has:Appointment:actor:status=booked", &p1).await;
     assert_eq!(status, 503);
 }
+
+/// A PATCH reads what it changes: a `test` operation succeeds or fails by a
+/// stored value, and the answer is the whole resource. With `u` alone a
+/// token read any resource of the type that way, and one whose `r` is
+/// narrowed by a query read what the query leaves out. It takes `r` too.
+#[tokio::test]
+async fn a_patch_takes_the_read_permission_too() {
+    let (c, _t, _d) = two_patients().await;
+    let lab = json!({"resourceType": "Observation", "id": "lab", "status": "final", "code": {"text": "secret"},
+                     "category": [{"coding": [{"code": "laboratory"}]}], "subject": {"reference": "Patient/p1"}});
+    assert_eq!(c.put("/Observation/lab", ADMIN_KEY, lab).await, 201);
+    let patch = |scopes: &'static str, patient: Option<&'static str>, path: &'static str, ops: Value| {
+        let c = &c;
+        async move {
+            let r = c.http.patch(format!("{}{path}", c.base)).bearer_auth(jwt(scopes, patient))
+                .header("Content-Type", "application/json-patch+json").body(ops.to_string()).send().await.unwrap();
+            (r.status().as_u16(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let probe = |value: &str| json!([{"op": "test", "path": "/code/text", "value": value}]);
+    let says = |b: &Value| b["issue"][0]["diagnostics"].as_str().unwrap_or_default().to_string();
+
+    // `u` without `r`: refused whatever the operations and the target, with
+    // nothing of the resource in the answer, by id and by criteria.
+    for scopes in ["user/Observation.u", "user/Observation.cud", "user/Observation.us", "user/*.write", "system/*.u"] {
+        for (path, ops) in [
+            ("/Observation/o-p2", probe("x")),
+            ("/Observation/o-p2", probe("no")),
+            ("/Observation/o-p2", json!([{"op": "replace", "path": "/status", "value": "amended"}])),
+            ("/Observation/missing", probe("x")),
+            ("/Observation?_id=o-p2", probe("x")),
+        ] {
+            if path.contains('?') && !scopes.contains(".us") {
+                continue; // criteria search: without `s` that is refused for itself
+            }
+            let (status, b) = patch(scopes, None, path, ops).await;
+            assert!(status == 403 && says(&b).contains("needs the 'r' permission as well as 'u'"), "[{scopes}] {path}: {status} {b}");
+            assert!(b.get("code").is_none() && !b.to_string().contains("\"x\""), "[{scopes}] {path}: {b}");
+        }
+    }
+    // Nothing was changed by them.
+    assert_eq!(c.get("/Observation/o-p2", ADMIN_KEY).await.1["status"], "final");
+
+    // With `r`: applied, and answered with the resource.
+    let (status, b) = patch("user/Observation.ru", None, "/Observation/o-p2", json!([{"op": "replace", "path": "/status", "value": "amended"}])).await;
+    assert_eq!((status, &b["status"]), (200, &json!("amended")), "{b}");
+    let (status, _) = patch("user/Observation.read user/Observation.write", None, "/Observation/o-p2", probe("x")).await;
+    assert_eq!(status, 200);
+    let (status, _) = patch("patient/Observation.cruds", Some("p2"), "/Observation/o-p2", probe("x")).await;
+    assert_eq!(status, 200);
+
+    // `r` narrowed by a query: what it reaches is patched; what it leaves
+    // out is not there, whether the `test` would hold or not.
+    let narrowed = "user/Observation.u user/Observation.rs?category=laboratory";
+    let (status, b) = patch(narrowed, None, "/Observation/lab", probe("secret")).await;
+    assert_eq!((status, &b["id"]), (200, &json!("lab")), "{b}");
+    for value in ["x", "no"] {
+        let (status, b) = patch(narrowed, None, "/Observation/o-p1", probe(value)).await;
+        assert_eq!(status, 404, "outside the query, test for {value}: {b}");
+        assert!(b.get("code").is_none(), "{b}");
+    }
+    let (status, _) = patch(narrowed, None, "/Observation/missing", probe("x")).await;
+    assert_eq!(status, 404);
+    assert_eq!(c.get("/Observation/o-p1", ADMIN_KEY).await.1["status"], "final");
+}
