@@ -1,0 +1,354 @@
+//! The authorization code, and the token it is exchanged for
+//! (design/smart-authorization.md, §5.4): a code is 256 random bits, kept
+//! as its hash for a minute, for one use, bound to the app, its
+//! `redirect_uri`, the PKCE challenge, the user, the scopes consented to and
+//! the patient. `POST /token` with `authorization_code` gives a public app
+//! its access token. No route uses this yet.
+
+use crate::authorize::pkce_matches;
+use crate::session::{random_id, same};
+use crate::token::oauth_error;
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Json, Response};
+use jsonwebtoken::{Algorithm, EncodingKey, Header};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::Digest;
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+/// How long a code may be exchanged, in seconds.
+pub const CODE_LIFE_SECS: u64 = 60;
+/// How long a code shown once is remembered, to know it when it is shown
+/// again: as long as the longest access token made from it lives.
+pub const CODE_REMEMBERED_SECS: u64 = crate::token::TOKEN_LIFE_MAX;
+/// The codes kept at most; one more drops the oldest.
+pub const MAX_CODES: usize = 10_000;
+
+/// What a user consented to: what a code stands for and a token carries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Grant {
+    /// The grant's own id (for the audit log, and to revoke by).
+    pub id: String,
+    pub client_id: String,
+    pub redirect_uri: String,
+    pub code_challenge: String,
+    /// The user who consented, by name.
+    pub user: String,
+    /// Who that is in FHIR (`Patient/x`, `Practitioner/y`).
+    pub fhir_user: String,
+    /// The scopes consented to.
+    pub scopes: Vec<String>,
+    /// The patient in context, when the grant names one.
+    pub patient: Option<String>,
+}
+
+/// Why a code is not exchanged. Each is `invalid_grant` to the app: which
+/// one is for the log and for what the server does next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// No such code, or its minute has passed.
+    Unknown,
+    /// The code was shown before. The grant it made is to be revoked: the
+    /// code was copied, and one of the two that showed it isn't the app.
+    Reused { grant_id: String },
+    /// Not the app, the `redirect_uri` or the verifier the code is bound
+    /// to. The code is used up by this.
+    NotBound,
+}
+
+struct Kept {
+    grant: Grant,
+    issued: u64,
+    used: bool,
+}
+
+/// The codes issued, by the SHA-256 of each: a code itself is never kept.
+#[derive(Default)]
+pub struct Codes {
+    codes: Mutex<HashMap<[u8; 32], Kept>>,
+}
+
+fn hash(code: &str) -> [u8; 32] {
+    sha2::Sha256::digest(code.as_bytes()).into()
+}
+
+impl Codes {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A code for this grant, issued at `now`.
+    pub fn issue(&self, grant: Grant, now: u64) -> String {
+        let mut codes = self.codes.lock().unwrap();
+        codes.retain(|_, k| now < k.issued + if k.used { CODE_REMEMBERED_SECS } else { CODE_LIFE_SECS });
+        while codes.len() >= MAX_CODES {
+            let Some(oldest) = codes.iter().min_by_key(|(_, k)| k.issued).map(|(h, _)| *h) else { break };
+            codes.remove(&oldest);
+        }
+        let code = random_id();
+        codes.insert(hash(&code), Kept { grant, issued: now, used: false });
+        code
+    }
+
+    /// Exchange a code: the grant it stands for, once, to the app it was
+    /// made for, at the `redirect_uri` of its request, with the verifier its
+    /// challenge was made from. Showing a code uses it up, whatever comes of
+    /// it.
+    pub fn redeem(&self, code: &str, client_id: &str, redirect_uri: &str, code_verifier: &str, now: u64) -> Result<Grant, Refused> {
+        let mut codes = self.codes.lock().unwrap();
+        let Some(kept) = codes.get_mut(&hash(code)) else { return Err(Refused::Unknown) };
+        if kept.used {
+            return match now < kept.issued + CODE_REMEMBERED_SECS {
+                true => Err(Refused::Reused { grant_id: kept.grant.id.clone() }),
+                false => Err(Refused::Unknown),
+            };
+        }
+        if now >= kept.issued + CODE_LIFE_SECS {
+            return Err(Refused::Unknown);
+        }
+        kept.used = true;
+        let bound = same(&kept.grant.client_id, client_id)
+            & same(&kept.grant.redirect_uri, redirect_uri)
+            & pkce_matches(&kept.grant.code_challenge, code_verifier);
+        if !bound {
+            return Err(Refused::NotBound);
+        }
+        Ok(kept.grant.clone())
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.codes.lock().unwrap().len()
+    }
+}
+
+/// The form of `POST /token` for `grant_type=authorization_code`.
+#[derive(Debug, Default, Deserialize)]
+pub struct CodeRequest {
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub redirect_uri: Option<String>,
+    #[serde(default)]
+    pub code_verifier: Option<String>,
+    #[serde(default)]
+    pub client_id: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Claims<'a> {
+    iss: &'a str,
+    sub: &'a str,
+    aud: &'a str,
+    scope: &'a str,
+    client_id: &'a str,
+    #[serde(rename = "fhirUser")]
+    fhir_user: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    patient: Option<&'a str>,
+    /// The grant's id.
+    grant: &'a str,
+    iat: u64,
+    exp: u64,
+}
+
+/// What the token endpoint works with for a code: the settings the server
+/// hands over, and the codes.
+pub struct CodeExchange<'a> {
+    /// The `client_id`s of the public apps: the ones that authenticate with
+    /// PKCE alone, by naming themselves.
+    pub public_apps: &'a [&'a str],
+    /// `auth.jwt.secret`: what an access token is signed with.
+    pub secret: &'a str,
+    /// `auth.jwt.issuer`: an access token's `iss`.
+    pub issuer: &'a str,
+    /// `auth.jwt.audience`: an access token's `aud`.
+    pub audience: &'a str,
+    /// `auth.smart.token_ttl_secs`.
+    pub token_ttl_secs: Option<u64>,
+    pub codes: &'a Codes,
+}
+
+/// What the exchange came to, beside the answer: for the audit log, and to
+/// revoke by.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Exchanged {
+    /// A token was issued for this grant.
+    Issued(Grant),
+    /// A code was shown a second time: this grant is to be revoked.
+    Reused { grant_id: String },
+    /// Refused otherwise.
+    Refused,
+}
+
+impl CodeExchange<'_> {
+    /// `POST /token`, `grant_type=authorization_code`, for a public app.
+    pub fn token(&self, req: &CodeRequest, now: u64) -> (Response, Exchanged) {
+        let refused = |status, error: &str, description: &str| (no_store(oauth_error(status, error, description)), Exchanged::Refused);
+        let field = |value: &Option<String>| value.as_deref().filter(|v| !v.is_empty()).map(str::to_string);
+        let (Some(code), Some(redirect_uri), Some(code_verifier)) = (field(&req.code), field(&req.redirect_uri), field(&req.code_verifier))
+        else {
+            return refused(StatusCode::BAD_REQUEST, "invalid_request", "code, redirect_uri and code_verifier are required");
+        };
+        // A public app names itself; nothing else of it can be checked here,
+        // and the code's binding to the verifier is what stands in for it.
+        let Some(client_id) = field(&req.client_id) else {
+            return refused(StatusCode::BAD_REQUEST, "invalid_request", "client_id is required of a public app");
+        };
+        if !self.public_apps.contains(&client_id.as_str()) {
+            return refused(StatusCode::UNAUTHORIZED, "invalid_client", "not a public app registered with this server");
+        }
+        let grant = match self.codes.redeem(&code, &client_id, &redirect_uri, &code_verifier, now) {
+            Ok(grant) => grant,
+            Err(Refused::Reused { grant_id }) => {
+                let answer = oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "the code is not valid");
+                return (no_store(answer), Exchanged::Reused { grant_id });
+            }
+            // One answer for a code unknown, expired, or not this app's.
+            Err(Refused::Unknown | Refused::NotBound) => return refused(StatusCode::BAD_REQUEST, "invalid_grant", "the code is not valid"),
+        };
+        let ttl = self.token_ttl_secs.unwrap_or(crate::token::TOKEN_LIFE_DEFAULT).min(crate::token::TOKEN_LIFE_MAX);
+        let scope = grant.scopes.join(" ");
+        let claims = Claims {
+            iss: self.issuer,
+            sub: &grant.user,
+            aud: self.audience,
+            scope: &scope,
+            client_id: &grant.client_id,
+            fhir_user: &grant.fhir_user,
+            patient: grant.patient.as_deref(),
+            grant: &grant.id,
+            iat: now,
+            exp: now + ttl,
+        };
+        let access_token = match jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &EncodingKey::from_secret(self.secret.as_bytes())) {
+            Ok(token) => token,
+            Err(_) => return refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the token could not be signed"),
+        };
+        let mut body = json!({"access_token": access_token, "token_type": "Bearer", "expires_in": ttl, "scope": scope});
+        if let Some(patient) = &grant.patient {
+            body["patient"] = json!(patient);
+        }
+        (no_store(Json(body).into_response()), Exchanged::Issued(grant))
+    }
+}
+
+/// The answer, not to be kept by anything between (RFC 6749 §5.1).
+fn no_store(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    headers.insert(header::PRAGMA, header::HeaderValue::from_static("no-cache"));
+    response
+}
+
+/// Where the browser is sent with a code: the request's `redirect_uri`,
+/// what its query already has kept, with `code` and the `state` exactly as
+/// the request had it.
+pub fn code_location(redirect_uri: &str, code: &str, state: &str) -> Option<String> {
+    let mut url = url::Url::parse(redirect_uri).ok()?;
+    url.query_pairs_mut().append_pair("code", code).append_pair("state", state);
+    Some(url.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// RFC 7636, Appendix B.
+    const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+    const CALLBACK: &str = "https://app.example/cb";
+
+    fn grant(id: &str) -> Grant {
+        Grant {
+            id: id.into(),
+            client_id: "app".into(),
+            redirect_uri: CALLBACK.into(),
+            code_challenge: CHALLENGE.into(),
+            user: "amy".into(),
+            fhir_user: "Patient/amy".into(),
+            scopes: vec!["launch/patient".into(), "patient/Observation.rs".into()],
+            patient: Some("amy".into()),
+        }
+    }
+
+    /// A stolen authorization code used by another app or twice (§7).
+    #[test]
+    fn a_code_is_for_its_app_address_and_verifier_once_for_a_minute() {
+        let codes = Codes::new();
+        // The exchange it was made for.
+        let code = codes.issue(grant("g1"), 100);
+        assert_eq!(code.len(), 43);
+        assert_eq!(codes.redeem(&code, "app", CALLBACK, VERIFIER, 100 + CODE_LIFE_SECS - 1), Ok(grant("g1")));
+        // Shown again: refused, and the grant named, as long as a token of
+        // it may live; then it is no code at all.
+        assert_eq!(codes.redeem(&code, "app", CALLBACK, VERIFIER, 101), Err(Refused::Reused { grant_id: "g1".into() }));
+        assert_eq!(codes.redeem(&code, "other", "x", "y", 100 + CODE_REMEMBERED_SECS - 1), Err(Refused::Reused { grant_id: "g1".into() }));
+        assert_eq!(codes.redeem(&code, "app", CALLBACK, VERIFIER, 100 + CODE_REMEMBERED_SECS), Err(Refused::Unknown));
+
+        // Each thing it is bound to: another one uses the code up.
+        let other_verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXl";
+        for (what, client, uri, verifier) in [
+            ("another app", "other", CALLBACK, VERIFIER),
+            ("another address", "app", "https://app.example/cb2", VERIFIER),
+            ("another verifier", "app", CALLBACK, other_verifier),
+            ("the challenge as the verifier", "app", CALLBACK, CHALLENGE),
+            ("no verifier", "app", CALLBACK, ""),
+            ("nothing right", "", "", ""),
+        ] {
+            let code = codes.issue(grant("g2"), 200);
+            assert_eq!(codes.redeem(&code, client, uri, verifier, 201), Err(Refused::NotBound), "{what}");
+            assert_eq!(codes.redeem(&code, "app", CALLBACK, VERIFIER, 202), Err(Refused::Reused { grant_id: "g2".into() }), "{what}: then the app");
+        }
+        // Its minute over, unused: no code.
+        let code = codes.issue(grant("g3"), 300);
+        assert_eq!(codes.redeem(&code, "app", CALLBACK, VERIFIER, 300 + CODE_LIFE_SECS), Err(Refused::Unknown));
+        // Not a code, and a code with one character changed.
+        let code = codes.issue(grant("g4"), 400);
+        let mut changed = code.clone().into_bytes();
+        changed[0] = if changed[0] == b'A' { b'B' } else { b'A' };
+        for not in ["", "x", &String::from_utf8(changed).unwrap(), &code[..42]] {
+            assert_eq!(codes.redeem(not, "app", CALLBACK, VERIFIER, 401), Err(Refused::Unknown), "`{not}`");
+        }
+        assert_eq!(codes.redeem(&code, "app", CALLBACK, VERIFIER, 401), Ok(grant("g4")), "untouched by those");
+    }
+
+    /// The code itself is not kept, and the table is bounded and swept.
+    #[test]
+    fn codes_are_kept_as_hashes_and_the_table_is_bounded() {
+        let codes = Codes::new();
+        let code = codes.issue(grant("g1"), 0);
+        {
+            let kept = codes.codes.lock().unwrap();
+            assert!(kept.contains_key(&hash(&code)));
+            assert!(!kept.keys().any(|k| k.as_slice() == code.as_bytes()));
+        }
+        let first = codes.issue(grant("first"), 1);
+        for i in 2..MAX_CODES {
+            codes.issue(grant("g"), 1 + (i as u64 % 2));
+        }
+        assert_eq!(codes.len(), MAX_CODES);
+        codes.issue(grant("one-more"), 2);
+        assert_eq!(codes.len(), MAX_CODES, "the oldest went");
+        assert_eq!(codes.redeem(&code, "app", CALLBACK, VERIFIER, 2), Err(Refused::Unknown));
+        assert_eq!(codes.redeem(&first, "app", CALLBACK, VERIFIER, 2), Ok(grant("first")));
+        // A minute on, the unused ones are swept; the used one is kept to be
+        // known again.
+        codes.issue(grant("later"), 2 + CODE_LIFE_SECS);
+        assert_eq!(codes.len(), 2);
+        assert_eq!(codes.redeem(&first, "app", CALLBACK, VERIFIER, 2 + CODE_LIFE_SECS), Err(Refused::Reused { grant_id: "first".into() }));
+    }
+
+    #[test]
+    fn the_code_goes_back_at_the_address_with_the_state_exact() {
+        let state = "a b&c=d#e%20f+g/日本";
+        let location = code_location("https://app.example/cb?tenant=1", "the-code", state).unwrap();
+        assert!(location.starts_with("https://app.example/cb?tenant=1&code=the-code&state="), "{location}");
+        let url = url::Url::parse(&location).unwrap();
+        let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+        assert_eq!(pairs, [("tenant".into(), "1".into()), ("code".into(), "the-code".into()), ("state".into(), state.into())]);
+        assert_eq!(url.fragment(), None);
+        assert_eq!(code_location("not a url", "c", "s"), None);
+    }
+}

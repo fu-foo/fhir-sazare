@@ -735,7 +735,18 @@ them in the crate, each part with its tests and no way in from outside:
    listed for an app or not: only `launch/patient` is granted beside resource scopes.
    The crate reads a scope itself (it can't name the server); a test in the server
    holds the two readings to the same answer on every scope made of a set of parts.
-   Left: consent, the code, `/token`.
+   **Done, the rest** (`consent`, `code`, the consent page): what a user is offered
+   (within the app's list and the user's kind; a patient user their own record alone),
+   a consent post held to what was offered (a scope or a patient that wasn't: refused;
+   a patient's scope with no patient picked: the page again; nothing ticked: denied);
+   the code, 256 bits kept as its SHA-256 for a minute, used up by being shown whatever
+   comes of it, and known for an hour after so a second showing names the grant to
+   revoke; `/token` for a public app, which names itself (`client_id`) and is held to
+   the code's binding, answering `access_token`, `token_type: Bearer`, `expires_in`,
+   `scope` and `patient`, not to be stored. The token is HS256 with `auth.jwt.secret`
+   (§12.3) and carries `sub` (the user), `scope`, `patient`, `fhirUser`, `client_id`
+   and the grant's id. Revoking a grant has nothing to act on until A3's refresh
+   tokens: the exchange reports the grant, and part 4 logs it.
 4. The settings (§9) with what start refuses (`apps.dir` among it), the routes, the
    `Directory` the server implements, the well-known document's authorization endpoint,
    the rows of the table, the README, and Inferno's Standalone Launch in CI.
