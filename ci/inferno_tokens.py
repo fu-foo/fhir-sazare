@@ -4,6 +4,8 @@ without a browser (design/smart-authorization.md, milestone 0).
 
   ci/inferno_tokens.py prepare KIT_DIR SECRET URL ISSUER OUT_DIR SUITE  -> OUT_DIR/tokens.yaml
   ci/inferno_tokens.py check RESULTS_JSON SUITE
+  ci/inferno_tokens.py prepare-backend URL CLIENT_ID SCOPE OUT_DIR      -> OUT_DIR/backend.yaml
+  ci/inferno_tokens.py check-backend RESULTS_JSON
 
 The other Inferno job (inferno.yml) runs the US Core FHIR API group against a
 server with auth off, over plain HTTP. This one runs, in one Inferno session
@@ -39,6 +41,19 @@ resources the scope does cover (the design, section 6.1) is asked for by
 sazare's own tests, not by the kit. Exit 0 when all is so; 2 when the only tests not as expected are errors
 (the HL7 validator sometimes errs while it is still loading packages, and the
 workflow runs the script once more); 1 otherwise.
+
+`prepare-backend` and `check-backend` (milestone B): the SMART App Launch
+kit's own STU2.2 suite, its Backend Services group, against the same server
+(the US Core kit brings that kit along, at the version its Gemfile.lock has).
+This one needs no token made here: Inferno is the client, registered in
+sazare's configuration with the JWKS Inferno serves, and asks `/token` itself.
+BACKEND lists what each test of the group must end as. The discovery tests
+that ask for an authorization endpoint fail until the milestones that add one,
+each for the reason listed; the six of the authorization part pass, and are
+what A1 is compared with when the token endpoint moves into its crate. (The
+kit's "invalid JWT" test sends another assertion type, as the test before it
+does, and no invalid JWT: sazare's own test sends thirteen,
+smart_requirements_test.rs.)
 """
 import base64
 import collections
@@ -88,6 +103,33 @@ ON_NOTHING = {
     "Observation_patient_code_granular_scope_search_test",
     "Observation_patient_code_date_granular_scope_search_test",
 }
+
+
+# The SMART kit's Backend Services group (suite smart_stu2_2, group 3): each
+# test by the end of its id, and how it must end: "pass", or the message it
+# fails with.
+BACKEND_SUITE = "smart_stu2_2"
+BACKEND = {
+    # Discovery.
+    "well_known_endpoint": "pass",
+    # No authorization endpoint, no PKCE: sazare issues tokens to backend
+    # clients only (README, SMART). Until milestone A2.
+    "well_known_capabilities_stu2": r"Well-known configuration does not include `authorization_endpoint`",
+    "smart_cors_well_known_endpoint": "pass",
+    "smart_cors_metadata_request": "pass",
+    # Authorization.
+    "smart_backend_services_token_tls_version": "pass",
+    "smart_backend_services_invalid_grant_type": "pass",
+    "smart_backend_services_invalid_client_assertion": "pass",
+    "smart_backend_services_invalid_jwt": "pass",
+    "smart_backend_services_auth_request_success": "pass",
+    "smart_backend_services_auth_response_body": "pass",
+}
+# The tests that make no request of their own: the TLS test connects by
+# itself and says what it found in its messages, and the last reads the
+# response the one before it got. Every other test that passes has asked the
+# server something, or it passed on nothing.
+BACKEND_NO_REQUEST = {"smart_backend_services_token_tls_version", "smart_backend_services_auth_response_body"}
 
 
 def b64(data):
@@ -149,6 +191,70 @@ def prepare(kit, secret, url, issuer, out, suite):
         json.dump(script, f, indent=1)
     print("granular 1:", " ".join(g1))
     print("granular 2:", " ".join(g2))
+
+
+def prepare_backend(url, client_id, scope, out):
+    # Group 3 of the suite is Backend Services (1 Standalone Launch, 2 EHR
+    # Launch, 4 Token Introspection); `check-backend` reads the tests by their
+    # ids, so another group run by a renumbering isn't taken for it.
+    script = {
+        "sessions": [{"suite": BACKEND_SUITE}],
+        "steps": [
+            {"status": "created", "start_run": {"runnable": "3", "inputs": {
+                "url": url,
+                "backend_services_smart_auth_info": {
+                    "auth_type": "backend_services", "use_discovery": "true",
+                    "client_id": client_id, "requested_scopes": scope, "encryption_algorithm": "RS384"}}},
+             "timeout": 600},
+            {"status": "done", "last_completed": "3", "action": "END_SCRIPT"},
+        ],
+    }
+    with open(f"{out}/backend.yaml", "w") as f:
+        json.dump(script, f, indent=1)
+
+
+def check_backend(path):
+    tests = [r for r in json.load(open(path)) if r.get("test_id")]
+    wrong, errors_only, seen = [], True, collections.Counter()
+    for t in tests:
+        name = t["test_id"].rsplit("-", 1)[1]
+        said = (t.get("result_message") or "").replace("\n", " ")
+        seen[name] += 1
+        expected = BACKEND.get(name)
+        if not t["test_id"].startswith(f"{BACKEND_SUITE}-smart_backend_services-") or expected is None:
+            wrong.append(f"{t['result']} {t['test_id']}: not a test of the Backend Services group listed in BACKEND")
+            errors_only = False
+        elif expected == "pass" and t["result"] != "pass":
+            wrong.append(f"{t['result']} {name}: {said[:300]}")
+            errors_only &= t["result"] == "error"
+        elif expected != "pass" and t["result"] != "fail":
+            wrong.append(f"{t['result']} {name} (listed as failing: a stale entry, or an error)")
+            errors_only &= t["result"] == "error"
+        elif expected != "pass" and not re.fullmatch(expected, said):
+            wrong.append(f"fail {name}: {said[:300]} (not the reason listed)")
+            errors_only = False
+        elif expected == "pass":
+            requests = t.get("requests") or []
+            if isinstance(requests, str):
+                requests = json.loads(requests)
+            asked = len(requests) if name not in BACKEND_NO_REQUEST else len(t.get("messages") or t.get("inputs") or [])
+            if not asked:
+                wrong.append(f"pass {name}: it asked the server nothing")
+                errors_only = False
+    for name in BACKEND:
+        if seen[name] != 1:
+            wrong.append(f"{name}: {seen[name]} tests of this name in the results, not one")
+            errors_only = False
+    counts = collections.Counter(t["result"] for t in tests)
+    listed = sum(1 for v in BACKEND.values() if v != "pass")
+    print(f"SMART STU2.2 Backend Services group, Inferno as the client: {len(tests)} tests, {dict(counts)} "
+          f"({listed} listed as failing until an authorization endpoint)")
+    for w in wrong:
+        print(w)
+    if wrong:
+        print(f"{len(wrong)} not as expected")
+        sys.exit(2 if errors_only else 1)
+    print("Each as expected.")
 
 
 def check(path, suite):
@@ -226,5 +332,9 @@ if __name__ == "__main__":
         prepare(*sys.argv[2:8])
     elif len(sys.argv) == 4 and sys.argv[1] == "check":
         check(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) == 6 and sys.argv[1] == "prepare-backend":
+        prepare_backend(*sys.argv[2:6])
+    elif len(sys.argv) == 3 and sys.argv[1] == "check-backend":
+        check_backend(sys.argv[2])
     else:
         sys.exit(__doc__)

@@ -549,7 +549,7 @@ Not settings: PKCE, the code's life, rotation, the pages' headers, consent every
   a browser runs in CI for it is decided at A2, when there are pages.
 - **Both kits.** The US Core suite (v7, v8; SMART 2.0 and 2.2 options), and the SMART
   App Launch kit's own STU2.2 suite, which also has groups the US Core suite leaves
-  out: Backend Services (already sazare's, never run against Inferno) and token
+  out: Backend Services (run against today's server since milestone B) and token
   introspection.
 - **The requirements table** (§3), the **threat tests** (§7), the **differential tests**
   and the **path list** (§6.1), the well-known document against the behaviour (§6.2).
@@ -566,7 +566,7 @@ names the Inferno groups it turns green and the rows of the table it meets.
 |---|---|---|
 | S | A `patient/` grant writes a resource that names no patient but its own, anywhere in it (#238, then #243: holes of today's, found by the reviews) | (sazare's tests) |
 | 0 | The requirements table (#241), each row with its milestone or why it isn't asked of sazare; #235 made a real job, over TLS (#242: FHIR API group and the granular groups with CI's tokens, expected to fail) | the job runs |
-| G1 | The grant as a list of terms; granular scopes for read and search; the differential tests grown to them; the reader of Inferno's results the table's `inferno` answers stand on (the reader of test results came with B) | Granular Scopes 1 and 2, FHIR API parts, with CI's tokens |
+| G1 | The grant as a list of terms; granular scopes for read and search; the differential tests grown to them; (the readers of test results and of Inferno's results, which the table's `test` and `inferno` answers stand on, came with B) | Granular Scopes 1 and 2, FHIR API parts, with CI's tokens |
 | B | Before the crate: the rows today's code already meets (an expired token and a wrong `aud` refused; Backend Services; asymmetric client authentication) answered by tests and in the ratchet; the SMART kit's Backend Services group run against today's server, as the base A1 is compared with | the SMART kit's Backend Services group |
 | G2 | Granular scopes: every other path of §6.1 | (sazare's tests) |
 | A1 | The crate; Backend Services moved in; keys, `/jwks`, the well-known documents; `/apps/` on its own port | discovery; the SMART kit's Backend Services group |
@@ -626,8 +626,17 @@ where each is done, not carried over as it is:
 Left `planned` without a finding: what is the operator's act and not a request's
 (#240 a client pre-authorized, #316 assigned its `client_id`, #305 the registered keys
 kept from corruption: all `auth.smart.backend_clients` in the configuration file), #247
-(when a token is required at all), #249 (the sum of the rows above), and TLS (#231,
-US Core #564), which an Inferno test answers once Inferno's results are read.
+(when a token is required at all), and #249 (the sum of the rows above).
+
+**B's second part.** The SMART kit's Backend Services group runs in the tokens job
+(Inferno as the client, registered by the JWKS it serves, asking `/token` over TLS):
+nine of its ten tests pass, and the tenth fails as listed, for the authorization
+endpoint the well-known document doesn't have until A2. That is the base A1 is
+compared with. The table reads Inferno's results (`inferno <test id>`, the test in a
+run's results once, passed), and the two TLS rows (#231, US Core #564) are answered by
+the kits' TLS tests, of a sazare served by its own `server.tls` (§12.5 for one behind
+a proxy). The kit's "invalid JWT" test sends no invalid JWT (it repeats the wrong
+assertion type of the test before it); sazare's own test is what sends them.
 
 ## 12. Decisions
 

@@ -4,7 +4,7 @@ row, and how sazare meets each: ci/smart_requirements.tsv
 (design/smart-authorization.md, section 3).
 
   ci/smart_requirements.py generate SMART_CSV US_CORE_CSV
-  ci/smart_requirements.py check [--well-known FILE] [--tests FILE]
+  ci/smart_requirements.py check [--well-known FILE] [--tests FILE] [--inferno FILE]...
 
 The rows are the Inferno kits' own requirement lists (the URLs and the pinned
 releases are in ci/regenerate.sh), which `generate` reads:
@@ -27,7 +27,9 @@ An answer is one of
   n/a capability <name>: <why>  has this field, or lists this capability
   operator <README heading>     asked of whoever runs the server (an organization's
                                 duty, a machine's clock), under that README heading
-  inferno <test id>             an Inferno test holds it
+  inferno <test id>             an Inferno test holds it: the test's whole id
+                                (`smart_stu2_2-smart_backend_services-...`), as
+                                in a run's results
   test <name>                   a sazare test holds it: the name of a test
                                 function, the only one of that name in the
                                 workspace, whose doc comment says so
@@ -61,9 +63,13 @@ An answer is one of
     that a feature leaves out, or that is no test at all (a function without
     `#[test]`) meets nothing. Without it the answers are checked against the
     source alone, and the output says so;
-  - `inferno` answers are refused for now. Nothing reads an Inferno run's
-    results for them yet, and an answer nothing checks is a row met in name
-    only; the reader comes with the first row that needs one.
+  - an `inferno` answer names a test by its id. With `--inferno FILE` (the
+    results `inferno execute_script` writes; several files, one for each
+    session) the test is in them once and passed. Without it the answer is
+    checked for form alone, and the output says so. A pass is what the kit
+    says, and the kit passes some tests on nothing (ci/inferno_tokens.py,
+    ON_NOTHING): an answer is given only where the test was read and does
+    compare what the row asks.
 """
 import collections
 import csv
@@ -215,8 +221,21 @@ def test_results(path):
     return results
 
 
-def check(well_known, tests):
+def inferno_results(paths):
+    """test id -> the results it had, over the files."""
+    results = collections.defaultdict(list)
+    for path in paths:
+        found = [r for r in json.load(open(path)) if r.get("test_id")]
+        if not found:
+            sys.exit(f"{path}: no test results in it (what `inferno execute_script` writes)")
+        for r in found:
+            results[r["test_id"]].append(r["result"])
+    return results
+
+
+def check(well_known, tests, inferno):
     rows = read_table()
+    ran = inferno_results(inferno) if inferno else None
     declared, places = declared_tests()
     results = test_results(tests) if tests else None
     by_test = collections.defaultdict(list)
@@ -271,7 +290,12 @@ def check(well_known, tests):
                              f"{', '.join(results.get(name) or ['not run'])}, not ok once")
         elif kind == "inferno":
             met.append(i)
-            wrong.append(f"{i}: '{answer}': nothing reads the results an 'inferno' answer stands on yet")
+            test = answer[len("inferno "):]
+            if not re.fullmatch(r"[a-z0-9_]+(-[A-Za-z0-9_]+){2,}", test):
+                wrong.append(f"{i}: '{answer}' is not 'inferno <a test's whole id, suite-group-...-test>'")
+            elif ran is not None and (ran.get(test) or ["not run"]) != ["pass"]:
+                wrong.append(f"{i}: '{answer}': in {', '.join(inferno)} the test is "
+                             f"{', '.join(ran.get(test) or ['not run'])}, not pass once")
         else:
             wrong.append(f"{i}: '{answer}' is not an answer (planned, n/a, operator, test, inferno)")
     if document is not None and not isinstance(document.get("capabilities"), list):
@@ -293,8 +317,9 @@ def check(well_known, tests):
         print(w)
     counts = ", ".join(f"{c} {k}" for k, c in sorted(kinds.items()))
     how = f"compared with {well_known}" if well_known else "form only, no well-known document given"
-    ran = f"each ran and passed in {tests}" if tests else "against the source only, no test results given"
-    print(f"{len(rows)} rows: {counts}. n/a rows: {how}. test rows: {ran}.")
+    passed = f"each ran and passed in {tests}" if tests else "against the source only, no test results given"
+    by_kit = f"each passed in {', '.join(inferno)}" if inferno else "form only, no Inferno results given"
+    print(f"{len(rows)} rows: {counts}. n/a rows: {how}. test rows: {passed}. inferno rows: {by_kit}.")
     if wrong:
         sys.exit(f"{len(wrong)} wrong")
 
@@ -304,9 +329,11 @@ if __name__ == "__main__":
     if len(args) == 3 and args[0] == "generate":
         generate(args[1], args[2])
     elif args[:1] == ["check"] and len(args) % 2 == 1:
-        given = dict(zip(args[1::2], args[2::2]))
-        if set(given) - {"--well-known", "--tests"} or len(given) != len(args) // 2:
+        given = collections.defaultdict(list)
+        for option, value in zip(args[1::2], args[2::2]):
+            given[option].append(value)
+        if set(given) - {"--well-known", "--tests", "--inferno"} or len(given["--well-known"]) > 1 or len(given["--tests"]) > 1:
             sys.exit(__doc__)
-        check(given.get("--well-known"), given.get("--tests"))
+        check((given["--well-known"] or [None])[0], (given["--tests"] or [None])[0], given["--inferno"])
     else:
         sys.exit(__doc__)
