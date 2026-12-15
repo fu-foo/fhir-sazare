@@ -545,7 +545,9 @@ async fn test_smart_backend_services_token_flow() {
     assert_eq!(discovery["grant_types_supported"], json!(["client_credentials"]));
     assert_eq!(discovery["token_endpoint_auth_methods_supported"], json!(["private_key_jwt"]));
     assert_eq!(discovery["scopes_supported"], json!(["system/*.read"]));
-    assert_eq!(discovery["capabilities"], json!(["client-confidential-asymmetric", "permission-v1", "permission-v2"]));
+    // Not `permission-v2`: that is granular scopes (`?category=…`), which
+    // grant nothing here.
+    assert_eq!(discovery["capabilities"], json!(["client-confidential-asymmetric", "permission-v1"]));
     assert!(discovery["token_endpoint_auth_signing_alg_values_supported"].as_array().unwrap().contains(&json!("RS384")), "the alg used above: {discovery}");
     // The CapabilityStatement names no OAuth endpoint (`oauth-uris` needs an
     // authorization endpoint too, and there is none): it names the SMART

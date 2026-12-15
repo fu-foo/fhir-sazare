@@ -141,7 +141,8 @@ based on the actual requests within them"), the row says so.
 Found while reading, a defect of today: the well-known document lists `permission-v2`,
 which conformance.html defines as "support for SMARTv2 granular scope syntax"; sazare
 reads the `cruds` letters and grants nothing to a scope with a query. The README says
-so; the document claims the capability all the same (§12.9).
+so; the document claimed the capability all the same (§12.9; **taken out**, 2026-12-15,
+until G1 makes it true).
 
 ## 4. The shape: one binary, two parts
 
@@ -712,7 +713,7 @@ proposed, and 14 is B's finding:
    (the first proposal; both reviews against), or a sandboxed origin for `/apps/` (it
    would break apps that use storage or call the API as same-origin).
 9. **`permission-v2` today**: take it out of the well-known document now, in a small
-   change of its own, and put it back with G1 (proposed; both for).
+   change of its own, and put it back with G1 (proposed; both for). Done, 2026-12-15.
 10. **SMART 2.0 and 2.2 both in CI** (proposed; both for). The requirements table is
     of SMART 2.2 and US Core 8 alone. If the README is to claim US Core 7 and SMART 2.0
     by more than Inferno's groups passing, their lists need rows too; proposed: the

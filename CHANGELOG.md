@@ -92,6 +92,15 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   exceed 300, the default. A server configured with more than an hour doesn't start
   until the setting is 3600 or less (UPGRADING); its clients ask for a new token when
   theirs expires, as they do today.
+- **`/.well-known/smart-configuration` no longer lists the `permission-v2` capability.**
+  SMART defines it as "support for SMARTv2 granular scope syntax"
+  (`patient/Observation.rs?category=…`), and a scope with a query is not evaluated and
+  grants nothing, as the README has said: the document claimed what the server doesn't
+  do. What is read is unchanged: the v2 letters (`.rs`, `.cruds`) are taken as before,
+  and so are the tokens. A client that decides by the capability whether to ask for v2
+  scopes would now ask for v1 ones (`.read`, `.write`), which are granted as before.
+  The capability comes back when granular scopes are evaluated
+  (design/smart-authorization.md, G1).
 
 ### Changed
 - **The token endpoint has a crate of its own, `sazare-authz`** (the first step of the
