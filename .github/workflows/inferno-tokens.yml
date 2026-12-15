@@ -168,7 +168,10 @@ jobs:
 
       # As in inferno.yml, the first validations of a run sometimes *error*
       # while the HL7 validator is still loading packages: a run whose only
-      # tests not as expected are errors is run once more.
+      # tests not as expected are errors is run once more. So is a run the
+      # runner wrote no results for because the session had execution errors
+      # (it then skips its comparison): that failed the job at once, with no
+      # second run. Twice so fails the job (exit 2).
       - name: FHIR API group with a token, then the FHIR API parts of Granular Scopes 1 and 2
         working-directory: ${{ runner.temp }}/us-core-test-kit
         run: |
@@ -182,8 +185,16 @@ jobs:
             bundle exec inferno execute_script "$out/tokens.yaml" \
               --inferno-base-url http://localhost:4567 --default-poll-timeout 2400 \
               > "$out/script.log" 2>&1 || true
-            # No results written: nothing ran.
-            test -s "$out/tokens_expected.json" || { tail -40 "$out/script.log"; exit 1; }
+            # No results written. When a test of the session *erred* the
+            # runner says so and writes none: as errors alone (2), to be run
+            # once more below. Otherwise nothing ran.
+            if ! test -s "$out/tokens_expected.json"; then
+              tail -40 "$out/script.log"
+              grep -q 'Session contained execution errors' "$out/script.log" || exit 1
+              echo "The session had execution errors, and the runner wrote no results." > "$out/check.txt"
+              status=2
+              return
+            fi
             status=0
             python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" check "$out/tokens_expected.json" "$SUITE" \
               > "$out/check.txt" || status=$?
@@ -218,7 +229,13 @@ jobs:
             bundle exec inferno execute_script "$out/backend.yaml" \
               --inferno-base-url http://localhost:4567 --default-poll-timeout 600 \
               > "$out/backend-script.log" 2>&1 || true
-            test -s "$out/backend_expected.json" || { tail -40 "$out/backend-script.log"; exit 1; }
+            if ! test -s "$out/backend_expected.json"; then
+              tail -40 "$out/backend-script.log"
+              grep -q 'Session contained execution errors' "$out/backend-script.log" || exit 1
+              echo "The session had execution errors, and the runner wrote no results." > "$out/backend-check.txt"
+              status=2
+              return
+            fi
             status=0
             python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" check-backend "$out/backend_expected.json" \
               > "$out/backend-check.txt" || status=$?
