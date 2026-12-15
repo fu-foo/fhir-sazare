@@ -9,18 +9,38 @@ pub struct CompartmentDef {
     membership: HashMap<String, Vec<String>>,
 }
 
+/// R4's Patient compartment: each type with the elements that reference the
+/// Patient (`compartment/patient.tsv`, `generate.py` next to it).
+fn r4_patient_compartment() -> Vec<(&'static str, Vec<&'static str>)> {
+    include_str!("../compartment/patient.tsv")
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            let mut columns = l.split('\t');
+            let resource_type = columns.next().expect("a type");
+            let elements = columns.nth(1).expect("its elements").split(',').filter(|e| !e.is_empty()).collect();
+            (resource_type, elements)
+        })
+        .collect()
+}
+
 impl CompartmentDef {
-    /// Create the standard FHIR R4 Patient compartment definition.
+    /// The FHIR R4 Patient compartment.
     ///
-    /// Covers the resource types in the R4 `patient` CompartmentDefinition that
-    /// link to a Patient through a simple top-level reference (or array of
-    /// references). Types whose only patient linkage is through deeply nested or
-    /// polymorphic paths (e.g. `Appointment.participant.actor`,
-    /// `Group.member.entity`, `AuditEvent.agent.who`) are intentionally omitted —
-    /// listing them with the wrong field would over-deny legitimate access; they
-    /// fall through as "not in compartment". The security-relevant goal is that a
-    /// patient-scoped token cannot read another patient's clinical resources, so
-    /// every common PHI-bearing type that *can* be matched is listed here.
+    /// **Every type R4's `patient` CompartmentDefinition names is in it**:
+    /// the types listed here by hand with the elements written here, and any
+    /// other with the elements R4 gives it (`compartment/patient.tsv`,
+    /// generated from the definition and the search parameters' expressions).
+    /// A type outside the compartment is read by any patient's token, so a
+    /// type missing from a hand-written list is every patient's to read: six
+    /// were (Appointment, AppointmentResponse, AuditEvent, ClaimResponse,
+    /// Group, Schedule: "omitted" as nested or polymorphic), and a patient's
+    /// token read every patient's Appointments. A type can't be left out by
+    /// not being written down any more.
+    ///
+    /// The hand-written elements are narrower than R4's for some types (an
+    /// Observation is its `subject`'s, not its `performer`'s too): what a
+    /// patient's token reaches is the resources about that patient.
     pub fn patient_compartment() -> Self {
         let mut membership = HashMap::new();
 
@@ -98,7 +118,6 @@ impl CompartmentDef {
             vec!["beneficiary".to_string(), "subscriber".to_string()],
         );
         membership.insert("EnrollmentRequest".to_string(), vec!["candidate".to_string()]);
-        membership.insert("SupplyRequest".to_string(), vec!["requester".to_string()]);
         // Nested: the patients a Person links to.
         membership.insert("Person".to_string(), vec!["link.target".to_string()]);
         membership.insert("ResearchSubject".to_string(), vec!["individual".to_string()]);
@@ -108,6 +127,11 @@ impl CompartmentDef {
             "Task".to_string(),
             vec!["for".to_string(), "owner".to_string()],
         );
+
+        // Every other type of R4's Patient compartment, by R4's elements.
+        for (resource_type, elements) in r4_patient_compartment() {
+            membership.entry(resource_type.to_string()).or_insert_with(|| elements.iter().map(|e| e.to_string()).collect());
+        }
 
         // Practitioner, Organization, Medication, Location, Bundle, etc. are
         // outside the Patient compartment (not patient-specific data).
@@ -205,6 +229,80 @@ impl CompartmentDef {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A resource with `reference` at the element path `a.b` (each step an
+    /// array of one, as R4 allows most of them to be).
+    fn with_reference_at(path: &str, reference: &Value) -> Value {
+        path.rsplit('.').fold(reference.clone(), |inner, step| json!({step: [inner]}))
+    }
+
+    /// Every type R4's Patient compartment names is in sazare's, and by
+    /// elements R4 names: a type left out is every patient's to read (six
+    /// were), and an element R4 doesn't name puts a resource in the
+    /// compartment of a patient it isn't about (SupplyRequest was its
+    /// requester's, not whose it is delivered to).
+    #[test]
+    fn every_type_of_r4_s_patient_compartment_is_in_it() {
+        let comp = CompartmentDef::patient_compartment();
+        let r4 = r4_patient_compartment();
+        assert_eq!(r4.len(), 66, "R4's Patient compartment has 66 types with a parameter");
+        let p = |id: &str| json!({"reference": format!("Patient/{id}")});
+        let mut by_r4_alone = Vec::new();
+        for (rt, elements) in &r4 {
+            assert!(comp.is_in_compartment(rt), "{rt} is in R4's Patient compartment");
+            if *rt == "Patient" {
+                continue;
+            }
+            let ours = comp.get_reference_fields(rt).unwrap();
+            assert!(!ours.is_empty(), "{rt}: no element");
+            for field in ours {
+                assert!(elements.contains(&field.as_str()), "{rt}.{field} is not an element R4's compartment reads ({elements:?})");
+                // A resource naming a patient there is that patient's, and no other's.
+                let r = with_reference_at(field, &p("a"));
+                assert!(comp.resource_belongs_only_to_patient(rt, &r, "a"), "{rt} {r}");
+                assert!(!comp.resource_belongs_to_patient(rt, &r, "b"), "{rt} {r}");
+                // The same element holding one value, not a list.
+                let one = field.rsplit('.').fold(p("a"), |inner, step| json!({step: inner}));
+                assert!(comp.resource_belongs_to_patient(rt, &one, "a"), "{rt} {one}");
+            }
+            if ours.iter().map(String::as_str).collect::<Vec<_>>() == *elements {
+                by_r4_alone.push(*rt);
+            }
+            // Naming nobody, or someone who is no Patient: nobody's.
+            let staff = with_reference_at(&ours[0], &json!({"reference": "Practitioner/a"}));
+            assert!(comp.patients_of(rt, &staff).is_empty() && comp.patients_of(rt, &json!({})).is_empty(), "{rt}");
+        }
+        // The types that were missing are among those read by R4's elements.
+        for rt in ["Appointment", "AppointmentResponse", "AuditEvent", "ClaimResponse", "Group", "Schedule", "SupplyRequest"] {
+            assert!(by_r4_alone.contains(&rt), "{rt}");
+        }
+        // Beyond R4's: Task, by `for` and `owner` (R4's compartment has no Task).
+        let extra: Vec<&str> = comp.resource_types().into_iter().filter(|t| !r4.iter().any(|(rt, _)| rt == t)).collect();
+        assert_eq!(extra, ["Task"]);
+    }
+
+    /// The types that were outside the compartment, by their own shapes: a
+    /// list of participants, of members, of agents and entities.
+    #[test]
+    fn appointments_groups_and_audit_events_are_their_patients() {
+        let comp = CompartmentDef::patient_compartment();
+        let p = |id: &str| json!({"reference": format!("Patient/{id}")});
+        let staff = json!({"reference": "Practitioner/x"});
+        let appointment = json!({"participant": [{"actor": staff}, {"actor": p("a")}]});
+        assert!(comp.resource_belongs_only_to_patient("Appointment", &appointment, "a"));
+        assert!(!comp.resource_belongs_to_patient("Appointment", &appointment, "b"));
+        let shared = json!({"participant": [{"actor": p("a")}, {"actor": p("b")}]});
+        assert!(comp.resource_belongs_to_patient("Appointment", &shared, "b") && !comp.resource_belongs_only_to_patient("Appointment", &shared, "b"));
+        assert!(comp.patients_of("Appointment", &json!({"participant": [{"actor": staff}]})).is_empty());
+        let group = json!({"member": [{"entity": p("a")}, {"entity": p("b")}, {"entity": staff}]});
+        assert_eq!(comp.patients_of("Group", &group), ["a", "b"]);
+        let event = json!({"agent": [{"who": staff}, {"who": p("a")}], "entity": [{"what": p("b")}, {"what": {"reference": "Observation/1"}}]});
+        assert_eq!(comp.patients_of("AuditEvent", &event), ["a", "b"]);
+        assert_eq!(comp.patients_of("Schedule", &json!({"actor": [staff, p("a")]})), ["a"]);
+        assert_eq!(comp.patients_of("AppointmentResponse", &json!({"actor": p("a")})), ["a"]);
+        assert_eq!(comp.patients_of("ClaimResponse", &json!({"patient": p("a")})), ["a"]);
+        assert_eq!(comp.patients_of("SupplyRequest", &json!({"deliverTo": p("a"), "requester": p("b")})), ["a"]);
+    }
 
     /// In one patient's compartment alone, or in another's too: every type
     /// whose membership has several places or a list.

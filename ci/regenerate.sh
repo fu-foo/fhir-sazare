@@ -46,6 +46,7 @@ py $p/generate.py "$defs/search-parameters.json" > $p/r4.tsv
 py $p/generate.py "$defs/search-parameters.json" "$work/uscore/package" > $p/us-core.tsv
 py $p/targets.py "$defs/search-parameters.json" > $p/targets.tsv
 py sazare-core/summary-elements/generate.py "$defs/profiles-resources.json" > sazare-core/summary-elements/r4.tsv
+py sazare-core/compartment/generate.py "$defs/profiles-resources.json" "$defs/search-parameters.json" > sazare-core/compartment/patient.tsv
 py sazare-core/profiles/generate.py "$work/uscore/package"
 
 # What SMART App Launch and US Core require of a server that authorizes: the

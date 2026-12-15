@@ -11,7 +11,9 @@ rule is in the change that taught it (CHANGELOG, the PR named).
    the HL7 validator. A hand-written list of rules is a sign something should be
    generated. (A hand-written list of required elements covered 17 types, top level
    only; one `min` column covers all of them, nested too. 223 hand-written search
-   parameters left parts of R4's expressions out; `r4.tsv` and `us-core.tsv` replace them.)
+   parameters left parts of R4's expressions out; `r4.tsv` and `us-core.tsv` replace them.
+   A hand-written patient compartment left six of R4's 66 types out, and a patient's
+   token read every patient's Appointments; `compartment/patient.tsv` names them all.)
 2. **Fix the cause of a hole, not the hole.** When a defect is found, ask why it could
    exist and remove that: a fix that adds a rule for one case is a patch; one that
    folds cases into a single mechanism is the right direction. (A string search for
