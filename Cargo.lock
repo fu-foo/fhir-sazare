@@ -1507,6 +1507,7 @@ dependencies = [
  "base64 0.22.1",
  "jsonwebtoken",
  "reqwest",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",
