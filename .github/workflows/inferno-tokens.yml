@@ -22,6 +22,8 @@ jobs:
     env:
       SUITE: us_core_v800
       URL: https://localhost:18443
+      # us-core-test-kit 1.2.1.
+      KIT: 5e01e4eb0f3f3c2e57ad5f05862b4ce7cf9e5b80
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -102,8 +104,18 @@ jobs:
           curl -sf "$URL/.well-known/smart-configuration" > "$RUNNER_TEMP/well-known.json"
           python3 -I ci/smart_requirements.py check --well-known "$RUNNER_TEMP/well-known.json"
 
-      - name: Fetch US Core Test Kit
-        run: git clone --depth 1 https://github.com/inferno-framework/us-core-test-kit.git "$RUNNER_TEMP/us-core-test-kit"
+      # The kit at the commit the requirements table is made from
+      # (ci/regenerate.sh): what is expected here (the number of tests, the
+      # ones listed and their messages) is of that kit, and a newer one is
+      # taken up in both places together, not by a run that turns red alone.
+      - name: Fetch US Core Test Kit (pinned)
+        run: |
+          grep -q "us-core-test-kit/$KIT/" ci/regenerate.sh || { echo "::error::ci/regenerate.sh names another commit of the kit"; exit 1; }
+          git init -q "$RUNNER_TEMP/us-core-test-kit"
+          cd "$RUNNER_TEMP/us-core-test-kit"
+          git fetch -q --depth 1 https://github.com/inferno-framework/us-core-test-kit.git "$KIT"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %cd'
 
       - uses: ruby/setup-ruby@v1
         with:

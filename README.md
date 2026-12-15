@@ -1171,6 +1171,19 @@ Report vulnerabilities privately — see [SECURITY.md](SECURITY.md), which also 
 a deployment must take care of (authentication is off by default; TLS; the data
 directory).
 
+### What US Core asks of whoever runs the server
+
+US Core's security page asks some things of a system that no server can do for the
+people who run it. sazare doesn't claim them; whoever deploys it provides them:
+
+- **A risk analysis and management regime** that conforms with HIPAA's security rules,
+  where they apply.
+- **One time source** for the machines involved (NTP), so that audit entries and
+  clinical records share a time base: sazare stamps both with the clock of the machine
+  it runs on.
+- **Consent** as the state's, the locality's and the institution's policies require.
+  sazare stores Consent resources as it stores any other; it doesn't enforce them.
+
 ## Supporting
 
 If you find this project useful, consider supporting its development:
