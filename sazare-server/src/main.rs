@@ -578,6 +578,16 @@ async fn serve(args: Vec<String>) {
             tracing::warn!("Search index readers unavailable ({e}); searches share the writer connection");
             sazare_store::IndexReaders::none()
         });
+    // The authorization server's grants (authz.sqlite), when it is on: a
+    // file that can't be opened or is of another version stops the start,
+    // as the store's would.
+    let authorization = match sazare_server::authorization::Authorization::open(&config) {
+        Ok(authorization) => authorization,
+        Err(e) => {
+            eprintln!("Cannot open the authorization server's grants: {e}");
+            std::process::exit(1);
+        }
+    };
     let state = Arc::new(AppState {
         store,
         index: Mutex::new(index),
@@ -600,7 +610,7 @@ async fn serve(args: Vec<String>) {
         )),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::in_dir(config.storage.data_dir.join("exports"))),
         seen_jti: sazare_server::smart::SeenAssertions::starting_now(),
-        authorization: Default::default(),
+        authorization,
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });
@@ -967,7 +977,12 @@ fn run_backup(config: &ServerConfig, dir: &std::path::Path) -> i32 {
         eprintln!("Cannot create backup directory {}: {e}", dir.display());
         return 1;
     }
-    let dbs = [config.resources_db_path(), config.audit_db_path()];
+    let mut dbs = vec![config.resources_db_path(), config.audit_db_path()];
+    // The grants and refresh tokens, where the authorization server has
+    // been on: without them a restored server refuses every refresh token.
+    if config.authz_db_path().exists() {
+        dbs.push(config.authz_db_path());
+    }
     for src in &dbs {
         let Some(name) = src.file_name() else { continue };
         let dest = dir.join(name);

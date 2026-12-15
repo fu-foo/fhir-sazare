@@ -184,6 +184,29 @@ fn nothing_private_is_written_under_apps_dir() {
     let (code, err) = run(&["backup", dir.path().join("bk").to_str().unwrap()], None);
     assert_eq!(code, Some(0), "{err}");
     assert!(dir.path().join("bk/resources.sqlite").is_file());
+    // The authorization server's file isn't there (it was never on):
+    // nothing of it in the backup, and nothing said of it.
+    assert!(!dir.path().join("bk/authz.sqlite").exists() && !err.contains("authz"), "{err}");
+    // Where it is, the backup takes it, and the copy opens as the original.
+    let kept = sazare_authz::code::Grant {
+        id: "g1".into(),
+        client_id: "app".into(),
+        redirect_uri: "https://app.example/cb".into(),
+        code_challenge: "c".into(),
+        user: "smith".into(),
+        fhir_user: "Practitioner/smith".into(),
+        scopes: vec!["offline_access".into()],
+        patient: None,
+        session: None,
+    };
+    let token = {
+        let grants = sazare_authz::grants::Grants::open(&dir.path().join("data/authz.sqlite")).unwrap();
+        grants.keep(&kept, sazare_authz::grants::Kind::Offline, None, 2_000_000_000, 1_800_000_000).unwrap()
+    };
+    let (code, err) = run(&["backup", dir.path().join("bk2").to_str().unwrap()], None);
+    assert_eq!(code, Some(0), "{err}");
+    let copy = sazare_authz::grants::Grants::open(&dir.path().join("bk2/authz.sqlite")).unwrap();
+    assert!(matches!(copy.refresh(&token, "app", None, 1_800_000_001).unwrap(), sazare_authz::grants::Refresh::Rotated { .. }));
 
     // apps.dir set but missing: refused, nothing written (it can't be
     // compared by identity, and the backup could create it).

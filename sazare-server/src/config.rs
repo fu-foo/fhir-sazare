@@ -152,6 +152,11 @@ pub struct AuthorizationSettings {
     #[serde(default)]
     #[serde(deserialize_with = "section")]
     pub users: Vec<AuthorizationUser>,
+    /// How many days after its consent a grant with `offline_access` ends
+    /// (default 30; 1 to 365). A refresh doesn't move that end.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refresh_token_days: Option<u64>,
 }
 
 /// A public app (it authenticates by PKCE alone).
@@ -807,6 +812,12 @@ impl ServerConfig {
         self.storage.data_dir.join(&self.storage.audit_db)
     }
 
+    /// The authorization server's file: the grants that have a refresh
+    /// token. There only once the authorization server has been on.
+    pub fn authz_db_path(&self) -> PathBuf {
+        self.storage.data_dir.join(sazare_authz::grants::FILE)
+    }
+
     /// The apps directory, if configured and existing. There is no implicit
     /// default: nothing is served unless the operator asks for it.
     pub fn apps_dir(&self) -> Option<PathBuf> {
@@ -859,6 +870,11 @@ fn authorization_problem(config: &mut ServerConfig) -> Option<String> {
              server, or turn one of the two off"
         ));
     }
+    if let Some(days) = authorization.refresh_token_days
+        && !(1..=365).contains(&days)
+    {
+        return Some(format!("{at}.refresh_token_days is {days}: a grant with offline_access lives 1 to 365 days after its consent (30 when not set)"));
+    }
     let mut ids = std::collections::HashSet::new();
     for (i, app) in authorization.apps.iter().enumerate() {
         let here = format!("{at}.apps[{i}]");
@@ -881,15 +897,15 @@ fn authorization_problem(config: &mut ServerConfig) -> Option<String> {
             }
         }
         for scope in &app.allowed_scopes {
-            let known_later = ["openid", "fhirUser", "offline_access", "online_access", "launch", "launch/encounter", "profile"];
+            let known_later = ["openid", "fhirUser", "launch", "launch/encounter", "profile"];
             if sazare_authz::scopes::parse(scope).is_some() || sazare_authz::scopes::OTHER_SCOPES.contains(&scope.as_str()) {
                 continue;
             }
             if known_later.contains(&scope.as_str()) {
                 // Listed and not granted: said, not dropped unseen.
                 config.notes.push(format!(
-                    "{here} (`{}`) lists the scope `{scope}`, which this version doesn't grant yet (no id_token, refresh \
-                     token or EHR launch): an app that asks for it gets its other scopes",
+                    "{here} (`{}`) lists the scope `{scope}`, which this version doesn't grant yet (no id_token \
+                     or EHR launch): an app that asks for it gets its other scopes",
                     app.client_id
                 ));
                 continue;
@@ -1440,12 +1456,23 @@ mod jwt_key_tests {
 
         // Loopback http is a local app's; and what is listed and not
         // granted yet is said, not dropped unseen.
-        let local = app("growth", "[\"http://127.0.0.1:4000/cb\", \"http://localhost/cb\", \"http://[::1]:9/cb\"]", "[\"openid\", \"fhirUser\", \"offline_access\", \"patient/*.rs\"]");
+        let local = app("growth", "[\"http://127.0.0.1:4000/cb\", \"http://localhost/cb\", \"http://[::1]:9/cb\"]", "[\"openid\", \"fhirUser\", \"offline_access\", \"online_access\", \"launch\", \"patient/*.rs\"]");
         let c = load(config("", jwt, on, &local, &good_user)).unwrap();
-        for scope in ["openid", "fhirUser", "offline_access"] {
+        // (`offline_access` and `online_access` are granted: nothing to say.)
+        for scope in ["openid", "fhirUser", "launch"] {
             assert!(c.notes.iter().any(|n| n.contains(&format!("`{scope}`")) && n.contains("doesn't grant yet")), "{scope}: {:?}", c.notes);
         }
         assert_eq!(c.notes.len(), 3, "{:?}", c.notes);
+        // How long an offline_access grant lives: 1 to 365 days.
+        let days = |n: &str| load(config("", jwt, on, &good_app, &format!("{good_user}      refresh_token_days: {n}\n")));
+        for bad in ["0", "366", "100000"] {
+            let e = days(bad).unwrap_err();
+            assert!(e.contains("refresh_token_days") && e.contains("1 to 365"), "{bad}: {e}");
+        }
+        for fine in ["1", "30", "365"] {
+            assert_eq!(days(fine).unwrap().auth.smart.unwrap().authorization.unwrap().refresh_token_days, fine.parse().ok(), "{fine}");
+        }
+        assert!(days("-1").is_err() && days("thirty").is_err());
         // An http issuer that isn't this machine: started, and said.
         let http = "issuer: \"http://fhir.example\"\n    audience: \"http://fhir.example\"";
         let c = load(config("", http, on, &good_app, &good_user)).unwrap();

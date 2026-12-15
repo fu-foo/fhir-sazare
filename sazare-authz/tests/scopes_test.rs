@@ -113,14 +113,15 @@ fn the_rule_case_by_case() {
         ("patient/*.rs", "launch/patient", false),
         ("openid", "openid", false),
         ("fhirUser", "fhirUser", false),
-        ("offline_access", "offline_access", false),
-        ("online_access", "online_access", false),
+        ("offline_access", "offline_access", true),
+        ("online_access", "online_access", true),
+        ("offline_access", "online_access", false),
         ("launch", "launch", false),
         ("made-up", "made-up", false),
     ] {
         assert_eq!(covers(listed, asked), want, "listed `{listed}`, asked `{asked}`");
     }
-    assert_eq!(OTHER_SCOPES, ["launch/patient"], "a scope added here is one this server grants: with what it asks for");
+    assert_eq!(OTHER_SCOPES, ["launch/patient", "offline_access", "online_access"], "a scope added here is one this server grants: with what it asks for");
 }
 
 #[test]
@@ -153,7 +154,7 @@ fn an_app_gets_of_what_it_asks_what_its_list_covers() {
     ]);
     assert_eq!(
         cut_to_app(&asked, &allowed),
-        ["launch/patient", "patient/Observation.rs", "patient/Condition.rs?category=a", "patient/Patient.read", "user/Practitioner.r", "patient/*.rs"]
+        ["launch/patient", "offline_access", "patient/Observation.rs", "patient/Condition.rs?category=a", "patient/Patient.read", "user/Practitioner.r", "patient/*.rs"]
     );
     // An app with nothing listed is granted nothing, and nothing asked is nothing granted.
     assert_eq!(cut_to_app(&asked, &[]), Vec::<String>::new());

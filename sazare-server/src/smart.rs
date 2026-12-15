@@ -43,7 +43,8 @@ pub fn token_endpoint_problem(config: &ServerConfig) -> Option<String> {
 }
 
 /// `POST /token`: the client-credentials grant of SMART Backend Services,
-/// and, with the authorization server on, an authorization code's exchange.
+/// and, with the authorization server on, an authorization code's exchange
+/// and a refresh.
 pub async fn token(
     ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,
     State(state): State<Arc<AppState>>,
@@ -56,8 +57,9 @@ pub async fn token(
     if failed_logins::is_locked(ip) {
         return oauth_error(StatusCode::TOO_MANY_REQUESTS, "invalid_client", "Too many failed attempts; try again later");
     }
-    let code_grant = fields.iter().any(|(name, value)| name == "grant_type" && value == "authorization_code");
-    let response = match code_grant.then(|| crate::authorization::token_for_code(&state, &fields)).flatten() {
+    let grant_type = |wanted: &str| fields.iter().any(|(name, value)| name == "grant_type" && value == wanted);
+    let (code_grant, refresh) = (grant_type("authorization_code"), grant_type("refresh_token"));
+    let response = match (code_grant || refresh).then(|| crate::authorization::token_for_code(&state, &fields, refresh && !code_grant)).flatten() {
         Some(response) => response,
         // As it always was: the fields read as a client-credentials request.
         None => match serde_urlencoded::to_string(&fields).ok().and_then(|text| serde_urlencoded::from_str::<TokenRequest>(&text).ok()) {

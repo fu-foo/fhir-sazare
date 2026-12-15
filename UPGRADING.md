@@ -50,9 +50,14 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ### Unreleased
 
-- **Nothing on disk changes from 0.33.0.** The authorization server
-  (`auth.smart.authorization`) is off unless its `enabled` line is written: a
-  configuration without it starts and answers as before.
+- **Nothing on disk changes from 0.33.0** for a server without the authorization
+  server (`auth.smart.authorization`), which is off unless its `enabled` line is
+  written: a configuration without it starts and answers as before. **With it on, a
+  new file appears in the data directory: `authz.sqlite`** (the grants that have a
+  refresh token; made at the first start with it on, for its owner alone).
+  `sazare-server backup` copies it when it is there, and a restore puts it back with
+  the other two. Going back to a version without it, the file is simply not read; it
+  can be deleted, and every refresh token ends with it.
 - **config.yaml: what may stop sazare from starting.** Two entries of
   `auth.smart.backend_clients` with the same `client_id`. Only the first was ever
   used: before upgrading, put the keys and scopes meant for that client in one entry

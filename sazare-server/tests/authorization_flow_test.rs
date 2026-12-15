@@ -51,17 +51,33 @@ fn settings(enabled: bool) -> String {
 
 async fn start(yaml: &str) -> (String, TempDir) {
     let dir = TempDir::new().unwrap();
-    let config: ServerConfig = sazare_server::config::read_yaml(yaml).unwrap();
+    let base = start_in(yaml, dir.path(), false).await;
+    (base, dir)
+}
+
+/// A server on a data directory. `as_at_a_start`: with the authorization
+/// server's grants in their file there, opened as a start opens them (what
+/// a restart keeps and ends); without, in memory.
+async fn start_in(yaml: &str, dir: &std::path::Path, as_at_a_start: bool) -> String {
+    let mut config: ServerConfig = sazare_server::config::read_yaml(yaml).unwrap();
+    config.storage.data_dir = dir.to_path_buf();
+    let authorization = match as_at_a_start {
+        true => sazare_server::authorization::Authorization::open(&config).unwrap(),
+        false => Default::default(),
+    };
+    let dir = dir.join(format!("store-{}", sazare_authz::session::random_id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = &dir;
     let app_names = sazare_server::apps::discover_app_names(&config);
     let state = Arc::new(AppState {
-        store: SqliteStore::open(dir.path().join("r.sqlite")).unwrap(),
-        index: Mutex::new(SearchIndex::open(dir.path().join("i.sqlite")).unwrap()),
-        index_readers: sazare_server::Readers::new(sazare_store::IndexReaders::open(dir.path().join("i.sqlite"), 2).unwrap()),
-        index_file: std::sync::RwLock::new(dir.path().join("i.sqlite")),
+        store: SqliteStore::open(dir.join("r.sqlite")).unwrap(),
+        index: Mutex::new(SearchIndex::open(dir.join("i.sqlite")).unwrap()),
+        index_readers: sazare_server::Readers::new(sazare_store::IndexReaders::open(dir.join("i.sqlite"), 2).unwrap()),
+        index_file: std::sync::RwLock::new(dir.join("i.sqlite")),
         write_gate: Default::default(),
         detached: Default::default(),
         rebuild: Default::default(),
-        audit: Arc::new(Mutex::new(AuditLog::open(dir.path().join("a.sqlite")).unwrap())),
+        audit: Arc::new(Mutex::new(AuditLog::open(dir.join("a.sqlite")).unwrap())),
         config,
         profile_registry: ProfileRegistry::new(),
         terminology_registry: TerminologyRegistry::new(),
@@ -76,7 +92,7 @@ async fn start(yaml: &str) -> (String, TempDir) {
         seen_jti: sazare_server::smart::SeenAssertions::started_at(
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() - 3600,
         ),
-        authorization: Default::default(),
+        authorization,
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });
@@ -84,7 +100,7 @@ async fn start(yaml: &str) -> (String, TempDir) {
     let addr = listener.local_addr().unwrap();
     let app = build_router(state);
     tokio::spawn(async move { axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.unwrap() });
-    (format!("http://{addr}"), dir)
+    format!("http://{addr}")
 }
 
 /// Two patients, an Observation of each, and a Practitioner, put with a
@@ -500,12 +516,13 @@ async fn discovery_and_the_routes_follow_the_switch() {
     let d = document(on.clone()).await;
     assert_eq!(d["authorization_endpoint"], format!("{ISSUER}/authorize"));
     assert_eq!(d["token_endpoint"], format!("{ISSUER}/token"));
-    assert_eq!(list(&d, "grant_types_supported"), ["authorization_code", "client_credentials"]);
+    assert_eq!(list(&d, "grant_types_supported"), ["authorization_code", "client_credentials", "refresh_token"]);
     assert_eq!(list(&d, "code_challenge_methods_supported"), ["S256"]);
     assert_eq!(
         list(&d, "capabilities"),
         ["launch-standalone", "client-public", "client-confidential-asymmetric", "context-standalone-patient",
-         "permission-patient", "permission-user", "permission-v1", "permission-v2", "authorize-post"]
+         "permission-patient", "permission-user", "permission-offline", "permission-online", "permission-v1", "permission-v2",
+         "authorize-post"]
     );
     // What an app may be granted, less what isn't granted yet (`openid`).
     assert_eq!(list(&d, "scopes_supported"), ["launch/patient", "patient/*.rs", "user/Practitioner.rs"]);
@@ -541,7 +558,7 @@ const RS384_JWK: &str = r#"{"kty":"RSA","alg":"RS384","use":"sig","kid":"rs384-1
 /// whole strings).
 fn wide_settings() -> String {
     let system: Vec<String> = us_core_types().into_iter().map(|(_, t)| format!("system/{t}.rs")).collect();
-    settings(true).replace("\"user/Practitioner.rs\", \"openid\"", "\"user/*.rs\"")
+    settings(true).replace("\"user/Practitioner.rs\", \"openid\"", "\"user/*.rs\", \"offline_access\", \"online_access\"")
         + &format!(
             "    backend_clients:\n      - client_id: backend\n        jwks: {{\"keys\": [{RS384_JWK}]}}\n        allowed_scopes: {}\n",
             json!(system)
@@ -936,12 +953,12 @@ async fn discovery_lists_the_standalone_capability_sets() {
         let value = document[url].as_str().unwrap_or_else(|| panic!("{url}: {document}"));
         assert!(reqwest::Url::parse(value).is_ok_and(|u| matches!(u.scheme(), "http" | "https")), "{url}: {value}");
     }
-    assert_eq!(listed(&document, "grant_types_supported"), ["authorization_code", "client_credentials"]);
+    assert_eq!(listed(&document, "grant_types_supported"), ["authorization_code", "client_credentials", "refresh_token"]);
     assert_eq!(listed(&document, "code_challenge_methods_supported"), ["S256"]);
     assert!(!capabilities.is_empty());
     // And nothing of what isn't built: `issuer` and `jwks_uri` are required
     // with `sso-openid-connect`, which isn't listed.
-    for not_yet in ["sso-openid-connect", "launch-ehr", "permission-offline", "permission-online", "client-confidential-symmetric", "context-ehr-patient"] {
+    for not_yet in ["sso-openid-connect", "launch-ehr", "client-confidential-symmetric", "context-ehr-patient"] {
         assert!(!has(not_yet), "{not_yet}");
     }
     assert!(document.get("issuer").is_none() && document.get("jwks_uri").is_none(), "{document}");
@@ -1034,3 +1051,239 @@ async fn us_core_scopes_provenance_to_specimen() {
     us_core_scopes_are_supported(&[]).await;
 }
 
+
+/// `POST /token` with a refresh token, as a public app sends it.
+async fn refresh(base: &str, token: &str, more: &[(&str, &str)]) -> (u16, Value) {
+    let mut fields = vec![("grant_type", "refresh_token"), ("refresh_token", token)];
+    if !more.iter().any(|(name, _)| *name == "client_id") {
+        fields.push(("client_id", "growth-chart"));
+    }
+    fields.extend_from_slice(more);
+    let (status, _, body) = exchange(base, &fields).await;
+    (status, serde_json::from_str(&body).unwrap_or_else(|_| panic!("not JSON: {body}")))
+}
+
+fn text<'a>(body: &'a Value, key: &str) -> &'a str {
+    body[key].as_str().unwrap_or_else(|| panic!("no {key}: {body}"))
+}
+
+/// `permission-offline` and `permission-online` are listed, and are so: an
+/// app that asks for `offline_access` (or `online_access`) and is granted
+/// it gets a refresh token, and with it new access tokens with nobody at a
+/// browser, each of which the API takes. Without either scope there is no
+/// refresh token; and the scope is the user's to untick.
+///
+/// requirement: app-launch-100, app-launch-101, conformance-365, conformance-366
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_granted_offline_or_online_access_gets_new_access_tokens_without_the_user() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    let document = well_known(&base).await;
+    for (capability, scope) in [("permission-offline", "offline_access"), ("permission-online", "online_access")] {
+        assert!(listed(&document, "capabilities").contains(&capability.to_string()), "{capability}");
+        assert!(listed(&document, "scopes_supported").contains(&scope.to_string()), "{scope}");
+        assert!(listed(&document, "grant_types_supported").contains(&"refresh_token".to_string()));
+        let first = token_of(&base, SMITH, &format!("launch/patient patient/Observation.rs {scope}"), None, Some("a")).await;
+        assert_eq!(first["scope"], format!("launch/patient patient/Observation.rs {scope}"));
+        let mut token = text(&first, "refresh_token").to_string();
+        // Three times over, with no browser anywhere: a new access token
+        // each time, and the API takes it for the patient of the launch.
+        let mut seen = vec![text(&first, "access_token").to_string()];
+        for _ in 0..3 {
+            let (status, body) = refresh(&base, &token, &[]).await;
+            assert_eq!(status, 200, "{scope}: {body}");
+            let access = text(&body, "access_token").to_string();
+            assert!(!seen.contains(&access), "{scope}: a new access token");
+            assert_eq!(api(&base, &access, "/Observation/of-a").await.0, 200);
+            assert_eq!(api(&base, &access, "/Observation/of-b").await.0, 404);
+            seen.push(access);
+            token = text(&body, "refresh_token").to_string();
+        }
+        // A refresh token is no access token.
+        assert_eq!(api(&base, &token, "/Observation/of-a").await.0, 401);
+    }
+    // Neither scope asked: no refresh token.
+    let body = token_of(&base, SMITH, "launch/patient patient/Observation.rs", None, Some("a")).await;
+    assert!(body.get("refresh_token").is_none(), "{body}");
+    // Asked and unticked at consent: none either, and the scope not granted.
+    let body = token_of(&base, SMITH, "launch/patient patient/Observation.rs offline_access", Some(&["launch/patient", "patient/Observation.rs"]), Some("a")).await;
+    assert!(body.get("refresh_token").is_none(), "{body}");
+    assert_eq!(body["scope"], "launch/patient patient/Observation.rs");
+    // An app that doesn't list the scope isn't granted it.
+    let (narrow, _dir2) = start(&settings(true)).await;
+    seed(&narrow).await;
+    let body = token_of(&narrow, SMITH, "launch/patient patient/Observation.rs offline_access", None, Some("a")).await;
+    assert!(body.get("refresh_token").is_none(), "{body}");
+    assert_eq!(body["scope"], "launch/patient patient/Observation.rs");
+}
+
+/// A refresh token is its app's, and stands for what was granted and no
+/// more: with no `scope` the new token has the scopes of the launch;
+/// fewer may be asked; one not granted is refused; another app's
+/// `client_id` gets nothing.
+///
+/// requirement: app-launch-103, app-launch-104, app-launch-109, app-launch-114
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refresh_token_is_its_app_s_and_never_more_than_what_was_granted() {
+    let other_app = "        - client_id: other-app\n          name: \"Other\"\n          redirect_uris: [\"https://other.example/cb\"]\n          \
+                     allowed_scopes: [\"patient/*.rs\", \"user/*.rs\", \"offline_access\"]\n      users:\n";
+    let (base, _dir) = start(&wide_settings().replacen("      users:\n", other_app, 1)).await;
+    seed(&base).await;
+    let granted = "launch/patient patient/Observation.rs patient/Condition.rs offline_access";
+    let first = token_of(&base, SMITH, granted, None, Some("a")).await;
+    let token = text(&first, "refresh_token");
+    // Another app, registered here and allowed more: nothing, and the same
+    // answer as for a token nobody issued.
+    let (status, theirs) = refresh(&base, token, &[("client_id", "other-app")]).await;
+    let (_, nobody_s) = refresh(&base, "not-a-token", &[]).await;
+    assert_eq!((status, theirs["error"].as_str()), (400, Some("invalid_grant")));
+    assert_eq!(theirs, nobody_s);
+    // An app nobody registered.
+    assert_eq!(refresh(&base, token, &[("client_id", "stranger")]).await.0, 401);
+    // More than was granted: a scope of the app's list the user wasn't
+    // asked for, a wider one, a `user/` one, a write.
+    for more in ["patient/Observation.rs patient/Patient.rs", "patient/*.rs", "user/Observation.rs", "patient/Observation.cruds"] {
+        let (status, body) = refresh(&base, token, &[("scope", more)]).await;
+        assert_eq!((status, body["error"].as_str()), (400, Some("invalid_scope")), "{more}: {body}");
+        assert!(body.get("access_token").is_none(), "{more}: {body}");
+    }
+    // A parameter twice, where one check could read the first and the
+    // grant the second: refused before anything is looked up.
+    for twice in [("refresh_token", "not-a-token"), ("scope", "patient/Observation.rs"), ("client_id", "growth-chart")] {
+        let fields = [("grant_type", "refresh_token"), ("refresh_token", token), ("client_id", "growth-chart"), ("scope", "patient/Observation.rs"), twice];
+        let (status, _, raw) = exchange(&base, &fields).await;
+        assert!(status == 400 && raw.contains("invalid_request") && raw.contains("more than once"), "{}: {raw}", twice.0);
+    }
+    // None of that used the token up. No scope: the scopes of the launch,
+    // as the first access token had them.
+    let (status, same) = refresh(&base, token, &[]).await;
+    assert_eq!((status, &same["scope"]), (200, &first["scope"]), "{same}");
+    assert_eq!(same["scope"], granted);
+    assert_eq!(same["patient"], "a");
+    // A subset: that token reads what it names and not what it left out.
+    let (status, fewer) = refresh(&base, text(&same, "refresh_token"), &[("scope", "patient/Observation.rs")]).await;
+    assert_eq!((status, fewer["scope"].as_str()), (200, Some("patient/Observation.rs")), "{fewer}");
+    assert_eq!(api(&base, text(&fewer, "access_token"), "/Observation/of-a").await.0, 200);
+    assert_eq!(api(&base, text(&fewer, "access_token"), "/Condition?patient=a").await.0, 403);
+    assert_eq!(api(&base, text(&same, "access_token"), "/Condition?patient=a").await.0, 200);
+    // The grant isn't made smaller by it.
+    let (_, again) = refresh(&base, text(&fewer, "refresh_token"), &[]).await;
+    assert_eq!(again["scope"], granted);
+}
+
+/// The answer to a refresh: a new access token, `Bearer`, its life in
+/// seconds, and the scope authorized, which is what the user granted and
+/// may be other than what the app asked for at the launch.
+///
+/// requirement: app-launch-110, app-launch-111, app-launch-112, app-launch-113, app-launch-115
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_answer_to_a_refresh_has_the_token_its_type_its_life_and_its_scope() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    // The app asks for three resource scopes; the user unticks one.
+    let asked = "launch/patient patient/Observation.rs patient/Condition.rs patient/Patient.rs offline_access";
+    let ticked = ["launch/patient", "patient/Observation.rs", "patient/Patient.rs", "offline_access"];
+    let first = token_of(&base, SMITH, asked, Some(&ticked), Some("a")).await;
+    let (status, headers, raw) = exchange(&base, &[("grant_type", "refresh_token"), ("refresh_token", text(&first, "refresh_token")), ("client_id", "growth-chart")]).await;
+    assert_eq!(status, 200, "{raw}");
+    assert!(headers["content-type"].to_str().unwrap().starts_with("application/json"));
+    assert_eq!((headers["cache-control"].to_str().unwrap(), headers["pragma"].to_str().unwrap()), ("no-store", "no-cache"));
+    let body: Value = serde_json::from_str(&raw).unwrap();
+    // A new token the API takes.
+    assert_ne!(body["access_token"], first["access_token"]);
+    assert_eq!(api(&base, text(&body, "access_token"), "/Observation/of-a").await.0, 200);
+    assert!(text(&body, "token_type").eq_ignore_ascii_case("bearer"));
+    // Its life, and the token itself says the same.
+    let life = body["expires_in"].as_u64().expect("expires_in, a number");
+    let claims: Value = {
+        use base64::Engine;
+        let payload = text(&body, "access_token").split('.').nth(1).unwrap();
+        serde_json::from_slice(&base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap()
+    };
+    assert_eq!(claims["exp"].as_u64().unwrap() - claims["iat"].as_u64().unwrap(), life);
+    assert_eq!(life, 300);
+    // The scope authorized: what was ticked, not what was asked.
+    assert_eq!(body["scope"], ticked.join(" "));
+    assert_ne!(body["scope"], asked);
+    assert_eq!(claims["scope"], body["scope"]);
+    assert_eq!(api(&base, text(&body, "access_token"), "/Condition?patient=a").await.0, 403);
+}
+
+/// Rotation, a second showing, and what a restart and a backup keep: a
+/// refresh token is used once and the next one comes with the answer; an
+/// old one shown again ends the grant for every token of it. The grants
+/// are in a file of the data directory: an `offline_access` grant is there
+/// after a restart, an `online_access` one is ended by it, one whose user
+/// is no longer configured is revoked, and a backup of the file (as
+/// `sazare-server backup` copies a database) refreshes as the original did.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refresh_token_is_used_once_and_the_grants_outlive_a_restart() {
+    let dir = TempDir::new().unwrap();
+    let yaml = wide_settings();
+    let base = start_in(&yaml, dir.path(), true).await;
+    seed(&base).await;
+    let file = dir.path().join("authz.sqlite");
+    assert!(file.exists(), "made at a start with the authorization server on");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let scope = |kind: &str| format!("launch/patient patient/Observation.rs {kind}");
+    let offline = token_of(&base, SMITH, &scope("offline_access"), None, Some("a")).await;
+    let online = token_of(&base, SMITH, &scope("online_access"), None, Some("a")).await;
+    let amy_s = token_of(&base, AMY, &scope("offline_access"), None, Some("a")).await;
+    let reused = token_of(&base, SMITH, &scope("offline_access"), None, Some("b")).await;
+
+    // Once: the second showing gets nothing, and ends the grant, so the
+    // token that replaced it is no good either.
+    let old = text(&reused, "refresh_token");
+    let (status, next) = refresh(&base, old, &[]).await;
+    assert_eq!(status, 200, "{next}");
+    assert_ne!(text(&next, "refresh_token"), old);
+    let (status, body) = refresh(&base, old, &[]).await;
+    assert_eq!((status, body["error"].as_str()), (400, Some("invalid_grant")), "{body}");
+    assert_eq!(refresh(&base, text(&next, "refresh_token"), &[]).await.0, 400);
+    // The other grants are untouched by it.
+    let (status, offline_2) = refresh(&base, text(&offline, "refresh_token"), &[]).await;
+    assert_eq!(status, 200, "{offline_2}");
+    // A code shown twice ends the grant it made.
+    let back = launch(&base, SMITH, &scope("offline_access"), None, Some("a")).await;
+    let code = value(&back.sent_to().1, "code").unwrap();
+    let (_, _, raw) = exchange(&base, &code_fields(&code)).await;
+    let from_code: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(exchange(&base, &code_fields(&code)).await.0, 400);
+    assert_eq!(refresh(&base, text(&from_code, "refresh_token"), &[]).await.0, 400);
+
+    // The file holds no token: not one of those given out is in it.
+    let bytes = std::fs::read(&file).unwrap();
+    let wal = std::fs::read(dir.path().join("authz.sqlite-wal")).unwrap_or_default();
+    for body in [&offline, &offline_2, &online, &amy_s] {
+        let token = text(body, "refresh_token").as_bytes();
+        for (name, data) in [("the file", &bytes), ("its WAL", &wal)] {
+            assert!(!data.windows(token.len()).any(|w| w == token), "a refresh token in {name}");
+        }
+    }
+
+    // A backup, taken as `sazare-server backup` takes a database.
+    let backup = TempDir::new().unwrap();
+    sazare_store::backup_database(&file, &backup.path().join("authz.sqlite")).unwrap();
+
+    // A restart, with amy no longer a user.
+    let without_amy = yaml.replace("fhir_user: \"Patient/a\"", "fhir_user: \"Patient/b\"");
+    assert_ne!(without_amy, yaml);
+    let restarted = start_in(&without_amy, dir.path(), true).await;
+    let (status, body) = refresh(&restarted, text(&offline_2, "refresh_token"), &[]).await;
+    assert_eq!(status, 200, "an offline grant is there after a restart: {body}");
+    assert_eq!(body["patient"], "a");
+    assert_eq!(refresh(&restarted, text(&online, "refresh_token"), &[]).await.0, 400, "an online grant ends with the sessions");
+    assert_eq!(refresh(&restarted, text(&amy_s, "refresh_token"), &[]).await.0, 400, "the user is someone else now");
+
+    // The backup, restored into another data directory: as it was when
+    // taken (amy still amy there, the token of that moment still unused).
+    let restored = start_in(&yaml, backup.path(), true).await;
+    let (status, body) = refresh(&restored, text(&offline_2, "refresh_token"), &[]).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(refresh(&restored, text(&amy_s, "refresh_token"), &[]).await.0, 200);
+    assert_eq!(refresh(&restored, text(&reused, "refresh_token"), &[]).await.0, 400, "revoked before the backup, revoked in it");
+}

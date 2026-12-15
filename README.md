@@ -143,8 +143,8 @@ Know these before you rely on sazare:
   a SMART app with a bearer token. Another way may be added.
 - **Auth:** API keys, Basic, JWT (HS256/RS256/JWKS) with SMART v1 and v2 scopes, SMART
   Backend Services. A built-in authorization server for user login is being built
-  (Authorization, below): today a standalone launch by a public app, with no
-  `id_token`, refresh token or EHR launch yet; for more, use an external IdP. SMART v2 granular scopes (`?category=...`) narrow what is read and found
+  (Authorization, below): today a standalone launch by a public app, with refresh
+  tokens, and no `id_token` or EHR launch yet; for more, use an external IdP. SMART v2 granular scopes (`?category=...`) narrow what is read and found
   (US Core's, for Condition and Observation); they don't write.
 
 ---
@@ -641,9 +641,8 @@ operations, the dashboard, paths written otherwise and the audit entries
 app sends the user to `<issuer>/authorize`, the user logs in and says what the app may
 do, and the app exchanges the code it gets back for an access token at `/token`. Off by
 default, and without that line no route of it exists (404). **What is built today is a
-standalone launch by a public app**: no `id_token` (`openid`, `fhirUser`), no refresh
-token (`offline_access`, `online_access`), no EHR launch (`launch`), no confidential
-app. An app that asks for those scopes gets its other scopes; a scope listed for an app
+standalone launch by a public app, with refresh tokens**: no `id_token` (`openid`,
+`fhirUser`), no EHR launch (`launch`), no confidential app. An app that asks for those scopes gets its other scopes; a scope listed for an app
 and not granted yet is said at start. The requirements this is built to are
 `ci/smart_requirements.tsv`, most of them still planned; the README makes no claim of
 SMART App Launch conformance until they are met.
@@ -662,7 +661,7 @@ auth:
         - client_id: growth-chart
           name: "Growth Chart"          # shown at consent
           redirect_uris: ["https://apps.example/growth/callback"]
-          allowed_scopes: ["launch/patient", "patient/*.rs"]
+          allowed_scopes: ["launch/patient", "patient/*.rs", "offline_access"]
       users:
         - username: drsmith
           password_hash: "$argon2id$…"  # sazare-server auth hash-password drsmith
@@ -670,6 +669,7 @@ auth:
         - username: amy
           password_hash: "$argon2id$…"
           fhir_user: "Patient/amy"
+      refresh_token_days: 30            # how long an offline_access grant lives (the default)
 ```
 
 - **Apps** are public: they authenticate by PKCE (`S256`, required of every request;
@@ -691,6 +691,31 @@ auth:
 - **A code** lives 60 seconds and is used once; shown a second time it gets nothing.
   **An access token** lives `auth.smart.token_ttl_secs` (300 by default) and can't be
   taken back before it expires.
+- **A refresh token** comes with the access token when the app asked for
+  `offline_access` or `online_access`, the scope is in its `allowed_scopes`, and the
+  user left it ticked at consent. The app gets the next access token with it at `/token`
+  (`grant_type=refresh_token`, its `client_id`, and a `scope` if it wants fewer scopes
+  than were granted; never more). **Each one is used once**: the answer carries the
+  refresh token that replaces it, and an old one shown again ends the grant, for
+  whoever holds the newer one too (a copy and the app can't both go on). An app that
+  sends the same refresh twice at once ends its own grant this way; the user consents
+  again. A code shown a second time ends the grant it made as well.
+  - `offline_access`: the grant ends `refresh_token_days` after the consent (30 by
+    default, 1 to 365). A refresh doesn't move that end: the user is asked again when
+    it comes.
+  - `online_access`: the grant ends with the login session the consent was given in,
+    eight hours after the login at most, and at a restart of the server (sessions are
+    in memory).
+  - At a start, a grant whose user or app is no longer in the configuration, or whose
+    user has another `fhir_user`, is revoked (the log says which). A user or an app
+    can't end one grant by itself yet.
+  - **What ends a grant doesn't end its access token**: one already issued is taken
+    until it expires (`token_ttl_secs`, five minutes by default). Shorten that if it
+    is too long for you.
+  - The grants are in `authz.sqlite` in the data directory, each refresh token as its
+    SHA-256 only. The file is made at the first start with the authorization server
+    on, and `sazare-server backup` copies it. Without it a restored server refuses
+    every refresh token (users consent again), and nothing else is lost.
 - **Login** is held back by address as Basic logins are, and by user name: after a
   failure the next attempt for that name is answered at once with a time to wait (1, 2,
   4 … 60 seconds). Sessions and codes are in memory: a restart ends them, and a user
@@ -1204,7 +1229,8 @@ scrape_configs:
 ### Backup and restore
 
 `sazare-server backup <dir>` writes a consistent copy of the databases that hold data —
-`resources.sqlite` and `audit.sqlite` — into `<dir>` and exits (the search index is
+`resources.sqlite` and `audit.sqlite`, and `authz.sqlite` where the authorization server
+has been on (its grants and refresh tokens, hashed) — into `<dir>` and exits (the search index is
 derived and rebuilt on restore, so it isn't copied). It is safe to run while the server is serving the same `data_dir`
 (it uses SQLite `VACUUM INTO`, so the copy includes not-yet-checkpointed WAL
 data and never tears). Existing files in `<dir>` are never overwritten.
@@ -1213,7 +1239,8 @@ data and never tears). Existing files in `<dir>` are never overwritten.
 sazare-server backup backups/$(date +%Y%m%d-%H%M%S) --config config.yaml
 ```
 
-To restore, stop the server and copy `resources.sqlite` and `audit.sqlite`
+To restore, stop the server and copy `resources.sqlite` and `audit.sqlite` (and
+`authz.sqlite`, if the backup has one)
 back into `data_dir`, and delete the old `search_index*` files: they are derived data, and the server rebuilds them
 from the resources on startup, so the index is guaranteed to match the restored resources even if the backup was
 taken mid-write. The server answers at once and rebuilds the index in the background; searches are

@@ -44,7 +44,9 @@ auth:
   #         redirect_uris: ["https://apps.example/growth/callback"]
   #         # A listed scope covers narrower ones (patient/Observation.rs,
   #         # or that with a ?query).
-  #         allowed_scopes: ["launch/patient", "patient/*.rs"]
+  #         # offline_access (or online_access): the app may be given a
+  #         # refresh token.
+  #         allowed_scopes: ["launch/patient", "patient/*.rs", "offline_access"]
   #     users:
   #       # The hash: sazare-server auth hash-password <username>
   #       - username: "drsmith"
@@ -53,6 +55,9 @@ auth:
   #       - username: "amy"
   #         password_hash: "$argon2id$..."
   #         fhir_user: "Patient/amy"          # grants patient/ scopes to read their own record
+  #     # Days after its consent that a grant with offline_access ends
+  #     # (1 to 365; a refresh doesn't move the end).
+  #     refresh_token_days: 30
 
 storage:
   # Relative paths in this file are relative to the file itself.
