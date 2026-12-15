@@ -69,6 +69,13 @@ jobs:
           SECRET=$(openssl rand -hex 32)
           echo "::add-mask::$SECRET"
           echo "JWT_SECRET=$SECRET" >> "$GITHUB_ENV"
+          # The user of the Standalone Launch (below): a password of the
+          # job's own, and its hash as `auth hash-password` makes it.
+          LAUNCH_PASSWORD=$(openssl rand -hex 16)
+          echo "::add-mask::$LAUNCH_PASSWORD"
+          echo "SAZARE_LAUNCH_PASSWORD=$LAUNCH_PASSWORD" >> "$GITHUB_ENV"
+          LAUNCH_HASH=$(printf '%s\n' "$LAUNCH_PASSWORD" | target/release/sazare-server auth hash-password inferno-clinician | grep -o '\$argon2[^"]*')
+          test -n "$LAUNCH_HASH"
           cat > "$D/auth.yaml" <<YAML
           server:
             host: "0.0.0.0"
@@ -81,9 +88,23 @@ jobs:
             jwt:
               secret: "$SECRET"
               audience: "$URL"
-              issuer: "inferno-tokens-ci"
+              # The URL the authorization server's pages are served at.
+              issuer: "$URL"
             smart:
               token_endpoint: "$URL/token"
+              # Inferno as a public app (the SMART kit's Standalone Launch
+              # group, below), and the user ci/inferno_launch.py logs in as.
+              authorization:
+                enabled: true
+                apps:
+                  - client_id: inferno-app
+                    name: "Inferno"
+                    redirect_uris: ["http://localhost:4567/custom/smart/redirect"]
+                    allowed_scopes: ["launch/patient", "patient/*.rs", "user/*.rs"]
+                users:
+                  - username: inferno-clinician
+                    password_hash: "$LAUNCH_HASH"
+                    fhir_user: "Practitioner/practitioner-example"
               # Inferno as a Backend Services client (the SMART kit's group,
               # below), by the JWKS it serves.
               backend_clients:
@@ -179,7 +200,7 @@ jobs:
           run_kit() {
             rm -f "$out/tokens_expected.json"
             python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" prepare . "$JWT_SECRET" \
-              "$URL" inferno-tokens-ci "$out" "$SUITE"
+              "$URL" "$URL" "$out" "$SUITE"
             # No expected-results file is given: the runner writes the results
             # there and exits non-zero. ci/inferno_tokens.py decides.
             bundle exec inferno execute_script "$out/tokens.yaml" \
@@ -254,6 +275,46 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
+      # The same suite's Standalone Launch group: Inferno is a public app, and
+      # ci/inferno_launch.py is the user while Inferno waits for the browser
+      # to come back (`--allow-commands`: the script's one command is that).
+      - name: The SMART kit's Standalone Launch group, the user played by a script
+        working-directory: ${{ runner.temp }}/us-core-test-kit
+        run: |
+          out="$RUNNER_TEMP/tokens"
+          run_kit() {
+            rm -f "$out/standalone_expected.json"
+            python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" prepare-standalone "$URL" inferno-app \
+              "launch/patient patient/*.rs" inferno-clinician patient-example "$out"
+            bundle exec inferno execute_script "$out/standalone.yaml" --allow-commands \
+              --inferno-base-url http://localhost:4567 --default-poll-timeout 600 \
+              > "$out/standalone-script.log" 2>&1 || true
+            if ! test -s "$out/standalone_expected.json"; then
+              tail -60 "$out/standalone-script.log"
+              grep -q 'Session contained execution errors' "$out/standalone-script.log" || exit 1
+              echo "The session had execution errors, and the runner wrote no results." > "$out/standalone-check.txt"
+              status=2
+              return
+            fi
+            status=0
+            python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" check-standalone "$out/standalone_expected.json" \
+              > "$out/standalone-check.txt" || status=$?
+          }
+          run_kit
+          if [ "$status" = 2 ]; then
+            cat "$out/standalone-check.txt"
+            echo "::warning::only errors besides what is expected — running once more"
+            run_kit
+          fi
+          grep -E 'the (login|consent) page|sent to|the app answered|for patient' "$out/standalone-script.log" || true
+          {
+            echo "### Inferno smart_stu2_2 — Standalone Launch, over TLS"
+            echo '```'
+            cat "$out/standalone-check.txt"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
       # The rows of the requirements table answered `inferno <test id>` stand
       # on the two runs above: each named test is in their results, passed.
       - name: The requirements table's inferno rows, against these runs
@@ -279,4 +340,7 @@ jobs:
             ${{ runner.temp }}/tokens/backend_expected.json
             ${{ runner.temp }}/tokens/backend-script.log
             ${{ runner.temp }}/tokens/backend-check.txt
+            ${{ runner.temp }}/tokens/standalone_expected.json
+            ${{ runner.temp }}/tokens/standalone-script.log
+            ${{ runner.temp }}/tokens/standalone-check.txt
             ${{ runner.temp }}/well-known.json

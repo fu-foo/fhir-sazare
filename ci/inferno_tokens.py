@@ -6,6 +6,8 @@ without a browser (design/smart-authorization.md, milestone 0).
   ci/inferno_tokens.py check RESULTS_JSON SUITE
   ci/inferno_tokens.py prepare-backend URL CLIENT_ID SCOPE OUT_DIR      -> OUT_DIR/backend.yaml
   ci/inferno_tokens.py check-backend RESULTS_JSON
+  ci/inferno_tokens.py prepare-standalone URL CLIENT_ID SCOPE USER PATIENT OUT_DIR  -> OUT_DIR/standalone.yaml
+  ci/inferno_tokens.py check-standalone RESULTS_JSON
 
 The other Inferno job (inferno.yml) runs the US Core FHIR API group against a
 server with auth off, over plain HTTP. This one runs, in one Inferno session
@@ -54,6 +56,16 @@ what A1 is compared with when the token endpoint moves into its crate. (The
 kit's "invalid JWT" test sends another assertion type, as the test before it
 does, and no invalid JWT: sazare's own test sends thirteen,
 smart_requirements_test.rs.)
+
+`prepare-standalone` and `check-standalone` (milestone A2): the same suite's
+Standalone Launch group, Inferno as a public app registered in sazare's
+configuration. Inferno makes the authorization request and waits for the
+browser to come back; the script's step for that state runs
+ci/inferno_launch.py, which is the user (the pages hold no script, so HTTP
+requests are enough), and Inferno then exchanges the code. The group runs
+whole (the kit has it so): discovery, the launch, and the OpenID Connect and
+token refresh groups, whose tests are listed with what each ends as until the
+milestones that make an id_token (A4) and a refresh token (A3).
 """
 import base64
 import collections
@@ -89,9 +101,9 @@ BACKEND_SUITE = "smart_stu2_2"
 BACKEND = {
     # Discovery.
     "well_known_endpoint": "pass",
-    # No authorization endpoint, no PKCE: sazare issues tokens to backend
-    # clients only (README, SMART). Until milestone A2.
-    "well_known_capabilities_stu2": r"Well-known configuration does not include `authorization_endpoint`",
+    # With the authorization server on (milestone A2): the authorization
+    # endpoint and PKCE's method are in the document.
+    "well_known_capabilities_stu2": "pass",
     "smart_cors_well_known_endpoint": "pass",
     "smart_cors_metadata_request": "pass",
     # Authorization.
@@ -234,6 +246,77 @@ def check_backend(path):
     print("Each as expected.")
 
 
+def prepare_standalone(url, client_id, scope, user, patient, out):
+    # Group 1 of the suite is Standalone Launch, run as one group. While
+    # Inferno waits for the browser (the redirect test, after the launch
+    # group's first test), the command plays the user.
+    launch = (f'python3 "{sys.path[0]}/inferno_launch.py" "{{wait_outputs.authorization_url}}" '
+              f'"{user}" "{patient}"')
+    script = {
+        "sessions": [{"suite": BACKEND_SUITE}],
+        "steps": [
+            {"status": "created", "start_run": {"runnable": "1", "inputs": {
+                "url": url,
+                "standalone_smart_auth_info": {
+                    "auth_type": "public", "use_discovery": "true", "client_id": client_id,
+                    "requested_scopes": scope, "pkce_support": "enabled", "pkce_code_challenge_method": "S256"}}},
+             "timeout": 600},
+            {"status": "waiting", "last_completed": "1.2.01", "command": launch, "timeout": 600},
+            {"status": "done", "last_completed": "1", "action": "END_SCRIPT"},
+        ],
+    }
+    with open(f"{out}/standalone.yaml", "w") as f:
+        json.dump(script, f, indent=1)
+
+
+# What each test of the Standalone Launch group must end as, by the part of
+# its id after the suite: "pass", or (result, a pattern its message matches).
+# Not written yet: the first run in CI shows the group's tests and messages,
+# and this is filled in from it (the launch's own tests must pass meanwhile).
+STANDALONE = {}
+
+
+def check_standalone(path):
+    tests = [r for r in json.load(open(path)) if r.get("test_id")]
+    wrong, errors_only = [], True
+    print(f"SMART STU2.2 Standalone Launch group, Inferno as a public app: {len(tests)} tests, "
+          f"{dict(collections.Counter(t['result'] for t in tests))}")
+    for t in tests:
+        name = t["test_id"].split("-", 1)[1]
+        said = (t.get("result_message") or "").replace("\n", " ")
+        expected = STANDALONE.get(name)
+        print(f"  {t['result']:5} {name}: {said[:240]}")
+        if expected is None:
+            # Until STANDALONE is written: the launch's own tests pass.
+            if "smart_standalone_launch" in name and t["result"] != "pass":
+                wrong.append(f"{t['result']} {name}: {said[:300]}")
+                errors_only &= t["result"] == "error"
+        elif expected == "pass":
+            if t["result"] != "pass":
+                wrong.append(f"{t['result']} {name}: {said[:300]}")
+                errors_only &= t["result"] == "error"
+        elif t["result"] != expected[0]:
+            wrong.append(f"{t['result']} {name} (listed as {expected[0]}: a stale entry, or an error): {said[:200]}")
+            errors_only &= t["result"] == "error"
+        elif not re.fullmatch(expected[1], said):
+            wrong.append(f"{t['result']} {name}: {said[:300]} (not the reason listed)")
+            errors_only = False
+    names = [t["test_id"].split("-", 1)[1] for t in tests]
+    for name in STANDALONE:
+        if names.count(name) != 1:
+            wrong.append(f"{name}: {names.count(name)} tests of this id in the results, not one")
+            errors_only = False
+    if not STANDALONE:
+        wrong.append("STANDALONE is not written yet: list each test above with what it ends as")
+        errors_only = False
+    for w in wrong:
+        print(w)
+    if wrong:
+        print(f"{len(wrong)} not as expected")
+        sys.exit(2 if errors_only else 1)
+    print("Each as expected.")
+
+
 def check(path, suite):
     if suite not in SUITES:
         sys.exit(f"{suite}: not one of {sorted(SUITES)}")
@@ -313,5 +396,9 @@ if __name__ == "__main__":
         prepare_backend(*sys.argv[2:6])
     elif len(sys.argv) == 3 and sys.argv[1] == "check-backend":
         check_backend(sys.argv[2])
+    elif len(sys.argv) == 8 and sys.argv[1] == "prepare-standalone":
+        prepare_standalone(*sys.argv[2:8])
+    elif len(sys.argv) == 3 and sys.argv[1] == "check-standalone":
+        check_standalone(sys.argv[2])
     else:
         sys.exit(__doc__)
