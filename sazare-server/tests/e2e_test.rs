@@ -579,12 +579,10 @@ async fn test_smart_backend_services_token_flow() {
     assert!(status == 400 || status == 401, "an assertion without aud: {status} {body}");
     assert_eq!(body["error"], "invalid_client", "{body}");
 
-    // Through 0.32.x the form configured is also accepted as the aud (0.32.0
-    // published it); another form of the same URL is not. 0.33.0 accepts only
-    // the normal form: this fails then, to remove the form configured from
-    // smart::token_endpoint_audiences (and this case) or decide otherwise.
-    assert!(env!("CARGO_PKG_VERSION").starts_with("0.32."), "0.33.0: accept the token endpoint's normal form only");
-    for (aud, jti, want) in [("HTTPS://Sazare.Test:443/token", "unique-jti-3", 200), ("https://SAZARE.test/token", "unique-jti-4", 400)] {
+    // The aud is the token endpoint in its normal form, the one discovery
+    // shows: the form configured (taken too through 0.32.x) and another form
+    // of the same URL are refused.
+    for (aud, jti, want) in [("HTTPS://Sazare.Test:443/token", "unique-jti-3", 400), ("https://SAZARE.test/token", "unique-jti-4", 400)] {
         let mut claims = assertion_claims.clone();
         claims["aud"] = json!(aud);
         claims["jti"] = json!(jti);

@@ -50,7 +50,22 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ### Unreleased
 
-- **Nothing on disk changes from 0.32.10.** A client with a `patient/` write scope gets
+- **`resources.sqlite` is unchanged from 0.32.10; the search index is rebuilt once**
+  (below).
+- **config.yaml: what may stop sazare from starting.** A token endpoint
+  (`auth.smart.token_endpoint`, or `auth.jwt.issuer` + `/token`) not written
+  `https://host/…`: `https:/h`, `https:h`, or a `\` in place of a `/`. 0.32.5 to
+  0.32.x started with these and said at start that 0.33.0 would refuse them
+  (`sazare-server check` on 0.32.x prints that line). Write it as the error shows it
+  was read. And `auth.smart.token_ttl_secs` over 3600 (below).
+- **A Backend Services client must name the token endpoint in its normal form as its
+  assertion's `aud`**, the `token_endpoint` of `/.well-known/smart-configuration`. The
+  form configured, when it differs (capitals, a default port), was taken through 0.32.x
+  and is a 400 `invalid_client` now. Before upgrading, look in the log of 0.32.3 or
+  later for "names the token endpoint as configured": each such line names a client to
+  change. None, over a time in which every client has asked for a token, means nothing
+  to do; so does a token endpoint configured in its normal form.
+- **Patient-scoped writes.** A client with a `patient/` write scope gets
   a 403 for a resource that names another patient in any element, or a Patient by
   identifier alone or contained (CHANGELOG, Behavior changes). Resources such a token
   wrote before are not looked for: to find them, search with an operator's credentials
