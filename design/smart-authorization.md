@@ -704,6 +704,37 @@ brings the pages they are for, and the RSA key and `/jwks` with A4, which signs 
 first `id_token` with it. A1 is the crate, Backend Services in it, B's findings, and
 the rows above.
 
+**A2, how it is cut (2026-12-15).** No release may hold a setting that does nothing,
+so the settings and the routes come last, together, and what they need is built before
+them in the crate, each part with its tests and no way in from outside:
+
+1. The check of an authorization request (§5.2) and PKCE's verification. **Done**
+   (`sazare_authz::authorize`): the nine steps in their order, a refusal that is a page
+   until the app and its address are known and a redirect after, the error's address
+   built with the state exact; tests for the open redirect, a parameter twice and PKCE
+   left out or downgraded, each shown to fail with its check taken out. `launch` is
+   refused until A5 makes launches.
+2. Sessions, the form tokens, login and its lockout, and the pages with their headers
+   (§5.3).
+3. Consent, the scopes cut to what the app may have and the user may grant (§5.1), the
+   authorization code, and `/token` for `authorization_code` with a public app (§5.4).
+4. The settings (§9) with what start refuses (`apps.dir` among it), the routes, the
+   `Directory` the server implements, the well-known document's authorization endpoint,
+   the rows of the table, the README, and Inferno's Standalone Launch in CI.
+
+**How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
+listed scope covers a narrower one.** A backend client's are compared as whole strings
+(`grant_scopes`), and stay so. §9's example gives an app `patient/*.rs`, and an app
+asks for `patient/Observation.rs`, or for it with a query: whole strings would grant
+neither, and every scope an app may ask (US Core's thirty types and its granular ones
+among them) would have to be listed. The rule, for a resource scope: the same context
+(`patient/`, `user/` or `system/`: none stands for another), the listed type the same
+or `*`, every permission asked among the listed ones (`.read` is `rs`, `.write` is
+`cud`, `.*` is `cruds`), and a query on the asked scope only where the listed one has
+none, or the same one. Any other scope (`openid`, `launch/patient`, `offline_access`)
+is granted when it is listed as it is written. Part 3 brings it, with a test of every
+pair of shapes.
+
 **G1's first part (2026-12-15).** The grant as a list of terms (`auth::scope_reach`,
 `Term`, `Reach`), for a read of a resource and a search of its type, alone or as a
 batch's entry (a Bundle entry answers as the request alone, which the authorization
