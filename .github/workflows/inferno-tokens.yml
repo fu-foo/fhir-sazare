@@ -99,7 +99,7 @@ jobs:
                 apps:
                   - client_id: inferno-app
                     name: "Inferno"
-                    redirect_uris: ["http://localhost:4567/custom/smart/redirect"]
+                    redirect_uris: ["http://localhost:4567/custom/smart_stu2_2/redirect"]
                     allowed_scopes: ["launch/patient", "patient/*.rs", "user/*.rs"]
                 users:
                   - username: inferno-clinician
