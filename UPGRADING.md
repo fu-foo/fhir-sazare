@@ -48,7 +48,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
-### Unreleased
+### To 0.33.0
 
 - **`resources.sqlite` is unchanged from 0.32.10; the search index is rebuilt once**
   (below).

@@ -4,7 +4,7 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
-## Unreleased
+## 0.33.0 — 2026-12-15
 
 ### Security
 - **A patient-scoped token could still write a resource naming another patient**, after
@@ -240,7 +240,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `patient/` grant writes had to be in its patient's compartment, and one field naming
   that patient was enough. Types that name patients in several places or in a list
   (Provenance.target, Task.for and .owner, Coverage.beneficiary and .subscriber, Person's
-  links, Account.subject (added in NEXT; the fix covered it, the note left it out))
+  links, Account.subject (added in 0.33.0; the fix covered it, the note left it out))
   could name another patient too: with `patient/Provenance.c`, patient A's token
   created a Provenance with targets A and B, which then appeared in B's reads, searches
   and `$everything`; an update did the same, and A's token could change or delete a
@@ -248,7 +248,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   forms, batch and transaction entries). Now a `patient/` grant writes only a resource
   that is in its patient's compartment and no other's, the content sent and the one
   stored both: otherwise 403 ("… in another patient's compartment too"), noted in the
-  audit log (narrowed in NEXT: a Bundle entry on a stored one answered 404 or 204, and
+  audit log (narrowed in 0.33.0: a Bundle entry on a stored one answered 404 or 204, and
   the rule missed absolute URLs and elements outside the compartment's fields; see the
   next version). Reading is as before (a resource in the patient's compartment is theirs to
   read, shared or not). Tokens with such write scopes come from an identity provider
