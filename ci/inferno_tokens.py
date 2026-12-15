@@ -115,10 +115,12 @@ BACKEND = {
     "smart_backend_services_auth_response_body": "pass",
 }
 # The tests that make no request of their own: the TLS test connects by
-# itself and says what it found in its messages, and the last reads the
-# response the one before it got. Every other test that passes has asked the
-# server something, or it passed on nothing.
-BACKEND_NO_REQUEST = {"smart_backend_services_token_tls_version", "smart_backend_services_auth_response_body"}
+# itself and says what it found in its messages, and two read what the test
+# before them got (the well-known document, the token response), which is
+# their input. Every other test that passes has asked the server something,
+# or it passed on nothing.
+BACKEND_NO_REQUEST = {"smart_backend_services_token_tls_version", "smart_backend_services_auth_response_body",
+                      "well_known_capabilities_stu2"}
 
 
 def b64(data):
