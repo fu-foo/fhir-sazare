@@ -1323,15 +1323,23 @@ async fn a_patient_scoped_write_stays_in_its_own_compartment() {
             send(c.patch(format!("{base}/{rt}/{shared}")), json!([{"op": "add", "path": "/language", "value": "en"}]), "application/json-patch+json").await.0,
             c.delete(format!("{base}/{rt}/{shared}")).bearer_auth(&p1).send().await.unwrap().status().as_u16(),
         ];
-        // The conditional forms and a transaction reach it by the same check:
-        // whatever they answer, it stays as the operator wrote it.
-        send(c.put(format!("{base}/{rt}?_id={shared}")), own_with_id.clone(), fhir).await;
-        send(c.patch(format!("{base}/{rt}?_id={shared}")), json!([{"op": "add", "path": "/language", "value": "en"}]), "application/json-patch+json").await;
-        c.delete(format!("{base}/{rt}?_id={shared}")).bearer_auth(&p1).send().await.unwrap();
+        // The conditional forms and a Bundle's entries reach it by the same
+        // check, and answer the same: 403, not a 404 or a 204 as if it
+        // weren't there (p1 reads it). A Bundle with such an entry is
+        // refused whole, a batch too, as for a body p1 may not write.
+        let mut others = vec![
+            ("conditional update", send(c.put(format!("{base}/{rt}?_id={shared}")), own_with_id.clone(), fhir).await.0),
+            ("conditional patch", send(c.patch(format!("{base}/{rt}?_id={shared}")), json!([{"op": "add", "path": "/language", "value": "en"}]), "application/json-patch+json").await.0),
+            ("conditional delete", c.delete(format!("{base}/{rt}?_id={shared}")).bearer_auth(&p1).send().await.unwrap().status().as_u16()),
+        ];
         for kind in ["batch", "transaction"] {
-            send(c.post(base.to_string()), json!({"resourceType": "Bundle", "type": kind, "entry": [
-                entry("PUT", format!("{rt}/{shared}"), &own_with_id),
-                {"request": {"method": "DELETE", "url": format!("{rt}/{shared}")}}]}), fhir).await;
+            others.push((kind, send(c.post(base.to_string()), json!({"resourceType": "Bundle", "type": kind, "entry": [entry("PUT", format!("{rt}/{shared}"), &own_with_id)]}), fhir).await.0));
+            others.push((kind, send(c.post(base.to_string()), json!({"resourceType": "Bundle", "type": kind, "entry": [{"request": {"method": "DELETE", "url": format!("{rt}/{shared}")}}]}), fhir).await.0));
+        }
+        for (what, status) in others {
+            if status != 403 {
+                wrong.push(format!("{rt}/{shared}: {what} answered {status}, not 403"));
+            }
         }
         let after: Value = c.get(format!("{base}/{rt}/{shared}")).bearer_auth(ADMIN_KEY).send().await.unwrap().json().await.unwrap();
         if read != 200 || changes != [403, 403, 403] || after["meta"]["versionId"] != "1" {
@@ -1346,4 +1354,128 @@ async fn a_patient_scoped_write_stays_in_its_own_compartment() {
     }
     server.stop().await;
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// A patient-scoped write names no patient but its own, anywhere in the
+/// resource and however the reference is written: not only in the fields the
+/// compartment is read from. The compartment's fields are fewer than R4's
+/// (Observation.performer, Communication.recipient, a Patient's links are not
+/// among them), and an absolute URL isn't read as a compartment reference,
+/// so p2's own patient-scoped reads never showed such a resource, and
+/// `a_patient_scoped_write_stays_in_its_own_compartment`, which looks through
+/// p2's token, couldn't see it. A clinician's search by the field does: this
+/// test looks with the operator's key, by `p2` and by `Patient/p2`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_patient_scoped_write_names_no_other_patient() {
+    let server = start().await;
+    seed(&server.base).await;
+    let base = &server.base;
+    let c = reqwest::Client::new();
+    let fhir = "application/fhir+json";
+    let p1 = jwt("patient/*.cruds", Some("p1"));
+    let own = json!({"reference": "Patient/p1"});
+    let other = json!({"reference": "Patient/p2"});
+    let who = json!({"reference": "Practitioner/pr1"});
+    let code = json!({"text": "x"});
+    let observation = |performer: Value| json!({"resourceType": "Observation", "status": "final", "code": code, "subject": own, "performer": [performer]});
+    // (what, the body, the operator's search that would find it for p2)
+    let naming_p2: Vec<(&str, Value, &str)> = vec![
+        ("an absolute URL in a compartment field",
+            json!({"resourceType": "Provenance", "recorded": "2026-01-01T00:00:00Z", "agent": [{"who": who}],
+                "target": [own, {"reference": format!("{base}/Patient/p2")}]}), "Provenance?target="),
+        ("another server's base", observation(json!({"reference": "https://elsewhere.example/fhir/Patient/p2"})), "Observation?performer="),
+        ("a version", observation(json!({"reference": "Patient/p2/_history/1"})), "Observation?performer="),
+        ("Observation.performer", observation(other.clone()), "Observation?performer="),
+        ("Communication.recipient", json!({"resourceType": "Communication", "status": "completed", "subject": own, "recipient": [other]}), "Communication?recipient="),
+        ("AllergyIntolerance.recorder", json!({"resourceType": "AllergyIntolerance", "patient": own, "recorder": other,
+            "clinicalStatus": {"coding": [{"system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical", "code": "active"}]},
+            "verificationStatus": {"coding": [{"system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification", "code": "confirmed"}]}}), "AllergyIntolerance?recorder="),
+        ("DocumentReference.author", json!({"resourceType": "DocumentReference", "status": "current", "subject": own, "author": [other],
+            "content": [{"attachment": {"url": "http://x/y"}}]}), "DocumentReference?author="),
+        ("Account.subject, a list", json!({"resourceType": "Account", "status": "active", "subject": [own, other]}), "Account?subject="),
+        ("an extension", json!({"resourceType": "Observation", "status": "final", "code": code, "subject": own,
+            "extension": [{"url": "http://example.org/about", "valueReference": other}]}), "Observation?subject="),
+    ];
+    let entry = |method: &str, url: String, resource: &Value| json!({"request": {"method": method, "url": url}, "resource": resource});
+    let mut wrong = Vec::new();
+    for (what, body, search) in &naming_p2 {
+        let rt = body["resourceType"].as_str().unwrap();
+        let before = found(&c, base, &format!("{search}Patient/p2")).await;
+        let answers = vec![
+            ("create", sent(c.post(format!("{base}/{rt}")), &p1, body.clone(), fhir).await.0),
+            ("conditional create", sent(c.post(format!("{base}/{rt}")).header("If-None-Exist", "_id=none-such"), &p1, body.clone(), fhir).await.0),
+            ("batch", sent(c.post(base.to_string()), &p1, json!({"resourceType": "Bundle", "type": "batch", "entry": [entry("POST", rt.to_string(), body)]}), fhir).await.0),
+            ("transaction", sent(c.post(base.to_string()), &p1, json!({"resourceType": "Bundle", "type": "transaction", "entry": [entry("POST", rt.to_string(), body)]}), fhir).await.0),
+        ];
+        for (how, status) in answers {
+            if status != 403 {
+                wrong.push(format!("{what}: {how} answered {status}, not 403"));
+            }
+        }
+        // What an operator (a clinician's app) now finds for p2 by that
+        // field: no more than before, by the id and by the reference.
+        for value in ["p2", "Patient/p2"] {
+            let now = found(&c, base, &format!("{search}{value}")).await;
+            if now.len() > before.len() {
+                wrong.push(format!("{what}: {search}{value} finds {now:?} (before: {before:?})"));
+            }
+        }
+    }
+    // The same by an update and a patch of p1's own resource, and of p1's
+    // own Patient (its link to another patient).
+    let (status, made) = sent(c.post(format!("{base}/Observation")), &p1, observation(who.clone()), fhir).await;
+    assert_eq!(status, 201, "p1's own Observation, a Practitioner performing: {made}");
+    let id = made["id"].as_str().unwrap();
+    let mut changed = observation(other.clone());
+    changed["id"] = json!(id);
+    let changes = [
+        ("update", sent(c.put(format!("{base}/Observation/{id}")), &p1, changed, fhir).await.0),
+        ("patch", sent(c.patch(format!("{base}/Observation/{id}")), &p1, json!([{"op": "replace", "path": "/performer/0", "value": other}]), "application/json-patch+json").await.0),
+        ("a Patient's link", sent(c.patch(format!("{base}/Patient/p1")), &p1, json!([{"op": "add", "path": "/link", "value": [{"other": other, "type": "seealso"}]}]), "application/json-patch+json").await.0),
+    ];
+    for (how, status) in changes {
+        if status != 403 {
+            wrong.push(format!("{how} naming p2 answered {status}, not 403"));
+        }
+    }
+    for search in ["Observation?performer=p2", "Patient?link=p2"] {
+        let now = found(&c, base, search).await;
+        if !now.is_empty() {
+            wrong.push(format!("{search} finds {now:?}"));
+        }
+    }
+    // A Patient that can't be told which: refused, saying how to write it.
+    for (what, body) in [
+        ("a contained Patient", json!({"resourceType": "Observation", "status": "final", "code": code, "subject": own,
+            "contained": [{"resourceType": "Patient", "id": "x"}], "performer": [{"reference": "#x"}]})),
+        ("by identifier alone", observation(json!({"identifier": {"system": "urn:mrn", "value": "2"}}))),
+        ("by identifier, type Patient", observation(json!({"type": "Patient", "identifier": {"system": "urn:mrn", "value": "2"}}))),
+    ] {
+        let (status, answer) = sent(c.post(format!("{base}/Observation")), &p1, body, fhir).await;
+        if status != 403 || !answer.to_string().contains("Patient/<id>") {
+            wrong.push(format!("{what}: {status} {answer}"));
+        }
+    }
+    // And what names no other patient is written as before: its own patient
+    // twice, staff by reference and by an identifier that says its type.
+    for (what, body) in [
+        ("its own patient performing", observation(own.clone())),
+        ("staff by identifier", observation(json!({"type": "Practitioner", "identifier": {"system": "urn:npi", "value": "1"}}))),
+    ] {
+        let (status, answer) = sent(c.post(format!("{base}/Observation")), &p1, body, fhir).await;
+        if status != 201 {
+            wrong.push(format!("{what}: {status}, not 201: {answer}"));
+        }
+    }
+    server.stop().await;
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// The ids an operator's search finds.
+async fn found(c: &reqwest::Client, base: &str, search: &str) -> Vec<String> {
+    let r = c.get(format!("{base}/{search}")).bearer_auth(ADMIN_KEY).send().await.unwrap();
+    let status = r.status();
+    let bundle: Value = r.json().await.unwrap();
+    assert!(status.is_success(), "{search}: {status} {bundle}");
+    bundle["entry"].as_array().map(|e| e.iter().filter_map(|x| x["resource"]["id"].as_str().map(String::from)).collect()).unwrap_or_default()
 }
