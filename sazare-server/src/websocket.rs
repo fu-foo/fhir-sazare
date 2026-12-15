@@ -78,7 +78,7 @@ pub async fn ws_handler(
     ws: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
 ) -> Response {
     use axum::response::IntoResponse;
-    if auth_user.is_some_and(|axum::extract::Extension(u)| u.compartment_restricted("Subscription", 'r')) {
+    if auth_user.as_ref().is_some_and(|axum::extract::Extension(u)| u.compartment_restricted("Subscription", 'r')) {
         return (
             axum::http::StatusCode::FORBIDDEN,
             axum::Json(sazare_core::OperationOutcome::forbidden(
@@ -88,12 +88,15 @@ pub async fn ws_handler(
             .into_response();
     }
     match ws {
-        Ok(ws) => ws.on_upgrade(move |socket| handle_socket(socket, state)),
+        Ok(ws) => {
+            let user = auth_user.map(|axum::extract::Extension(u)| u);
+            ws.on_upgrade(move |socket| handle_socket(socket, state, user))
+        }
         Err(rejection) => rejection.into_response(),
     }
 }
 
-async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
+async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>, user: Option<crate::auth::AuthUser>) {
     // Outbound queue: pings from the registry and our handshake replies are
     // funneled here and written to the socket by the select loop below.
     let (tx, mut rx) = mpsc::channel::<Message>(QUEUE);
@@ -131,18 +134,26 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                             let sub_id = sub_id.trim().to_string();
                             // Only an existing websocket-channel Subscription
                             // can be bound — not an arbitrary id.
-                            let is_ws_subscription = state
+                            let subscription = state
                                 .store
                                 .get("Subscription", &sub_id)
                                 .ok()
                                 .flatten()
                                 .and_then(|d| serde_json::from_slice::<serde_json::Value>(&d).ok())
-                                .is_some_and(|s| {
-                                    s.pointer("/channel/type").and_then(|t| t.as_str()) == Some("websocket")
-                                });
-                            if !is_ws_subscription {
+                                .filter(|s| s.pointer("/channel/type").and_then(|t| t.as_str()) == Some("websocket"));
+                            let Some(subscription) = subscription else {
                                 let _ = tx.try_send(Message::Text(
                                     format!("error {sub_id}: no websocket Subscription with this id").into(),
+                                ));
+                                continue;
+                            };
+                            // A ping says a resource its criteria match was
+                            // written: only to who may read them all.
+                            if let Some(user) = &user
+                                && crate::subscription::criteria_refusal(user, &state.search_param_registry, &subscription).is_some()
+                            {
+                                let _ = tx.try_send(Message::Text(
+                                    format!("error {sub_id}: the token's scopes don't reach every resource this Subscription's criteria watch").into(),
                                 ));
                                 continue;
                             }

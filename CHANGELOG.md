@@ -45,7 +45,31 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   with `user/*` or `system/*` read scopes for every type are not affected. Found reading
   the search paths for the granular scopes (Added, below).
 
+- **A token with a scope for Subscription was sent resources it couldn't read.** A
+  Subscription's criteria name a type (`Observation?status=final`), and each resource
+  written that matches is sent to its rest-hook endpoint, whole when it asks for a
+  payload. Writing a Subscription took the Subscription scope alone: nothing asked
+  whether the token could read the type its criteria watch. So a token with
+  `user/Subscription.c` and no scope for Observation, pointing a Subscription at an
+  endpoint of its own, received every Observation written from then on, any patient's;
+  a token whose Observation scope was narrowed by a query received what the query
+  leaves out; and over `/ws` a token with `Subscription.r` alone learned when a matching
+  resource was written. Now writing a Subscription, and binding to one on `/ws`, takes
+  `s` and `r` reaching every resource of the type its criteria watch, and `s` so of each
+  type a chained or `_has` parameter in them goes through. Affected: servers that accept
+  JWTs (`auth.jwt`) and give a token a scope that writes or reads Subscriptions without
+  a read scope for every type (`user/*.rs`, `system/*.rs`), since 0.1.0. Tokens with
+  `patient/` scopes were already refused both. **Subscriptions already stored are not
+  looked at**: see UPGRADING. Found looking for what else a search's criteria reach,
+  after the chained parameters above.
+
 ### Behavior changes
+- **Writing a Subscription, and binding to one on `/ws`, needs the read and search
+  scopes of the type its criteria watch** (Security, above), reaching every resource: a
+  `user/` or `system/` scope without a query. A token with `user/Subscription.cruds`
+  and `user/Observation.rs` writes one for `Observation?…` as before; without the
+  second, or with it narrowed (`?category=…`, or a `patient/` scope), it is a 403
+  naming the type. Changing a stored Subscription is held to the same.
 - **A search with a chained or `_has` parameter needs the `s` scope of the type it goes
   through** (Security, above): `Observation?subject:Patient.name=…` with a token that has
   no `Patient.s` (or `.read`) is a 403 naming Patient, where it was answered. The same

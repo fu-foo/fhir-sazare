@@ -81,6 +81,12 @@ pub async fn prepare(state: &AppState, auth_user: Option<&AuthUser>, body: &mut 
     if body.get("resourceType").and_then(|v| v.as_str()) == Some("Subscription") {
         crate::subscription::validate_subscription(body, &state.search_param_registry)
             .map_err(|e| Refused::new(StatusCode::BAD_REQUEST, IssueType::Invalid, e))?;
+        // Its criteria's matches are sent out: only to who may read them all.
+        if let Some(user) = auth_user
+            && let Some(why) = crate::subscription::criteria_refusal(user, &state.search_param_registry, body)
+        {
+            return Err(Refused::new(StatusCode::FORBIDDEN, IssueType::Forbidden, why));
+        }
     }
     // The body's warnings, not added up: a request writes one body, and a
     // PATCH that retries after a concurrent write prepares it again.

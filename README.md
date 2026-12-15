@@ -579,6 +579,13 @@ of a conditional interaction. Some operations need more than a
 type's scope: `/metrics`, `$reindex` and `$demo` an operator or a `system/*` scope that
 writes; Bulk Data `$export` an operator or a `system/*` scope that reads; `$import` one
 that creates and updates; the dashboard (`/`, `$browse`, `$status`) a Basic user.
+A Subscription is a standing search whose matches are sent out (to a rest-hook's endpoint
+as whole resources, to `/ws` as a ping), evaluated as the server for every patient's data:
+writing one, or binding to one on `/ws`, takes the Subscription's own scope and, of the
+type its criteria watch, `s` and `r` reaching every resource (a `user/` or `system/` scope
+without a query), and `s` so of each type a chained or `_has` parameter in them goes
+through (403 otherwise, naming the type). A Subscription stays as written when the token
+that wrote it is gone or its scopes are narrowed: deleting it is the operator's.
 
 A grant from `patient/` scopes reaches the token's patient only:
 
