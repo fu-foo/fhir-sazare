@@ -85,9 +85,9 @@ pub struct AppState {
     pub webhook: Arc<webhook::WebhookManager>,
     /// In-flight async Bulk Data export jobs
     pub export_jobs: Arc<bulk_export::ExportJobs>,
-    /// Seen SMART Backend Services assertion `jti` values (→ assertion `exp`),
-    /// for one-time-use replay protection. Pruned lazily on insert.
-    pub seen_jti: std::sync::Mutex<std::collections::HashMap<String, u64>>,
+    /// The client assertions `/token` has taken, each for one use: see
+    /// [`smart::SeenAssertions`].
+    pub seen_jti: smart::SeenAssertions,
     /// One write at a time per resource (update, patch): see [`ResourceLocks`].
     pub resource_locks: ResourceLocks,
     /// Resources the index couldn't be brought to what the store holds: see

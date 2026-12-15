@@ -45,7 +45,7 @@ async fn start_test_server_with_state() -> (String, TempDir, Arc<AppState>) {
         ws_registry: Arc::new(sazare_server::websocket::WsRegistry::new()),
         webhook: Arc::new(sazare_server::webhook::WebhookManager::new(Default::default())),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
-        seen_jti: std::sync::Mutex::new(std::collections::HashMap::new()),
+        seen_jti: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });
@@ -124,7 +124,7 @@ async fn test_webhook_task_completed_fires() {
         ws_registry: Arc::new(sazare_server::websocket::WsRegistry::new()),
         webhook,
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
-        seen_jti: std::sync::Mutex::new(std::collections::HashMap::new()),
+        seen_jti: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });
@@ -464,7 +464,8 @@ async fn test_smart_backend_services_token_flow() {
         ws_registry: Arc::new(sazare_server::websocket::WsRegistry::new()),
         webhook: Arc::new(sazare_server::webhook::WebhookManager::new(Default::default())),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
-        seen_jti: std::sync::Mutex::new(std::collections::HashMap::new()),
+        // Started long ago: no assertion below could be from before.
+        seen_jti: sazare_server::smart::SeenAssertions::started_at(0),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });

@@ -30,6 +30,71 @@ const JWT_BEARER: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer
 /// would widen the replay window, so we reject it.
 const ASSERTION_MAX_LIFETIME_SECS: u64 = 300;
 
+/// How long past its `exp` an assertion is still taken, for clocks that
+/// differ. Stated, not the library's default left implicit: an assertion is
+/// remembered for as long as it would be taken, this included.
+const ASSERTION_LEEWAY_SECS: u64 = 60;
+
+/// The client assertions taken, so that none is taken twice (its `jti` → when
+/// it expires; pruned as they do), and when this server started.
+///
+/// The memory doesn't outlive the process, so by itself an assertion taken
+/// before a restart would be taken again after it, while it is in time. An
+/// assertion is taken only if it expires within `ASSERTION_MAX_LIFETIME_SECS`
+/// of the moment it is shown, so everything taken before the start expires
+/// no later than that long after it: those are refused, whether seen or not,
+/// and nothing has to be kept on disk. What it costs: a client whose
+/// assertions live less than the maximum is refused until that long after
+/// the start, less its assertions' life (one that lives the full five minutes
+/// is never refused for this).
+pub struct SeenAssertions {
+    started: u64,
+    seen: std::sync::Mutex<std::collections::HashMap<String, u64>>,
+}
+
+impl SeenAssertions {
+    /// For a server starting now.
+    pub fn starting_now() -> Self {
+        Self::started_at(unix_now())
+    }
+
+    /// For a server that started at `secs` (seconds since the epoch): a test
+    /// says when.
+    pub fn started_at(secs: u64) -> Self {
+        Self { started: secs, seen: Default::default() }
+    }
+
+    /// Take the assertion with this `jti`, expiring at `exp`, at `now`: false
+    /// when it was taken before. Remembered while the assertion would still
+    /// be taken, which is until its `exp` and the leeway after it (forgotten
+    /// at `exp`, an assertion living the full five minutes was taken a
+    /// second time during that minute).
+    fn take(&self, jti: &str, exp: u64, now: u64) -> bool {
+        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        seen.retain(|_, &mut until| until > now);
+        if seen.contains_key(jti) {
+            return false;
+        }
+        seen.insert(jti.to_string(), exp + ASSERTION_LEEWAY_SECS + 1);
+        true
+    }
+
+    /// The last expiry an assertion taken before the start can have.
+    fn could_be_from_before(&self) -> u64 {
+        self.started + ASSERTION_MAX_LIFETIME_SECS
+    }
+}
+
+impl Default for SeenAssertions {
+    fn default() -> Self {
+        Self::starting_now()
+    }
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
 /// Signature algorithms a JWK may verify, derived from the *key type* — never
 /// from the attacker-controlled JWT header — and narrowed to the key's `alg`
 /// when it names one (RFC 7517 §4.4); nothing for a key not meant to verify. This is the defense against
@@ -346,10 +411,7 @@ async fn client_jwks(client: &BackendClient) -> Result<JwkSet, String> {
 
 fn now_secs(state: &AppState) -> u64 {
     let _ = state;
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    unix_now()
 }
 
 /// Grant the requested scopes that are on the client's allowlist. A client
@@ -377,11 +439,20 @@ pub async fn token(
         return oauth_error(StatusCode::TOO_MANY_REQUESTS, "invalid_client", "Too many failed attempts; try again later");
     }
     let response = issue_token(state, req).await;
-    if response.status() == StatusCode::BAD_REQUEST || response.status() == StatusCode::UNAUTHORIZED {
+    if is_failed_attempt(&response) {
         failed_logins::record(ip);
         tracing::warn!("token request from {ip} refused ({})", response.status());
     }
     response
+}
+
+/// Whether an answer of `/token` counts towards the lockout: a refusal, but
+/// one that says when to come back (`Retry-After`: an assertion from around a
+/// restart, whose client did authenticate). Counted, a server's restart
+/// would lock out its own clients as they try again.
+fn is_failed_attempt(response: &Response) -> bool {
+    (response.status() == StatusCode::BAD_REQUEST || response.status() == StatusCode::UNAUTHORIZED)
+        && !response.headers().contains_key(axum::http::header::RETRY_AFTER)
 }
 
 async fn issue_token(state: Arc<AppState>, req: TokenRequest) -> Response {
@@ -503,6 +574,7 @@ async fn issue_token(state: Arc<AppState>, req: TokenRequest) -> Response {
     // (made for no server in particular) was accepted.
     validation.set_required_spec_claims(&["exp", "aud"]);
     validation.validate_nbf = true;
+    validation.leeway = ASSERTION_LEEWAY_SECS;
     let assertion_claims = match jsonwebtoken::decode::<Value>(assertion, &decoding_key, &validation) {
         Ok(data) => data.claims,
         Err(e) => {
@@ -534,6 +606,25 @@ async fn issue_token(state: Arc<AppState>, req: TokenRequest) -> Response {
         );
     }
 
+    // One it could have taken before it started (it doesn't remember): refused,
+    // with when to come back. See `SeenAssertions`.
+    let from_before = state.seen_jti.could_be_from_before();
+    if exp <= from_before {
+        let wait = from_before - exp + 1;
+        let mut response = oauth_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_client",
+            &format!(
+                "This server started less than {ASSERTION_MAX_LIFETIME_SECS} s before this assertion expires, and can't tell \
+                 whether it took it before starting: send one that expires later (in {wait} s one made as this was will do)"
+            ),
+        );
+        if let Ok(value) = axum::http::HeaderValue::from_str(&wait.to_string()) {
+            response.headers_mut().insert(axum::http::header::RETRY_AFTER, value);
+        }
+        return response;
+    }
+
     // One-time use: reject a replayed `jti` and record this one until it expires.
     let Some(jti) = assertion_claims.get("jti").and_then(|v| v.as_str()) else {
         return oauth_error(
@@ -542,20 +633,12 @@ async fn issue_token(state: Arc<AppState>, req: TokenRequest) -> Response {
             "Assertion is missing the required 'jti' claim",
         );
     };
-    {
-        let mut seen = match state.seen_jti.lock() {
-            Ok(g) => g,
-            Err(p) => p.into_inner(),
-        };
-        seen.retain(|_, &mut e| e > now);
-        if seen.contains_key(jti) {
-            return oauth_error(
-                StatusCode::BAD_REQUEST,
-                "invalid_client",
-                "Assertion 'jti' has already been used (replay)",
-            );
-        }
-        seen.insert(jti.to_string(), exp.max(now + ASSERTION_MAX_LIFETIME_SECS));
+    if !state.seen_jti.take(jti, exp, now) {
+        return oauth_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_client",
+            "Assertion 'jti' has already been used (replay)",
+        );
     }
 
     // Issue the access token.
@@ -652,6 +735,38 @@ mod tests {
 
     use super::*;
     use jsonwebtoken::jwk::Jwk;
+
+    /// An assertion is remembered for as long as it would be taken: to its
+    /// `exp` and through the leeway after it, and no longer.
+    #[test]
+    fn an_assertion_is_remembered_while_it_would_be_taken() {
+        let seen = super::SeenAssertions::started_at(0);
+        let (shown, exp) = (1000, 1000 + super::ASSERTION_MAX_LIFETIME_SECS);
+        assert!(seen.take("a", exp, shown));
+        for now in [shown, shown + 1, exp - 1, exp, exp + 1, exp + super::ASSERTION_LEEWAY_SECS] {
+            assert!(!seen.take("a", exp, now), "taken again at {now} (expires {exp})");
+            assert!(seen.take(&format!("other-{now}"), exp, now), "another one at {now}");
+        }
+        // Past the leeway the assertion itself is refused as expired, and the
+        // memory lets go of it.
+        let after = exp + super::ASSERTION_LEEWAY_SECS + 1;
+        assert!(seen.take("b", after + 300, after));
+        assert_eq!(seen.seen.lock().unwrap().keys().collect::<Vec<_>>(), ["b"]);
+    }
+
+    /// A refusal counts towards the lockout, one that says when to come back
+    /// doesn't, and neither does a token.
+    #[test]
+    fn a_refusal_with_retry_after_is_no_failed_attempt() {
+        use axum::http::StatusCode;
+        let refusal = super::oauth_error(StatusCode::BAD_REQUEST, "invalid_client", "x");
+        assert!(super::is_failed_attempt(&refusal));
+        assert!(super::is_failed_attempt(&super::oauth_error(StatusCode::UNAUTHORIZED, "invalid_client", "x")));
+        let mut come_back = super::oauth_error(StatusCode::BAD_REQUEST, "invalid_client", "x");
+        come_back.headers_mut().insert(axum::http::header::RETRY_AFTER, axum::http::HeaderValue::from_static("5"));
+        assert!(!super::is_failed_attempt(&come_back));
+        assert!(!super::is_failed_attempt(&super::oauth_error(StatusCode::OK, "", "")));
+    }
 
     fn jwk_from(json: serde_json::Value) -> Jwk {
         serde_json::from_value(json).expect("valid jwk")

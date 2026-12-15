@@ -608,11 +608,15 @@ where each is done, not carried over as it is:
 - **The JWKS cache** (#341, #342). A key set fetched from a client's URL is used for
   five minutes, whatever the response's `Cache-Control` says: longer than a client that
   says `max-age=60`, or `no-store`, allows.
-- **`jti` after a restart** (#336). The `jti`s seen are in memory. An assertion taken
-  before a restart is taken again after it, while it is in time (five minutes at
-  most). A1 keeps them where a restart doesn't lose them (`authz.sqlite`), or refuses
-  for five minutes after a start any assertion that could have been seen before it
-  (one whose `exp` is within five minutes of the start).
+- **`jti` after a restart** (#336). The `jti`s seen are in memory, and an assertion
+  taken before a restart was taken again after it, while in time. **Fixed without
+  waiting for A1** (the maintainer, 2026-12-14): after a start, an assertion that
+  expires within five minutes of it (the longest one may live, so every one that could
+  have been taken before) is refused, with `Retry-After`; nothing on disk. The row is
+  answered by a test. A1 keeps this rule, or replaces it by a memory in `authz.sqlite`
+  if refusing short-lived assertions after a start proves a burden. Fixing it found a
+  second way to use one twice: a `jti` was forgotten at the assertion's `exp`, and the
+  assertion taken for a minute after (the leeway); remembered now through that minute.
 - **"Short-lived"** (backend-services #261). `token_ttl_secs` has no upper bound: 300 by
   default, and a configuration may say a year. The row is met by a bound (SMART: an
   `expires_in` over 300 SHOULD NOT be), which is a setting's promise changed
