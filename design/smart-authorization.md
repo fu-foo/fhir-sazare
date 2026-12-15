@@ -825,6 +825,33 @@ them in the crate, each part with its tests and no way in from outside:
    no refresh token to get another (A3). Not run: the kit's EHR launches (A5), and
    the suite's SMART 2.2 option's launches (the SMART kit's own STU2.2 group is).
 
+**A3, how it is cut (2026-12-16).** As A2: nothing a release holds does nothing, so the
+setting (`refresh_token_days`) and the scopes come with the route that uses them.
+
+1. The grants and their refresh tokens, in `authz.sqlite` (§5.4). **Done** (`grants`):
+   a token kept as its hash; rotation at each use, an old token shown again revoking
+   the grant; a refresh asking for no more than the grant's scopes (whole strings, as
+   they were granted), fewer for one access token and the grant unchanged; a token
+   another app shows refused with nothing changed, used up or revoked; a grant ended
+   at its time, by its app (by any token of it, used or not), by its user, with its
+   login session, and at a start when its user or app is gone or the user is someone
+   else in FHIR; the file for its owner alone, and one of another schema refused.
+   Each shown to fail with its check taken out (fifteen breaks). Read here as
+   decided, to be said in the README when a route uses it: an `offline_access` grant
+   ends `refresh_token_days` after its consent (a refresh doesn't move the end: a
+   grant used daily would otherwise never be consented to again); an `online_access`
+   grant ends at its session's last moment, at its logout, and at a start (it is
+   marked ended there, sessions being in memory). An ended grant's row is kept thirty
+   days, so a token of it shown again is known for what it is, then dropped.
+2. `POST /token` with `refresh_token` for a public app; `offline_access` and
+   `online_access` granted at consent and the grant kept; a code shown twice revokes
+   its grant; `refresh_token_days`; the file in the backup, UPGRADING; the rows.
+3. Asymmetric apps (`auth: asymmetric`, `jwks` or `jwks_url`) at `/token`, for a code
+   and for a refresh.
+4. Revoking: `POST /revoke` and the user's page of grants.
+5. Inferno: `offline_access` asked for in the launches, the refresh tests no longer
+   skipped.
+
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
 (`grant_scopes`), and stay so. §9's example gives an app `patient/*.rs`, and an app

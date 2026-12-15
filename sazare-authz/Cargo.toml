@@ -16,6 +16,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 argon2 = { version = "0.5", features = ["std", "rand"] }
 sha2 = "0.10"
 url = "2.5"
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 [dev-dependencies]
 tokio.workspace = true
