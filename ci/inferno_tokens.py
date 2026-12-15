@@ -27,11 +27,13 @@ SMART App Launch (milestone A2; until then `prepare` made the tokens):
      got, which is why all are one session.
 
 While Inferno waits for the browser, the script's step for that state runs
-ci/inferno_launch.py, the user (USER, who picks the patient). Three of the
-scopes the kit asks for by default are left out of what is asked: `openid`,
-`fhirUser` (an id_token, milestone A4) and `offline_access` (a refresh token,
-A3), which sazare doesn't grant yet; so the OpenID Connect and token refresh
-tests of each launch are skipped, each listed (LAUNCH), and US Core's test of
+ci/inferno_launch.py, the user (USER, who picks the patient). Two of the
+scopes the kit asks for by default are left out of what is asked: `openid`
+and `fhirUser` (an id_token, milestone A4), which sazare doesn't grant yet;
+so the OpenID Connect tests of each launch are skipped, each listed (LAUNCH).
+`offline_access` is asked for and granted (A3): each launch's token refresh
+tests run, and the FHIR API group that follows uses the tokens the refresh
+gave. US Core's test of
 the well-known document fails for want of an `introspection_endpoint` (A6),
 listed with that reason. The kit's EHR launches
 are not run (A5). `received_scopes`, which the kit has typed into each FHIR
@@ -76,9 +78,9 @@ configuration. Inferno makes the authorization request and waits for the
 browser to come back; the script's step for that state runs
 ci/inferno_launch.py, which is the user (the pages hold no script, so HTTP
 requests are enough), and Inferno then exchanges the code. The group runs
-whole (the kit has it so): discovery, the launch, and the OpenID Connect and
-token refresh groups, whose tests are listed with what each ends as until the
-milestones that make an id_token (A4) and a refresh token (A3).
+whole (the kit has it so): discovery, the launch, the OpenID Connect group, whose tests are listed with
+what each ends as until the milestone that makes an id_token (A4), and the
+two token refresh groups (A3: with `offline_access` asked for and granted).
 """
 import collections
 import json
@@ -308,12 +310,10 @@ def prepare_standalone(url, client_id, scope, user, patient, out):
 
 # What each test of the Standalone Launch group must end as, by its id after
 # the suite and the group: "pass", or ("skip", a pattern its message matches).
-# The launch itself passes whole. The OpenID Connect tests are skipped for
-# want of an id_token (milestone A4) and the refresh tests for want of a
-# refresh token (A3): each by the input or the request it didn't get, so one
-# that starts to run, or to fail, is seen here.
+# The launch itself passes whole, and so do the refresh tests. The OpenID
+# Connect tests are skipped for want of an id_token (milestone A4): each by
+# the input it didn't get, so one that starts to run, or to fail, is seen here.
 STANDALONE_GROUP = "smart_full_standalone_launch"
-NO_REFRESH = r"Request `token_refresh` was not made in a previous test as expected\."
 STANDALONE = {
     "smart_discovery_stu2_2-well_known_endpoint": "pass",
     "smart_discovery_stu2_2-well_known_capabilities_stu2": "pass",
@@ -335,13 +335,14 @@ STANDALONE = {
     "smart_openid_connect_stu2_2-smart_openid_token_payload": ("skip", r"Input 'standalone_id_token' is nil, skipping test\."),
     "smart_openid_connect_stu2_2-smart_openid_fhir_user_claim": ("skip", r"Input 'id_token_payload_json' is nil, skipping test\."),
     "smart_openid_connect_stu2_2-smart_cors_openid_fhir_user_claim": ("skip", r"Input 'id_token_fhir_user' is nil, skipping test\."),
-    # The refresh test itself gives no message when it has no refresh token.
-    "smart_standalone_refresh_without_scopes-smart_token_refresh_stu2": ("skip", r""),
-    "smart_standalone_refresh_without_scopes-smart_token_refresh_body": ("skip", NO_REFRESH),
-    "smart_standalone_refresh_without_scopes-smart_token_response_headers": ("skip", NO_REFRESH),
-    "smart_standalone_refresh_with_scopes-smart_token_refresh_stu2": ("skip", r""),
-    "smart_standalone_refresh_with_scopes-smart_token_refresh_body": ("skip", NO_REFRESH),
-    "smart_standalone_refresh_with_scopes-smart_token_response_headers": ("skip", NO_REFRESH),
+    # The refresh, since milestone A3: without a `scope`, then with the
+    # scopes received; each uses the refresh token the one before it got.
+    "smart_standalone_refresh_without_scopes-smart_token_refresh_stu2": "pass",
+    "smart_standalone_refresh_without_scopes-smart_token_refresh_body": "pass",
+    "smart_standalone_refresh_without_scopes-smart_token_response_headers": "pass",
+    "smart_standalone_refresh_with_scopes-smart_token_refresh_stu2": "pass",
+    "smart_standalone_refresh_with_scopes-smart_token_refresh_body": "pass",
+    "smart_standalone_refresh_with_scopes-smart_token_response_headers": "pass",
 }
 # The passing tests that make and receive no request of their own: the two
 # TLS tests connect by themselves and say what they found in their messages,
@@ -394,7 +395,7 @@ def check_standalone(path):
     counts = collections.Counter(t["result"] for t in tests)
     skipped = sum(1 for v in STANDALONE.values() if v != "pass")
     print(f"SMART STU2.2 Standalone Launch group, Inferno as a public app: {len(tests)} tests, {dict(counts)} "
-          f"({skipped} listed as skipped until an id_token and a refresh token)")
+          f"({skipped} listed as skipped until an id_token)")
     for w in wrong:
         print(w)
     if wrong:
@@ -405,7 +406,6 @@ def check_standalone(path):
 
 # What each test of a US Core Standalone Launch (SMART 2.0) must end as, by
 # its id after the launch's group: as STANDALONE above, for the STU2 groups.
-NO_REFRESH_STU2 = r"Request `token_refresh` was not made in a previous test as expected\."
 LAUNCH = {
     "smart_standalone_launch_stu2-standalone_auth_tls": "pass",
     "smart_standalone_launch_stu2-smart_app_redirect_stu2": "pass",
@@ -421,9 +421,9 @@ LAUNCH = {
     "smart_openid_connect-smart_openid_token_header": ("skip", r"Input 'id_token_header_json' is nil, skipping test\."),
     "smart_openid_connect-smart_openid_token_payload": ("skip", r"Input 'standalone_id_token' is nil, skipping test\."),
     "smart_openid_connect-smart_openid_fhir_user_claim": ("skip", r"Input 'id_token_payload_json' is nil, skipping test\."),
-    "smart_token_refresh-smart_token_refresh": ("skip", r""),
-    "smart_token_refresh-smart_token_refresh_body": ("skip", NO_REFRESH_STU2),
-    "smart_token_refresh-smart_token_response_headers": ("skip", NO_REFRESH_STU2),
+    "smart_token_refresh-smart_token_refresh": "pass",
+    "smart_token_refresh-smart_token_refresh_body": "pass",
+    "smart_token_refresh-smart_token_response_headers": "pass",
 }
 # Discovery. A granular launch has the SMART kit's two tests; the suite's own
 # launch has them under the suite's id, with US Core's test of the document:
@@ -563,7 +563,7 @@ def check(path, suite, asked_path):
     counts = collections.Counter(t["result"] for t in launch_tests)
     skipped = sum(1 for v in LAUNCH.values() if v != "pass")
     print(f"Standalone Launch, three times (resource-level scopes, Granular Scopes 1 and 2): {len(launch_tests)} tests, "
-          f"{dict(counts)} ({skipped} of each launch listed as skipped until an id_token and a refresh token, "
+          f"{dict(counts)} ({skipped} of each launch listed as skipped until an id_token, "
           f"1 of the first as failing until an introspection endpoint)")
     counts = collections.Counter(t["result"] for t in api)
     print(f"FHIR API group, with the launch's token, over TLS: {len(api)} tests, {dict(counts)}")
