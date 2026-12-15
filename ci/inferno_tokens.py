@@ -31,7 +31,9 @@ ci/inferno_launch.py, the user (USER, who picks the patient). Three of the
 scopes the kit asks for by default are left out of what is asked: `openid`,
 `fhirUser` (an id_token, milestone A4) and `offline_access` (a refresh token,
 A3), which sazare doesn't grant yet; so the OpenID Connect and token refresh
-tests of each launch are skipped, each listed (LAUNCH). The kit's EHR launches
+tests of each launch are skipped, each listed (LAUNCH), and US Core's test of
+the well-known document fails for want of an `introspection_endpoint` (A6),
+listed with that reason. The kit's EHR launches
 are not run (A5). `received_scopes`, which the kit has typed into each FHIR
 API part by hand, is given as what was asked, and `check` holds the launch's
 answer to it.
@@ -405,13 +407,11 @@ def check_standalone(path):
 # its id after the launch's group: as STANDALONE above, for the STU2 groups.
 NO_REFRESH_STU2 = r"Request `token_refresh` was not made in a previous test as expected\."
 LAUNCH = {
-    "smart_discovery_stu2-well_known_endpoint": "pass",
-    "smart_discovery_stu2-well_known_capabilities_stu2": "pass",
     "smart_standalone_launch_stu2-standalone_auth_tls": "pass",
     "smart_standalone_launch_stu2-smart_app_redirect_stu2": "pass",
     "smart_standalone_launch_stu2-smart_code_received": "pass",
     "smart_standalone_launch_stu2-standalone_token_tls": "pass",
-    "smart_standalone_launch_stu2-smart_token_exchange_stu2": "pass",
+    "smart_standalone_launch_stu2-smart_token_exchange": "pass",
     "smart_standalone_launch_stu2-smart_token_response_body": "pass",
     "smart_standalone_launch_stu2-smart_token_response_headers": "pass",
     "smart_openid_connect-smart_openid_decode_id_token": ("skip", r"Input 'standalone_id_token' is nil, skipping test\."),
@@ -425,10 +425,24 @@ LAUNCH = {
     "smart_token_refresh-smart_token_refresh_body": ("skip", NO_REFRESH_STU2),
     "smart_token_refresh-smart_token_response_headers": ("skip", NO_REFRESH_STU2),
 }
+# Discovery. A granular launch has the SMART kit's two tests; the suite's own
+# launch has them under the suite's id, with US Core's test of the document:
+# `scopes_supported` with a FHIR resource scope in it, which it has, and an
+# `introspection_endpoint`, which is milestone A6's.
+NO_INTROSPECTION = r"Well-known configuration does not include `introspection_endpoint`"
+
+
+def discovery(key, suite):
+    if key != "resource":
+        return {"smart_discovery_stu2-well_known_endpoint": "pass", "smart_discovery_stu2-well_known_capabilities_stu2": "pass"}
+    return {f"{suite}_smart_discovery_stu2-well_known_endpoint": "pass",
+            f"{suite}_smart_discovery_stu2-well_known_capabilities_stu2": "pass",
+            f"{suite}_smart_discovery_stu2-us_core_smart_well_known_capabilities": ("fail", NO_INTROSPECTION)}
+
+
 # The kit's own test in a granular launch: the scopes were granted.
 GRANTED = "smart_standalone_launch_stu2-us_core_granted_granular_scopes"
 LAUNCH_NO_REQUEST = {
-    "smart_discovery_stu2-well_known_capabilities_stu2",
     "smart_standalone_launch_stu2-standalone_auth_tls",
     "smart_standalone_launch_stu2-standalone_token_tls",
     "smart_standalone_launch_stu2-smart_app_redirect_stu2",
@@ -484,7 +498,7 @@ def check(path, suite, asked_path):
         return sum(1 for r in requests_of(t) if r.get("result_id") == t["id"] and str(r.get("status")) == "200")
 
     for key in ("resource", "granular_1", "granular_2"):
-        expected = dict(LAUNCH)
+        expected = {**discovery(key, suite), **LAUNCH}
         if key != "resource":
             expected[GRANTED] = "pass"
         seen = collections.Counter()
@@ -497,9 +511,9 @@ def check(path, suite, asked_path):
             elif listed == "pass":
                 if t["result"] != "pass":
                     not_as_expected(f"{t['result']} launch {key} {name}: {message(t)[:300]}", t["result"])
-                elif name in LAUNCH_NO_REQUEST and not (t.get("messages") or t.get("inputs")):
+                elif (name in LAUNCH_NO_REQUEST or name.endswith("-well_known_capabilities_stu2")) and not (t.get("messages") or t.get("inputs")):
                     not_as_expected(f"pass launch {key} {name}: it had nothing to look at", None)
-                elif name not in LAUNCH_NO_REQUEST and not requests_of(t):
+                elif name not in LAUNCH_NO_REQUEST and not name.endswith("-well_known_capabilities_stu2") and not requests_of(t):
                     not_as_expected(f"pass launch {key} {name}: it asked the server nothing", None)
                 if name.endswith("-smart_token_response_body"):
                     got = [o.get("value") for o in outputs(t) if o.get("name", "").endswith("received_scopes")]
@@ -549,7 +563,8 @@ def check(path, suite, asked_path):
     counts = collections.Counter(t["result"] for t in launch_tests)
     skipped = sum(1 for v in LAUNCH.values() if v != "pass")
     print(f"Standalone Launch, three times (resource-level scopes, Granular Scopes 1 and 2): {len(launch_tests)} tests, "
-          f"{dict(counts)} ({skipped} of each launch listed as skipped until an id_token and a refresh token)")
+          f"{dict(counts)} ({skipped} of each launch listed as skipped until an id_token and a refresh token, "
+          f"1 of the first as failing until an introspection endpoint)")
     counts = collections.Counter(t["result"] for t in api)
     print(f"FHIR API group, with the launch's token, over TLS: {len(api)} tests, {dict(counts)}")
     for n, group in granular.items():
