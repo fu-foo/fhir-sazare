@@ -239,7 +239,9 @@ pub async fn vread(
                     Json(json!(OperationOutcome::storage_error(e.to_string()))),
                 )
             })?;
-            check_compartment_access(auth_user.as_ref(), &state.compartment_def, &resource_type, &resource)?;
+            // The version by itself: what it was, whose it was, whatever the
+            // current one is.
+            crate::compartment_check::check_read(&state, auth_user.as_ref(), &resource_type, &resource)?;
             if deleted {
                 return Err((
                     StatusCode::GONE,

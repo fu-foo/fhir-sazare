@@ -1,6 +1,8 @@
-//! SMART v2 granular scopes (`patient/Observation.rs?category=…`), for a
-//! read of a resource and a search of its type (design/smart-authorization.md,
-//! 6.1; milestone G1).
+//! SMART v2 granular scopes (`patient/Observation.rs?category=…`), wherever
+//! a resource is read or found: a read of it or of one version, a search of
+//! its type, what a search or `$everything` brings, the match of a
+//! conditional interaction (design/smart-authorization.md, 6.1; milestones
+//! G1 and G2).
 //!
 //! What a token reaches is a list of terms joined by OR, one a scope: (the
 //! token's patient's compartment, if the scope is `patient/`) AND (the
@@ -264,8 +266,8 @@ fn matches_of(bundle: &Value) -> BTreeSet<String> {
 /// Everything a token is shown of `rt`, each way a search and a read tell
 /// it, all of which must agree with `want`: the search (GET and POST), its
 /// total, its count, its pages one by one, a batch's search entry, and a
-/// read of each seeded resource (200 within, 404 without), alone and as a
-/// batch's entry.
+/// read of each seeded resource and of its version (200 within, 404
+/// without), alone and as a batch's entry.
 async fn shown(base: &str, scopes: &str, patient: Option<&str>, rt: &str, want: &BTreeSet<String>) -> Vec<String> {
     let token = jwt(scopes, patient);
     let mut wrong = Vec::new();
@@ -312,6 +314,10 @@ async fn shown(base: &str, scopes: &str, patient: Option<&str>, rt: &str, want: 
         let expected = if want.contains(r.id) { 200 } else { 404 };
         if status != expected {
             differs(&format!("read of {}", r.id), status.to_string());
+        }
+        let (status, _) = get(base, &token, &format!("/{rt}/{}/_history/1", r.id)).await;
+        if status != expected {
+            differs(&format!("read of version 1 of {}", r.id), status.to_string());
         }
         entries.push(json!({"request": {"method": "GET", "url": format!("{rt}/{}", r.id)}}));
     }
@@ -565,11 +571,9 @@ async fn a_query_outside_what_is_evaluated_grants_nothing() {
     assert!(wrong.is_empty(), "{} differences:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Every other path: a scope with a query grants nothing there (until its
-/// path has its rule and its test: the design's G2), and tells nothing of
-/// what is outside the query. A version, a history, `$everything`, a write
-/// of any kind, a conditional interaction, what comes with a search, a
-/// chain or a `_has` through the narrowed type, an export.
+/// Where a scope with a query grants nothing, and tells nothing of what is
+/// outside the query: a write of any kind (the design's 12.6), an instance's
+/// history, an export; and a chain or a `_has` through the narrowed type.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn elsewhere_a_scope_with_a_query_grants_nothing() {
     let server = start().await;
@@ -587,12 +591,10 @@ async fn elsewhere_a_scope_with_a_query_grants_nothing() {
     // scope does each thing refused below.
     assert_eq!(get(base, &token, "/Observation/lab-a").await.0, 200);
     let plain = jwt("patient/Observation.cruds patient/Patient.rs", Some("a"));
-    for path in ["/Observation/lab-a/_history/1", "/Observation/lab-a/_history", "/Patient/a/$everything"] {
-        assert_eq!(get(base, &plain, path).await.0, 200, "control {path}");
-    }
+    assert_eq!(get(base, &plain, "/Observation/lab-a/_history").await.0, 200, "control: a history");
 
-    // Reads that aren't a read of the resource, of what the scope does reach.
-    for path in ["/Observation/lab-a/_history/1", "/Observation/lab-a/_history", "/Observation/$export", "/Observation/_history"] {
+    // Not a read of the resource or of a version, of what the scope does reach.
+    for path in ["/Observation/lab-a/_history", "/Observation/$export", "/Observation/_history"] {
         let (status, body) = get(base, &token, path).await;
         let said = body["issue"][0]["diagnostics"].as_str().unwrap_or("").to_string();
         if status != 403 || !said.contains("grants nothing") {
@@ -645,18 +647,6 @@ async fn elsewhere_a_scope_with_a_query_grants_nothing() {
         wrong.push(format!("something was written: {:?}", matches_of(&still)));
     }
 
-    // What comes with a search: the narrowed type's resources are left out
-    // (the Patient is the match, its Observations would come with it).
-    let (status, b) = get(base, &token, "/Patient?_revinclude=Observation:subject").await;
-    let with: Vec<&str> = b["entry"].as_array().map(|es| es.iter().filter_map(|e| e["resource"]["resourceType"].as_str()).collect()).unwrap_or_default();
-    if status != 200 || with != ["Patient"] {
-        wrong.push(format!("_revinclude of the narrowed type: {status} {with:?}"));
-    }
-    let (status, b) = get(base, &token, "/Patient/a/$everything").await;
-    let with: BTreeSet<&str> = b["entry"].as_array().map(|es| es.iter().filter_map(|e| e["resource"]["resourceType"].as_str()).collect()).unwrap_or_default();
-    if status != 200 || with.contains("Observation") {
-        wrong.push(format!("$everything: {status} {with:?}"));
-    }
     // A `_has` or a chain through the narrowed type would tell of what is
     // outside the query (a's vital signs): refused.
     for path in [
@@ -701,6 +691,13 @@ async fn what_a_scope_reaches_follows_the_resource_as_stored() {
     put("vital-a", &[(Some(OBS), "laboratory")], "a").await;
     assert_eq!(get(base, &token, "/Observation/vital-a").await.0, 200);
     assert!(found(&get(base, &token, "/Observation").await.1, "vital-a"));
+    // Each version by itself: lab-a's first was a laboratory result and is
+    // read still, its second is not; vital-a's the other way round.
+    assert_eq!(get(base, &token, "/Observation/lab-a/_history/1").await.0, 200);
+    assert_eq!(get(base, &token, "/Observation/lab-a/_history/2").await.0, 404);
+    assert_eq!(get(base, &token, "/Observation/vital-a/_history/1").await.0, 404);
+    assert_eq!(get(base, &token, "/Observation/vital-a/_history/2").await.0, 200);
+    assert_eq!(get(base, &token, "/Observation/vital-a/_history/9").await.0, 404);
     // lab-b moves to patient a: within. both-a moves to b: out.
     put("lab-b", &[(Some(OBS), "laboratory")], "a").await;
     put("both-a", &[(Some(OBS), "laboratory")], "b").await;
@@ -718,5 +715,169 @@ async fn what_a_scope_reaches_follows_the_resource_as_stored() {
     assert_eq!(get(base, &token, "/Observation/survey-a").await.0, 404, "deleted, was a survey");
     assert_eq!(get(base, &token, "/Observation/lab-a").await.0, 404, "deleted, was a vital sign at the end");
     assert_eq!(get(base, &jwt("patient/Observation.rs", Some("a")), "/Observation/survey-a").await.0, 410, "control: a plain scope");
+    // The record of a delete, as a version: Gone where its content was
+    // within reach, not there otherwise.
+    assert_eq!(get(base, &token, "/Observation/lab-a-amended/_history/2").await.0, 410);
+    assert_eq!(get(base, &token, "/Observation/survey-a/_history/2").await.0, 404);
     server.stop().await;
 }
+
+/// What comes with something else is held to the scopes as a read of it is:
+/// the resources a search includes (`_include`, `_revinclude`) and those
+/// `$everything` gathers, with its total and its pages.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_a_search_or_everything_brings_is_within_the_scopes() {
+    let server = start().await;
+    seed(&server.base).await;
+    let base = &server.base;
+    // A report of each patient's Observations, to include them from.
+    for patient in ["a", "b"] {
+        let results: Vec<Value> = DATA.iter().filter(|r| r.rt == "Observation" && r.patient == patient).map(|r| json!({"reference": format!("Observation/{}", r.id)})).collect();
+        let report = json!({"resourceType": "DiagnosticReport", "id": format!("report-{patient}"), "status": "final", "code": {"text": "x"},
+                            "subject": {"reference": format!("Patient/{patient}")}, "result": results});
+        let r = reqwest::Client::new().put(format!("{base}/DiagnosticReport/report-{patient}")).bearer_auth(ADMIN_KEY)
+            .header("Content-Type", "application/fhir+json").body(report.to_string()).send().await.unwrap();
+        assert!(r.status().is_success());
+    }
+    let with = |b: &Value, rt: &str| -> BTreeSet<String> {
+        b["entry"].as_array().map(|es| es.iter().filter(|e| e["resource"]["resourceType"] == rt).filter_map(|e| e["resource"]["id"].as_str().map(str::to_string)).collect()).unwrap_or_default()
+    };
+    let lab = format!("category={OBS}|laboratory");
+    let vital = format!("category={OBS}|vital-signs");
+    let tokens: Vec<(String, Option<&str>)> = vec![
+        (format!("patient/Observation.rs?{lab}"), Some("a")),
+        (format!("user/Observation.rs?{lab}"), None),
+        (format!("patient/Observation.rs?{lab} user/Observation.rs?{vital}"), Some("a")),
+        (format!("patient/Observation.r?{lab} patient/Observation.s"), Some("a")),
+        ("patient/Observation.rs".to_string(), Some("a")),
+        (format!("user/Observation.rs?{lab}&status=final"), None),
+        // Nothing reached of the type: nothing comes.
+        (format!("patient/Condition.rs?category={COND}|problem-list-item"), Some("a")),
+    ];
+    let mut wrong = Vec::new();
+    let mut narrowed = 0;
+    for (scopes, patient) in &tokens {
+        // The model, for a read (`r`): what comes with something is read.
+        let readable: String = scopes.split_whitespace().filter(|s| s.split('?').next().unwrap().rsplit('.').next().unwrap() != "s").collect::<Vec<_>>().join(" ");
+        let reach = visible(&readable, *patient, "Observation").unwrap_or_default();
+        let all = format!("{scopes} user/Patient.rs user/DiagnosticReport.rs");
+        let token = jwt(&all, *patient);
+        for p in ["a", "b"] {
+            let of_patient: BTreeSet<String> = DATA.iter().filter(|r| r.rt == "Observation" && r.patient == p).map(|r| r.id.to_string()).collect();
+            let want: BTreeSet<String> = reach.intersection(&of_patient).cloned().collect();
+            narrowed += usize::from(!want.is_empty() && want.len() < of_patient.len());
+            let (status, b) = get(base, &token, &format!("/Patient?_id={p}&_revinclude=Observation:subject&_count=500")).await;
+            if status != 200 || with(&b, "Observation") != want {
+                wrong.push(format!("[{scopes}] _revinclude for {p}: {status} {:?}, want {want:?}", with(&b, "Observation")));
+            }
+            let (status, b) = get(base, &token, &format!("/DiagnosticReport?_id=report-{p}&_include=DiagnosticReport:result")).await;
+            if status != 200 || with(&b, "Observation") != want {
+                wrong.push(format!("[{scopes}] _include for {p}: {status} {:?}, want {want:?}", with(&b, "Observation")));
+            }
+            // `$everything`: the Observations within reach, counted, and
+            // paged with each once.
+            let (status, b) = get(base, &token, &format!("/Patient/{p}/$everything?_count=500")).await;
+            let others = b["entry"].as_array().map_or(0, |es| es.len()) - with(&b, "Observation").len();
+            if status != 200 || with(&b, "Observation") != want || b["total"].as_u64() != Some((want.len() + others) as u64) {
+                wrong.push(format!("[{scopes}] $everything of {p}: {status} {:?} total {}, want {want:?} and {others} others", with(&b, "Observation"), b["total"]));
+            }
+            let (mut paged, mut entries, mut offset) = (BTreeSet::new(), 0, 0);
+            loop {
+                let (_, page) = get(base, &token, &format!("/Patient/{p}/$everything?_count=3&_offset={offset}")).await;
+                let n = page["entry"].as_array().map_or(0, |es| es.len());
+                if n == 0 {
+                    break;
+                }
+                entries += n;
+                paged.extend(with(&page, "Observation"));
+                offset += 3;
+            }
+            if paged != want || entries != want.len() + others {
+                wrong.push(format!("[{scopes}] $everything of {p}, paged: {paged:?} in {entries} entries, want {want:?} and {others} others"));
+            }
+        }
+    }
+    server.stop().await;
+    assert!(narrowed >= 6, "{narrowed} cases where a scope's query leaves some of a patient's Observations out");
+    assert!(wrong.is_empty(), "{} differences:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The match of a conditional interaction is a search as the caller: with a
+/// search scope narrowed by a query, what the query leaves out is not found
+/// (as another patient's resource isn't), alone and in a transaction. The
+/// write itself takes a scope without a query.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_conditional_interaction_matches_within_the_scopes() {
+    let server = start().await;
+    seed(&server.base).await;
+    let base = &server.base;
+    let c = reqwest::Client::new();
+    // Writes everything of Observation; searches only laboratory results.
+    let token = jwt(&format!("user/Observation.cud user/Observation.s?category={OBS}|laboratory"), None);
+    let admin = jwt("system/*.rs", None);
+    let new = json!({"resourceType": "Observation", "status": "final", "code": {"text": "new"}, "subject": {"reference": "Patient/a"}});
+    let create = |criteria: &'static str| {
+        let req = c.post(format!("{base}/Observation")).bearer_auth(&token).header("Content-Type", "application/fhir+json").header("If-None-Exist", criteria).body(new.to_string());
+        async move {
+            let r = req.send().await.unwrap();
+            (r.status().as_u16(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    // A laboratory result is found; a vital sign isn't, and a new resource is made.
+    let (status, b) = create("_id=lab-a").await;
+    assert_eq!((status, &b["id"]), (200, &json!("lab-a")), "{b}");
+    let (status, b) = create("_id=vital-a").await;
+    assert_eq!(status, 201, "outside the query: no match, so a create: {b}");
+    assert_ne!(b["id"], "vital-a");
+    // Several laboratory results: 412. Only vital signs of that status: none.
+    assert_eq!(create("status=final").await.0, 412);
+    // In a transaction, as alone.
+    for (criteria, expected) in [("_id=lab-b", "200"), ("_id=vital-b", "201")] {
+        let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
+            {"request": {"method": "POST", "url": "Observation", "ifNoneExist": criteria}, "resource": new}]});
+        let r = c.post(base).bearer_auth(&token).header("Content-Type", "application/fhir+json").body(bundle.to_string()).send().await.unwrap();
+        let b: Value = r.json().await.unwrap();
+        assert!(b["entry"][0]["response"]["status"].as_str().unwrap_or("").starts_with(expected), "{criteria}: {b}");
+    }
+    // A conditional delete: what the query leaves out is not there to delete.
+    let delete = |criteria: &'static str| {
+        let req = c.delete(format!("{base}/Observation?{criteria}")).bearer_auth(&token);
+        async move { req.send().await.unwrap().status().as_u16() }
+    };
+    let no_match = delete("_id=no-such-id").await;
+    assert_eq!(delete("_id=vital-a").await, no_match, "as a match of nothing");
+    assert_eq!(get(base, &admin, "/Observation/vital-a").await.0, 200, "still there");
+    assert!(delete("_id=lab-a-amended").await < 300);
+    assert_eq!(get(base, &admin, "/Observation/lab-a-amended").await.0, 410);
+    // A conditional update: outside the query nothing matches (so it would
+    // create); within, the match is replaced.
+    let put = |criteria: &'static str, body: Value| {
+        let req = c.put(format!("{base}/Observation?{criteria}")).bearer_auth(&token).header("Content-Type", "application/fhir+json").body(body.to_string());
+        async move { req.send().await.unwrap().status().as_u16() }
+    };
+    assert_eq!(put("_id=survey-a", new.clone()).await, 201);
+    assert_eq!(get(base, &admin, "/Observation/survey-a").await.1["code"]["text"], "x", "survey-a is as it was");
+    let mut replaced = body(&DATA[0]);
+    replaced["code"] = json!({"text": "replaced"});
+    assert_eq!(put("_id=lab-a", replaced).await, 200);
+    assert_eq!(get(base, &admin, "/Observation/lab-a").await.1["code"]["text"], "replaced");
+    // A conditional reference: resolved within the query, not outside it.
+    let referring = |criteria: &str| json!({"resourceType": "Observation", "status": "final", "code": {"text": "panel"}, "hasMember": [{"reference": format!("Observation?{criteria}")}]});
+    let post = |b: Value| {
+        let req = c.post(format!("{base}/Observation")).bearer_auth(&token).header("Content-Type", "application/fhir+json").body(b.to_string());
+        async move {
+            let r = req.send().await.unwrap();
+            (r.status().as_u16(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let (status, b) = post(referring("_id=lab-b")).await;
+    assert_eq!((status, &b["hasMember"][0]["reference"]), (201, &json!("Observation/lab-b")), "{b}");
+    let (status, b) = post(referring("_id=vital-b")).await;
+    assert_eq!(status, 412, "a reference to what the query leaves out finds nothing: {b}");
+    // With no search scope for the type at all: refused, naming the scope.
+    let no_search = jwt(&format!("user/Observation.cud user/Observation.s?category:not={OBS}|laboratory"), None);
+    let r = c.post(format!("{base}/Observation")).bearer_auth(&no_search).header("Content-Type", "application/fhir+json").header("If-None-Exist", "_id=lab-b").body(new.to_string()).send().await.unwrap();
+    assert_eq!(r.status(), 403);
+    server.stop().await;
+}
+

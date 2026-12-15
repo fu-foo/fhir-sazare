@@ -395,7 +395,7 @@ fn run_search(
     } else {
         Vec::new()
     };
-    let included = filter_mixed_by_compartment(auth_user, &state.compartment_def, included);
-    let revincluded = filter_mixed_by_compartment(auth_user, &state.compartment_def, revincluded);
+    let included = filter_mixed_by_compartment(&state.search_param_registry, &state.compartment_def, auth_user, included);
+    let revincluded = filter_mixed_by_compartment(&state.search_param_registry, &state.compartment_def, auth_user, revincluded);
     Ok((resources, total, included, revincluded))
 }

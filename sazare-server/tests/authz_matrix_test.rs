@@ -8,7 +8,8 @@
 //! - API keys and Basic users are operators: anything.
 //! - A JWT may do what a scope grants for that type and permission. A scope
 //!   with a query (`?category=…`, granular) counts for a read of a resource
-//!   and a search of its type, alone or as a batch's entry, where it reaches
+//!   or of a version of it and a search of its type, alone or as a batch's
+//!   entry, and for what a search or `$everything` brings, where it reaches
 //!   what its query matches (every Observation here is a laboratory one, the
 //!   scope's category: what the query leaves out is
 //!   `granular_scopes_test.rs`'s); everywhere else it grants nothing.
@@ -255,8 +256,10 @@ fn expected(tok: &Token, case: &Case) -> Option<u16> {
     if scopes.is_empty() {
         return None;
     }
-    // A read of a resource (not of a version, a history or an operation).
-    let read = case.method == reqwest::Method::GET && case.perm == 'r' && case.path == format!("/{}/{}", case.rt, case.path.rsplit('/').next().unwrap_or(""));
+    // A read of a resource or of one version of it (not a history or an
+    // operation).
+    let segments: Vec<&str> = case.path.trim_start_matches('/').split('/').collect();
+    let read = case.method == reqwest::Method::GET && case.perm == 'r' && matches!(segments.as_slice(), [_, _] | [_, _, "_history", _]);
     let Some(r) = reach_for(scopes, case.rt, case.perm, read) else { return Some(403) };
     // A patch reads what it changes (and answers with it): `r` as well as `u`.
     if case.method == reqwest::Method::PATCH && reach_for(scopes, case.rt, 'r', true).is_none() {
