@@ -639,6 +639,7 @@ pub async fn auth_middleware(
     let path = request.uri().path();
     if path == "/health" || path == "/metadata" || path == "/$apps"
         || path == "/token"
+        || path == "/revoke"
         || path == "/authorize" || path.starts_with("/authorize/")
         || path == "/favicon.svg" || path == "/favicon.ico"
         || path.starts_with("/.well-known/")

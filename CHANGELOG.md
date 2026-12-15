@@ -46,8 +46,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   grant; never more than what was granted; `offline_access` for `refresh_token_days`
   after the consent (30), `online_access` for the login session. The grants are in a
   new file of the data directory, `authz.sqlite`, which `backup` copies. **Not built
-  yet**: `id_token` (`openid`, `fhirUser`), EHR launch, apps with a client secret, a way for a
-  user or an app to end one grant; and not a promise of STABILITY.md yet. `apps.dir` together with it is refused at start
+  yet**: `id_token` (`openid`, `fhirUser`), EHR launch, apps with a client secret; and not a promise of STABILITY.md yet. A grant is ended by
+  its app (`POST /revoke`, RFC 7009) or by its user (a page of the access they have
+  given, at `<issuer>/authorize/grants`, with a sign-out). `apps.dir` together with it is refused at start
   (a page under `/apps/` would share the login page's origin). The pages hold no
   script; the flow is tested with the user played by HTTP requests, and walked through
   in Firefox and Chrome by a CI job. See the README, Authorization.

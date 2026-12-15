@@ -485,7 +485,7 @@ profile is validated against that one only.
 ## Authorization
 
 With `auth.enabled`, every request needs credentials (401 without), except `/health`,
-`/metadata`, `/.well-known/smart-configuration`, `/token`, `/authorize` and its forms
+`/metadata`, `/.well-known/smart-configuration`, `/token`, `/revoke`, `/authorize` and its forms
 (the authorization server's pages, below; 404 when it is off), `/$apps`, the favicon and
 static apps. A JWT is verified against `auth.jwt` (its signature, `exp` and `nbf` with 60
 seconds' leeway for clock skew, `iss`,
@@ -717,8 +717,17 @@ auth:
     eight hours after the login at most, and at a restart of the server (sessions are
     in memory).
   - At a start, a grant whose user or app is no longer in the configuration, or whose
-    user has another `fhir_user`, is revoked (the log says which). A user or an app
-    can't end one grant by itself yet.
+    user has another `fhir_user`, is revoked (the log says which).
+  - **Its app ends it** by giving a refresh token of it up: `POST <issuer>/revoke`
+    with `token` (RFC 7009; the well-known document's `revocation_endpoint`), the app
+    authenticating as at `/token`. The answer is 200 whether the token was the app's
+    or nobody's. An access token there is a 400 (`unsupported_token_type`): it can't
+    be revoked, and a 200 would say it was.
+  - **Its user ends it** at `<issuer>/authorize/grants`: a page, after login, of the
+    access they have given that is still live (the app by name, what it may do, the
+    patient, until when), each with a button, and a button to sign out. Signing out
+    ends the session and the `online_access` grants given in it; one given in another
+    browser's session is that session's.
   - **What ends a grant doesn't end its access token**: one already issued is taken
     until it expires (`token_ttl_secs`, five minutes by default). Shorten that if it
     is too long for you.
