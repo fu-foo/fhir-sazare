@@ -49,7 +49,7 @@ pub fn assertion_algorithms() -> Vec<Algorithm> {
     [&RSA_ALGORITHMS[..], &P256_ALGORITHMS, &P384_ALGORITHMS, &ED_ALGORITHMS].concat()
 }
 
-fn algorithms_of_key_type(jwk: &jsonwebtoken::jwk::Jwk) -> Vec<Algorithm> {
+pub(crate) fn algorithms_of_key_type(jwk: &jsonwebtoken::jwk::Jwk) -> Vec<Algorithm> {
     use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve};
     match &jwk.algorithm {
         AlgorithmParameters::RSA(_) => RSA_ALGORITHMS.to_vec(),

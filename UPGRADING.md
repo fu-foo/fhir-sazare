@@ -60,6 +60,13 @@ into `data_dir`, delete every `search_index*` file — the index generations
   after the start, less their life, with `Retry-After` (CHANGELOG, Behavior changes).
   A client that tries again needs no change; one that gives up at the first refusal
   does, or can make its assertions live five minutes.
+- **`/token` refuses a client assertion with no `kid` in its header** (400
+  `invalid_client`), where a client with a single key was verified with it. Before
+  upgrading, see that each backend client's assertions name their key: decode an
+  assertion's first part (`cut -d. -f1 | base64 -d`) and look for `"kid"`, the `kid` of
+  the client's key in `auth.smart.backend_clients` or at its `jwks_url`. A key
+  registered without a `kid` can no longer be used: give it one, in the key set and in
+  the client.
 
 ### To 0.32.10
 

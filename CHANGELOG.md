@@ -64,6 +64,17 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   full five minutes is never refused for this. One with shorter ones is refused until
   five minutes after the start, less their life (four minutes for assertions of one
   minute), and gets its token when it tries again.
+- **`/token` refuses a client assertion whose header has no `kid`**, where it verified
+  one with the client's key when the client had a single key. SMART has the client name
+  the key (`kid` is required in the header), and has the server verify with the single
+  key the `kid` names: so also refused now, an assertion whose `kid` two of the client's
+  keys carry (the first was used; two under one `kid` of different types, an RSA and
+  an EC key, are still told apart by the assertion's `alg`), and one whose `jku` header
+  isn't the `jwks_url` registered for the client (the header wasn't read; the keys
+  registered verified either way, so nothing was taken that shouldn't have been). All
+  400 `invalid_client`, saying which. With a `jku` that is the URL registered, the keys
+  are that URL's, also for a client with keys inline too. A client that signs without
+  a `kid` must add it (UPGRADING); Inferno's client sends one.
 
 ### Changed
 - **The token endpoint has a crate of its own, `sazare-authz`** (the first step of the

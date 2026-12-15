@@ -478,6 +478,116 @@ async fn keys_registered_directly_or_by_url_verify_rs384_and_es384() {
     assert_eq!((code, &body["error"]), (400, &json!("invalid_client")), "{body}");
 }
 
+/// A key set with these keys, as a client is registered with it inline.
+fn inline_set(keys: &[Value]) -> String {
+    format!("jwks: {}", json!({"keys": keys}))
+}
+
+/// `jwk` under another `kid`.
+fn with_kid(jwk: &str, kid: &str) -> Value {
+    let mut key: Value = serde_json::from_str(jwk).unwrap();
+    key["kid"] = json!(kid);
+    key
+}
+
+/// An assertion signed with the RS384 or the ES384 key, its header naming
+/// this `kid` and this `jku`, or neither.
+fn signed(alg: Algorithm, kid: Option<&str>, jku: Option<&str>, claims: &Value) -> String {
+    let mut header = Header::new(alg);
+    header.kid = kid.map(str::to_string);
+    header.jku = jku.map(str::to_string);
+    let key = match alg {
+        Algorithm::RS384 => EncodingKey::from_rsa_pem(RS384_PEM.as_bytes()).unwrap(),
+        _ => EncodingKey::from_ec_pem(ES384_PEM.as_bytes()).unwrap(),
+    };
+    encode(&header, claims, &key).unwrap()
+}
+
+/// The key an assertion is verified with is resolved as SMART says: a `jku`
+/// must be the URL registered and then the keys are that URL's; the key is
+/// the one whose `kid` is the header's and whose type goes with its `alg`;
+/// none or more than one, and it isn't verified.
+///
+/// requirement: client-confidential-asymmetric-338
+#[tokio::test]
+async fn the_key_is_resolved_by_jku_and_kid_as_smart_says() {
+    // Two URLs with the ES384 key, counting how often each is asked for.
+    let (registered, elsewhere) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let set: Value = serde_json::from_str(&format!("{{\"keys\": [{ES384_JWK}]}}")).unwrap();
+    let serve = |count: Arc<AtomicUsize>, set: Value| {
+        axum::routing::get(move || {
+            let (count, set) = (count.clone(), set.clone());
+            async move {
+                count.fetch_add(1, Ordering::SeqCst);
+                axum::Json(set)
+            }
+        })
+    };
+    let app = axum::Router::new()
+        .route("/jwks.json", serve(registered.clone(), set.clone()))
+        .route("/elsewhere.json", serve(elsewhere.clone(), set));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (url, other_url) = (format!("{at}/jwks.json"), format!("{at}/elsewhere.json"));
+
+    let scope: &[&str] = &["system/Patient.read"];
+    let rsa = || serde_json::from_str::<Value>(RS384_JWK).unwrap();
+    let (base, _dir) = start(&[
+        // The RSA key inline, the EC key at the URL.
+        ("both", format!("{}\n        jwks_url: \"{url}\"", inline(RS384_JWK)), scope),
+        ("direct", inline(RS384_JWK), scope),
+        ("by-url", format!("jwks_url: \"{url}\""), scope),
+        ("twice", inline_set(&[rsa(), rsa()]), scope),
+        ("shared", inline_set(&[with_kid(RS384_JWK, "shared"), with_kid(ES384_JWK, "shared")]), scope),
+        ("unnamed", inline_set(&[{
+            let mut key = rsa();
+            key.as_object_mut().unwrap().remove("kid");
+            key
+        }]), scope),
+    ])
+    .await;
+    let ask = |client: &'static str, alg: Algorithm, kid: Option<&'static str>, jku: Option<String>| {
+        let base = base.clone();
+        async move { token_for(&base, &signed(alg, kid, jku.as_deref(), &claims(client)), "system/Patient.read").await }
+    };
+    let refused = |(code, body): (u16, Value), why: &str| {
+        assert_eq!((code, &body["error"]), (400, &json!("invalid_client")), "{why}: {body}");
+        assert!(body.get("access_token").is_none(), "{why}: {body}");
+    };
+    let taken = |(code, body): (u16, Value), why: &str| assert_eq!(code, 200, "{why}: {body}");
+    let (rs, es) = (Algorithm::RS384, Algorithm::ES384);
+
+    // Step 2, no `jku`: the keys registered. Inline ones when there are.
+    taken(ask("both", rs, Some("rs384-1"), None).await, "the inline key");
+    refused(ask("both", es, Some("es384-1"), None).await, "the URL's key, with keys inline and no jku");
+    assert_eq!(registered.load(Ordering::SeqCst), 0, "the URL isn't asked while the inline keys are the ones");
+
+    // Step 1: a `jku` that is the URL registered, and the keys are that URL's.
+    taken(ask("both", es, Some("es384-1"), Some(url.clone())).await, "the URL's key, with the jku registered");
+    refused(ask("both", rs, Some("rs384-1"), Some(url.clone())).await, "the inline key, with the jku registered");
+    taken(ask("by-url", es, Some("es384-1"), Some(url.clone())).await, "registered by URL, the jku the same");
+    assert!(registered.load(Ordering::SeqCst) >= 1);
+    // One that isn't: refused, though the key there would verify it, and
+    // the URL is never asked.
+    refused(ask("both", es, Some("es384-1"), Some(other_url.clone())).await, "another jku");
+    refused(ask("by-url", es, Some("es384-1"), Some(other_url.clone())).await, "another jku, registered by URL");
+    refused(ask("by-url", es, Some("es384-1"), Some(format!("{url}?"))).await, "nearly the URL registered");
+    refused(ask("direct", rs, Some("rs384-1"), Some(url.clone())).await, "a jku, and no URL registered");
+    assert_eq!(elsewhere.load(Ordering::SeqCst), 0, "a jku not registered is never fetched");
+
+    // Step 3: the single key with the header's `kid`, of the `alg`'s type.
+    taken(ask("direct", rs, Some("rs384-1"), None).await, "the key named");
+    refused(ask("direct", rs, None, None).await, "no kid, though the client has one key");
+    refused(ask("direct", rs, Some("another"), None).await, "a kid no key has");
+    refused(ask("unnamed", rs, None, None).await, "no kid, and a key with none");
+    refused(ask("unnamed", rs, Some("rs384-1"), None).await, "a kid, and a key with none");
+    refused(ask("twice", rs, Some("rs384-1"), None).await, "two keys under the kid");
+    // Under one `kid`, a key of each type: the `alg` says which, and it is one.
+    taken(ask("shared", rs, Some("shared"), None).await, "the RSA key of two under one kid");
+    taken(ask("shared", es, Some("shared"), None).await, "the EC key of two under one kid");
+}
+
 /// `/.well-known/smart-configuration` of a server that takes asymmetric
 /// clients: the capability, and the properties that go with it.
 ///
