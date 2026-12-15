@@ -259,6 +259,11 @@ pub async fn smart_configuration(State(state): State<Arc<AppState>>) -> axum::re
     if let (Some(settings), Some(endpoint)) = (crate::authorization::settings(config), crate::authorization::authorization_endpoint(config)) {
         body["authorization_endpoint"] = json!(endpoint);
         body["grant_types_supported"] = json!(["authorization_code", "client_credentials", "refresh_token"]);
+        // Where an app gives its refresh token up (RFC 7009), beside the
+        // token endpoint.
+        if let Some(token_endpoint) = body["token_endpoint"].as_str().and_then(|t| t.strip_suffix("/token")) {
+            body["revocation_endpoint"] = json!(format!("{token_endpoint}/revoke"));
+        }
         body["code_challenge_methods_supported"] = json!(["S256"]);
         body["token_endpoint_auth_methods_supported"] = json!(["private_key_jwt", "none"]);
         body["capabilities"] = json!([

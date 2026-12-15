@@ -349,6 +349,20 @@ impl Grants {
         Ok(changed == 1)
     }
 
+    /// A user ends a grant of their own. False when there is none live of
+    /// that id that is this user's: another's is not ended, nor told apart
+    /// from one that isn't there.
+    pub fn revoke_of_user(&self, grant_id: &str, user: &str, now: u64) -> Result<bool, String> {
+        let conn = self.conn.lock().unwrap();
+        let changed = conn
+            .execute(
+                "UPDATE grants SET ended = ?1, why = ?2 WHERE id = ?3 AND user = ?4 AND ended IS NULL",
+                params![now as i64, Why::User.name(), grant_id, user],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(changed == 1)
+    }
+
     /// `POST /revoke` (RFC 7009): the app gives a refresh token up, used or
     /// not, and its grant ends. The grant's id when one ended by this; none
     /// for a token unknown, another app's, or of a grant ended already (to
@@ -553,6 +567,21 @@ mod tests {
         assert_eq!(grants.revoke_by_token("no-such-token", "app", 401).unwrap(), None);
         assert_eq!(grants.refresh(&b2, "app", "public", None, 500).unwrap(), Refresh::Unknown);
         assert!(grants.of_user("smith", 500).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_user_ends_their_own_grants_and_nobody_else_s() {
+        let grants = Grants::in_memory();
+        let smith = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, "public", 100).unwrap();
+        let jones = grants.keep(&grant("g2", "app", "jones"), Kind::Offline, None, 10_000, "public", 100).unwrap();
+        assert!(!grants.revoke_of_user("g2", "smith", 200).unwrap(), "another user's");
+        assert!(!grants.revoke_of_user("none", "smith", 200).unwrap());
+        rotated(grants.refresh(&jones, "app", "public", None, 300).unwrap());
+        assert!(grants.revoke_of_user("g1", "smith", 300).unwrap());
+        assert!(!grants.revoke_of_user("g1", "smith", 301).unwrap(), "once");
+        assert_eq!(grants.refresh(&smith, "app", "public", None, 400).unwrap(), Refresh::Unknown);
+        assert_eq!(grants.ended_why("g1").unwrap().as_deref(), Some("user"));
+        assert_eq!(grants.ended_why("g2").unwrap(), None);
     }
 
     #[test]

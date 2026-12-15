@@ -883,7 +883,22 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    exchange, a replayed assertion, the refresh, and a restart as a public app; ten
    breaks, each failing a test. No row of the table is A3's for this part: the
    capability was listed for Backend Services already, and its rows were met there.
-4. Revoking: `POST /revoke` and the user's page of grants.
+4. Revoking: `POST /revoke` and the user's page of grants. **Done.** `/revoke` (RFC
+   7009; `revocation_endpoint` in the well-known document) takes a refresh token from
+   its app, authenticated as at `/token`, and ends the grant by any token of it; 200
+   whether the token was the app's or no one's, and for an access token a 400
+   (`unsupported_token_type`): nothing ends one before its time (§5.4), and 200
+   would say something did. `/authorize/grants` is the user's page: after login (a
+   login no app asked for now ends there, where it ended at a message), the live
+   grants of that user alone, each a form with the session's token and a button;
+   another user's grant, or one not there, is one answer (404). `/authorize/logout`
+   ends the session at the server and the `online_access` grants given in it, before
+   the cookie is cleared. `/token` and `/revoke` share one function for who the app
+   is. The walk through a browser goes on to the page: the grant listed, ended by
+   its button, its refresh token refused after, signed out (27 checks, Firefox 162
+   here; CI runs both). Eleven breaks, each failing a test; one had passed (a
+   sign-out that left the session at the server: the browser forgets the cookie
+   either way), and has a test that sends the kept cookie again.
 5. Inferno: `offline_access` asked for in the launches, the refresh tests no longer
    skipped.
 

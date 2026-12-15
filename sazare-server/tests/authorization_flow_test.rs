@@ -1423,3 +1423,168 @@ async fn an_asymmetric_app_authenticates_with_a_signed_assertion_at_the_token_en
     let (status, _, raw) = exchange(&restarted, &fields).await;
     assert!(status == 400 && raw.contains("invalid_grant"), "{raw}");
 }
+
+/// What ends a grant, each for the one who may: its app, by giving its
+/// refresh token up at `/revoke` (RFC 7009); its user, on their page; a
+/// sign-out, for the grants that were for as long as the session lasted.
+/// An ended grant refreshes nothing. Nobody ends another's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_grant_is_ended_by_its_app_by_its_user_and_by_a_sign_out() {
+    let other_app = "        - client_id: other-app\n          name: \"Other <App>\"\n          redirect_uris: [\"https://other.example/cb\"]\n          \
+                     allowed_scopes: [\"patient/*.rs\", \"offline_access\"]\n      users:\n";
+    let (base, _dir) = start(&wide_settings().replacen("      users:\n", other_app, 1)).await;
+    seed(&base).await;
+    let document = well_known(&base).await;
+    assert_eq!(document["revocation_endpoint"], format!("{ISSUER}/revoke"));
+    let revoke = |fields: Vec<(&'static str, String)>| {
+        let base = base.clone();
+        async move {
+            let resp = reqwest::Client::new().post(format!("{base}/revoke")).form(&fields).send().await.unwrap();
+            (resp.status().as_u16(), resp.headers().get("cache-control").map(|v| v.to_str().unwrap().to_string()), resp.text().await.unwrap())
+        }
+    };
+    let offline = "launch/patient patient/Observation.rs offline_access";
+
+    // The app. What ends nothing: another app naming itself, an app nobody
+    // registered, no token, an access token (it can't be revoked, and 200
+    // would say it was), the same parameter twice.
+    let first = token_of(&base, SMITH, offline, None, Some("a")).await;
+    let token = text(&first, "refresh_token").to_string();
+    let field = |name: &'static str, value: &str| (name, value.to_string());
+    let (status, _, body) = revoke(vec![field("token", &token), field("client_id", "other-app")]).await;
+    assert_eq!((status, body.as_str()), (200, ""), "another app's: the same answer as for no token of anyone's, and nothing ended");
+    assert_eq!(revoke(vec![field("token", "not-a-token"), field("client_id", "growth-chart")]).await.0, 200);
+    assert_eq!(revoke(vec![field("token", &token), field("client_id", "stranger")]).await.0, 401);
+    assert_eq!(revoke(vec![field("token", &token)]).await.0, 400);
+    let (status, _, body) = revoke(vec![field("client_id", "growth-chart")]).await;
+    assert!(status == 400 && body.contains("invalid_request"), "{body}");
+    let (status, _, body) = revoke(vec![field("token", text(&first, "access_token")), field("client_id", "growth-chart")]).await;
+    assert!(status == 400 && body.contains("unsupported_token_type"), "{body}");
+    let (status, _, body) = revoke(vec![field("token", &token), field("token", "not-a-token"), field("client_id", "growth-chart")]).await;
+    assert!(status == 400 && body.contains("more than once"), "{body}");
+    let (status, next) = refresh(&base, &token, &[]).await;
+    assert_eq!(status, 200, "none of that ended the grant: {next}");
+    // The app itself, by a token it has used already: the grant ends, and
+    // the newer token with it. Told twice, the same answer.
+    let (status, cache, body) = revoke(vec![field("token", &token), field("client_id", "growth-chart"), field("token_type_hint", "refresh_token")]).await;
+    assert_eq!((status, cache.as_deref(), body.as_str()), (200, Some("no-store"), ""));
+    assert_eq!(refresh(&base, text(&next, "refresh_token"), &[]).await.0, 400);
+    assert_eq!(revoke(vec![field("token", &token), field("client_id", "growth-chart")]).await.0, 200);
+    // The access token it had is taken until it expires (the README says so).
+    assert_eq!(api(&base, text(&next, "access_token"), "/Observation/of-a").await.0, 200);
+
+    // The user. Three grants of smith's (two apps, one for the session) and
+    // one of amy's.
+    let mine = token_of(&base, SMITH, offline, None, Some("a")).await;
+    let online = token_of(&base, SMITH, "launch/patient patient/Observation.rs online_access", None, Some("b")).await;
+    let amy_s = token_of(&base, AMY, offline, None, Some("a")).await;
+    // Nobody signed in: the login page, which comes back to the page.
+    let mut browser = Browser::new(&base);
+    let login = browser.get("/authorize/grants").await;
+    assert_eq!(login.status, 200);
+    assert!(login.body.contains("<h1>Sign in</h1>") && !login.body.contains("name=\"request\""), "{}", login.body);
+    let back = browser.post("/authorize/login", &[("form_token", &login.field("form_token")), ("username", "drsmith"), ("password", "smith-pw")]).await;
+    assert_eq!((back.status, back.location.as_deref()), (303, Some("/authorize/grants")));
+    let page = browser.get("/authorize/grants").await;
+    assert_eq!(page.status, 200);
+    assert_eq!(page.header("cache-control"), "no-store");
+    assert!(page.header("content-security-policy").contains("frame-ancestors 'none'") && page.header("content-security-policy").contains("form-action 'self';"));
+    assert!(!page.body.contains("<script"), "{}", page.body);
+    // Smith's two live grants, by the app's name and in words; not amy's,
+    // and not the one its app gave up.
+    assert_eq!(page.body.matches("class=\"grant\"").count(), 2, "{}", page.body);
+    assert!(page.body.contains("<h2>Growth Chart</h2>") && page.body.contains("Read and search Observation records of the patient"), "{}", page.body);
+    assert!(page.body.contains("For the patient a.") && page.body.contains("For the patient b."));
+    assert!(page.body.contains("until you sign out"), "{}", page.body);
+    // No token is on the page.
+    for body in [&mine, &online, &amy_s] {
+        assert!(!page.body.contains(text(body, "refresh_token")) && !page.body.contains(text(body, "access_token")));
+    }
+    // Each grant's id, by the patient it is for (the offline one is for a,
+    // the online one for b).
+    let id_for = |patient: &str| {
+        let form = page.body.split("class=\"grant\"").skip(1).find(|form| form.contains(&format!("For the patient {patient}."))).expect("a grant for that patient");
+        let marker = "name=\"grant\" value=\"";
+        form[form.find(marker).unwrap() + marker.len()..].split('"').next().unwrap().to_string()
+    };
+    let ids = [id_for("b"), id_for("a")];
+    let form_token = page.field("form_token");
+    // What ends nothing: a form without this session's token (another
+    // site's post), a grant that isn't this user's or isn't there.
+    let forged = browser.post("/authorize/grants", &[("form_token", "not-the-token"), ("grant", &ids[0])]).await;
+    assert_eq!(forged.status, 403);
+    let amy_grant = {
+        let mut amy = Browser::new(&base);
+        let login = amy.get("/authorize/grants").await;
+        amy.post("/authorize/login", &[("form_token", &login.field("form_token")), ("username", "amy"), ("password", "amy-pw")]).await;
+        let page = amy.get("/authorize/grants").await;
+        assert_eq!(page.body.matches("class=\"grant\"").count(), 1, "amy sees her own alone: {}", page.body);
+        page.field("grant")
+    };
+    let not_mine = browser.post("/authorize/grants", &[("form_token", &form_token), ("grant", &amy_grant)]).await;
+    assert_eq!(not_mine.status, 404, "{}", not_mine.body);
+    assert_eq!(browser.post("/authorize/grants", &[("form_token", &form_token), ("grant", "no-such-grant")]).await.status, 404);
+    assert_eq!(refresh(&base, text(&amy_s, "refresh_token"), &[]).await.0, 200, "amy's is untouched");
+    // Smith ends the offline one.
+    let ended = browser.post("/authorize/grants", &[("form_token", &form_token), ("grant", &ids[1])]).await;
+    assert_eq!((ended.status, ended.location.as_deref()), (303, Some("/authorize/grants")));
+    assert_eq!(refresh(&base, text(&mine, "refresh_token"), &[]).await.0, 400);
+    let page = browser.get("/authorize/grants").await;
+    assert_eq!(page.body.matches("class=\"grant\"").count(), 1);
+    // A grant for as long as this session lasts: consented to in it (the
+    // user is signed in, so the app's request goes straight to consent).
+    let consent = browser.get(&authorize_query("launch/patient patient/Observation.rs online_access", &[])).await;
+    assert!(consent.body.contains("asks for access"), "{}", consent.body);
+    let back = browser.post("/authorize/consent", &[("form_token", &consent.field("form_token")), ("request", &consent.field("request")),
+        ("scope", "launch/patient"), ("scope", "patient/Observation.rs"), ("scope", "online_access"), ("patient", "a"), ("decision", "allow")]).await;
+    let (status, _, raw) = exchange(&base, &code_fields(&value(&back.sent_to().1, "code").unwrap())).await;
+    assert_eq!(status, 200, "{raw}");
+    let here: Value = serde_json::from_str(&raw).unwrap();
+    let (status, online_2) = refresh(&base, text(&here, "refresh_token"), &[]).await;
+    assert_eq!(status, 200, "{online_2}");
+    assert_eq!(browser.post("/authorize/logout", &[("form_token", "not-the-token")]).await.status, 403);
+    let signed_in = browser.cookie.clone().expect("the session's cookie");
+    let out = browser.post("/authorize/logout", &[("form_token", &form_token)]).await;
+    assert_eq!(out.status, 200);
+    assert!(out.body.contains("<h1>Signed out</h1>"), "{}", out.body);
+    assert!(out.header("set-cookie").contains("Max-Age=0"), "{}", out.header("set-cookie"));
+    assert_eq!(refresh(&base, text(&online_2, "refresh_token"), &[]).await.0, 400);
+    // The one given in another browser's session is that session's: this
+    // sign-out doesn't end it.
+    assert_eq!(refresh(&base, text(&online, "refresh_token"), &[]).await.0, 200);
+    let after = browser.get("/authorize/grants").await;
+    assert!(after.body.contains("<h1>Sign in</h1>"), "signed out: {}", after.body);
+    // The session is ended at the server, not only forgotten by the
+    // browser: its cookie, kept by someone, opens nothing and posts nothing.
+    let mut kept = Browser::new(&base);
+    kept.cookie = Some(signed_in);
+    let page = kept.get("/authorize/grants").await;
+    assert!(page.body.contains("<h1>Sign in</h1>") && !page.body.contains("class=\"grant\""), "{}", page.body);
+    let mut kept = Browser::new(&base);
+    kept.cookie = browser.cookie.clone().or(kept.cookie);
+    assert_eq!(kept.post("/authorize/grants", &[("form_token", &form_token), ("grant", &ids[0])]).await.status, 403);
+    // An app's name with markup in it is text on the page.
+    let mut browser = Browser::new(&base);
+    let login = browser.get(&authorize_query("patient/Observation.rs offline_access", &[("client_id", Some("other-app")), ("redirect_uri", Some("https://other.example/cb"))])).await;
+    let consent = browser.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", "drsmith"), ("password", "smith-pw")]).await;
+    let back = browser.post("/authorize/consent", &[("form_token", &consent.field("form_token")), ("request", &consent.field("request")),
+        ("scope", "patient/Observation.rs"), ("scope", "offline_access"), ("patient", "a"), ("decision", "allow")]).await;
+    let code = value(&back.sent_to().1, "code").unwrap();
+    let (status, _, raw) = exchange(&base, &[("grant_type", "authorization_code"), ("code", &code), ("redirect_uri", "https://other.example/cb"), ("code_verifier", VERIFIER), ("client_id", "other-app")]).await;
+    assert_eq!(status, 200, "{raw}");
+    let page = browser.get("/authorize/grants").await;
+    assert!(page.body.contains("<h2>Other &lt;App&gt;</h2>"), "{}", page.body);
+}
+
+/// With the authorization server off, nothing of this is there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_ways_to_end_a_grant_follow_the_switch() {
+    let (base, _dir) = start(&settings(false)).await;
+    let http = reqwest::Client::new();
+    assert_eq!(http.get(format!("{base}/authorize/grants")).send().await.unwrap().status(), 404);
+    for path in ["/authorize/grants", "/authorize/logout", "/revoke"] {
+        let resp = http.post(format!("{base}{path}")).form(&[("token", "x")]).send().await.unwrap();
+        assert_eq!(resp.status(), 404, "{path}");
+    }
+    assert!(well_known(&base).await.get("revocation_endpoint").is_none());
+}
