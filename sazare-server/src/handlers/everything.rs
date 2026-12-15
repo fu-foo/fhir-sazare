@@ -107,10 +107,32 @@ pub async fn patient_everything(
                 if comp_type == "Patient" || types_wanted.as_ref().is_some_and(|ts| !ts.iter().any(|t| t == comp_type)) {
                     continue;
                 }
-                if au.as_ref().is_some_and(|u| u.grant(comp_type, 'r').is_none()) {
-                    continue;
-                }
+                // What the caller's scopes reach of the type, to read: none
+                // of it, everything, or some: then each of this patient's is
+                // judged by itself, so the total and the pages are of what
+                // is shown. (The total counted what the page then left out:
+                // a token reading Patients as a user and Observations as its
+                // own patient was told how many another patient has.)
+                let narrowed = match &au {
+                    None => false,
+                    Some(u) => match u.reach(&state.search_param_registry, comp_type, 'r') {
+                        None => continue,
+                        Some(crate::auth::Reach::Everything) => false,
+                        // All of its own patient's by a `patient/` scope
+                        // without a query: nothing to leave out.
+                        Some(crate::auth::Reach::Terms(terms)) => {
+                            !(u.patient_id.as_deref() == Some(pid.as_str()) && terms.iter().any(|t| t.patient && t.query.is_empty()))
+                        }
+                    },
+                };
                 for id in crate::compartment_members(state, index, comp_type, &pid) {
+                    if narrowed {
+                        let within = state.store.get(comp_type, &id).ok().flatten().and_then(|d| serde_json::from_slice::<Value>(&d).ok())
+                            .is_some_and(|r| crate::compartment_check::within_reach(state, au.as_ref(), comp_type, &r, 'r'));
+                        if !within {
+                            continue;
+                        }
+                    }
                     let key = (comp_type.to_string(), id);
                     if seen.insert(key.clone()) {
                         keys.push(key);
@@ -138,7 +160,7 @@ pub async fn patient_everything(
         .collect();
     let base = super::base_url_from_headers(request.headers());
     // Same rules as `_include`: scopes and the patient compartment.
-    let entries: Vec<Value> = filter_mixed_by_compartment(auth_user.as_ref(), &state.compartment_def, page)
+    let entries: Vec<Value> = filter_mixed_by_compartment(&state.search_param_registry, &state.compartment_def, auth_user.as_ref(), page)
         .into_iter()
         .map(|resource| {
             let full_url = format!(

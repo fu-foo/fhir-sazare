@@ -143,8 +143,8 @@ Know these before you rely on sazare:
   a SMART app with a bearer token. Another way may be added.
 - **Auth:** API keys, Basic, JWT (HS256/RS256/JWKS) with SMART v1 and v2 scopes, SMART
   Backend Services. No built-in OAuth authorization server for user login (use an
-  external IdP). SMART v2 granular scopes (`?category=...`) narrow a read and a search
-  (US Core's, for Condition and Observation); for everything else they grant nothing yet.
+  external IdP). SMART v2 granular scopes (`?category=...`) narrow what is read and found
+  (US Core's, for Condition and Observation); they don't write.
 
 ---
 
@@ -556,8 +556,11 @@ stored content, and it answers with the whole resource): it needs `r` as well as
 conditional interaction (create with `If-None-Exist` or `ifNoneExist`, update, patch, delete, a
 conditional reference) matches by searching, so it needs `s` too: without it, nothing
 would be found and a duplicate made. A scope with a query (`patient/Observation.rs?category=…`,
-SMART v2 granular) narrows a read of a resource and a search of its type (alone, or as a
-batch's entry) to what its query matches: a token's scopes are joined as a union, each
+SMART v2 granular) narrows what is read and found of its type to what its query matches,
+wherever that is: a read of a resource or of one version of it, a search of the type
+(alone, or as a batch's entry), the resources a search brings by `_include` and
+`_revinclude`, those `$everything` gathers, and the match of a conditional interaction.
+It is a union: a token's scopes are joined as a union, each
 scope reaching (the token's patient's resources, if it is a `patient/` scope) that match
 (its query, if it has one), so `patient/Observation.rs?category=laboratory` beside
 `user/Observation.rs?category=vital-signs` reads the patient's laboratory results and
@@ -567,10 +570,10 @@ query may hold token parameters of the type, each with one plain value (`code`,
 `system|code`, `system|`, `|code`), joined by `&`: US Core's `category` scopes for
 Condition and Observation are of this kind. A query with anything else (a modifier,
 several values, a date or a reference, a chain, a result parameter) and a wildcard type
-with a query grant nothing, and the 403 names the scope and why. For every other
-interaction (a version, a history, `$everything`, what comes with a search by `_include`
-or `_revinclude`, every write, a conditional interaction, a Subscription) a scope with a
-query grants nothing yet. A chained or `_has` parameter searches the type it goes through
+with a query grant nothing, and the 403 names the scope and why. A scope with a query
+doesn't write (a create, update, patch or delete takes one without), and grants nothing
+for an instance's history yet. A version is judged by itself: one that matched is read
+though the current one doesn't. A chained or `_has` parameter searches the type it goes through
 (`Observation?subject:Patient.name=…` searches Patient,
 `Practitioner?_has:Observation:performer:code=…` searches Observation): it needs that
 type's `s` too (403 without, naming the type), and goes only through what the token

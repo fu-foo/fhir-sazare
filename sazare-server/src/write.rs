@@ -107,7 +107,7 @@ async fn resolve_conditional_references(state: &AppState, auth_user: Option<&Aut
     for r in refs {
         let (t, q) = r.split_once('?').expect("a conditional reference has a ?");
         if let Some(user) = auth_user
-            && user.grant(t, 's').is_none()
+            && user.reach(&state.search_param_registry, t, 's').is_none()
         {
             return Err(Refused::new(
                 StatusCode::FORBIDDEN,

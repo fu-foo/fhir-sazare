@@ -1,7 +1,7 @@
 use axum::http::StatusCode;
 use axum::response::Json;
 use sazare_core::compartment::CompartmentDef;
-use sazare_core::OperationOutcome;
+use sazare_core::{OperationOutcome, SearchParamRegistry};
 use serde_json::{json, Value};
 
 use crate::auth::{AuthUser, Reach, Term};
@@ -134,13 +134,12 @@ pub fn check_compartment_access_for(
 /// resource itself, by the values the index is built from
 /// (`sazare_store::matches_all`), since only the current version is in the
 /// index. What can't be judged doesn't hold.
-fn term_holds(state: &AppState, user: &AuthUser, resource_type: &str, resource: &Value, term: &Term) -> bool {
+fn term_holds(registry: &SearchParamRegistry, compartment: &CompartmentDef, user: &AuthUser, resource_type: &str, resource: &Value, term: &Term) -> bool {
     if term.patient {
         let Some(patient_id) = &user.patient_id else { return false };
         // Outside the patient compartment (Practitioner, Organization): readable
         // by a patient-scoped token, for reference resolution.
-        if state.compartment_def.is_in_compartment(resource_type)
-            && !state.compartment_def.resource_belongs_to_patient(resource_type, resource, patient_id)
+        if compartment.is_in_compartment(resource_type) && !compartment.resource_belongs_to_patient(resource_type, resource, patient_id)
         {
             return false;
         }
@@ -148,7 +147,7 @@ fn term_holds(state: &AppState, user: &AuthUser, resource_type: &str, resource: 
     if term.query.is_empty() {
         return true;
     }
-    let entries = sazare_store::IndexBuilder::extract_indices_with_registry(&state.search_param_registry, resource_type, resource);
+    let entries = sazare_store::IndexBuilder::extract_indices_with_registry(registry, resource_type, resource);
     sazare_store::matches_all(&entries, &term.query) == Ok(true)
 }
 
@@ -156,11 +155,23 @@ fn term_holds(state: &AppState, user: &AuthUser, resource_type: &str, resource: 
 /// `perm` (`r` for a read, `s` for a search's match), scopes with a query
 /// evaluated: a term of the grant holds for it.
 pub fn within_reach(state: &AppState, auth_user: Option<&AuthUser>, resource_type: &str, resource: &Value, perm: char) -> bool {
+    within_reach_by(&state.search_param_registry, &state.compartment_def, auth_user, resource_type, resource, perm)
+}
+
+/// [`within_reach`], by the two definitions it reads.
+pub fn within_reach_by(
+    registry: &SearchParamRegistry,
+    compartment: &CompartmentDef,
+    auth_user: Option<&AuthUser>,
+    resource_type: &str,
+    resource: &Value,
+    perm: char,
+) -> bool {
     let Some(user) = auth_user else { return true };
-    match user.reach(&state.search_param_registry, resource_type, perm) {
+    match user.reach(registry, resource_type, perm) {
         None => false,
         Some(Reach::Everything) => true,
-        Some(Reach::Terms(terms)) => terms.iter().any(|t| term_holds(state, user, resource_type, resource, t)),
+        Some(Reach::Terms(terms)) => terms.iter().any(|t| term_holds(registry, compartment, user, resource_type, resource, t)),
     }
 }
 
@@ -338,8 +349,9 @@ pub fn filter_by_compartment(
 /// `_revinclude` / `$everything` results), judging each resource by its own
 /// `resourceType` — and dropping types the user's scopes don't let them read.
 pub fn filter_mixed_by_compartment(
-    auth_user: Option<&AuthUser>,
+    registry: &SearchParamRegistry,
     compartment: &CompartmentDef,
+    auth_user: Option<&AuthUser>,
     resources: Vec<Value>,
 ) -> Vec<Value> {
     // Leaving another patient's resources out of what comes with a search
@@ -350,9 +362,9 @@ pub fn filter_mixed_by_compartment(
             .into_iter()
             .filter(|r| {
                 let rt = r.get("resourceType").and_then(|v| v.as_str()).unwrap_or("");
-                // The user's scopes must allow reading the included type at all.
-                auth_user.is_none_or(|u| u.grant(rt, 'r').is_some())
-                    && check_compartment_access(auth_user, compartment, rt, r).is_ok()
+                // What the caller's scopes reach of the type, to read: the
+                // type at all, the compartment, a scope's query.
+                within_reach_by(registry, compartment, auth_user, rt, r, 'r')
             })
             .collect()
     })
@@ -379,7 +391,7 @@ mod tests {
         let comp = CompartmentDef::patient_compartment();
         let user = patient_scoped_user("p1");
         let other = json!({"resourceType": "Observation", "id": "o2", "subject": {"reference": "Patient/p2"}});
-        let (kept, noted) = recording(async { filter_mixed_by_compartment(Some(&user), &comp, vec![other.clone()]) }).await;
+        let (kept, noted) = recording(async { filter_mixed_by_compartment(&SearchParamRegistry::new(), &comp, Some(&user), vec![other.clone()]) }).await;
         assert!(kept.is_empty());
         assert!(noted.is_empty(), "a search's leaving out was noted as a refusal");
         let (_, noted) = recording(async { check_compartment_access(Some(&user), &comp, "Observation", &other).is_err() }).await;
@@ -502,7 +514,7 @@ mod tests {
             json!({"resourceType": "MedicationRequest", "id": "theirs", "subject": {"reference": "Patient/other"}}),
             json!({"resourceType": "Patient", "id": "other"}),
         ];
-        let kept: Vec<String> = filter_mixed_by_compartment(Some(&user), &comp, mixed)
+        let kept: Vec<String> = filter_mixed_by_compartment(&SearchParamRegistry::new(), &comp, Some(&user), mixed)
             .iter()
             .map(|r| r["id"].as_str().unwrap().to_string())
             .collect();
@@ -513,12 +525,12 @@ mod tests {
             json!({"resourceType": "Observation", "id": "o", "subject": {"reference": "Patient/p123"}}),
             json!({"resourceType": "MedicationRequest", "id": "m", "subject": {"reference": "Patient/p123"}}),
         ];
-        let kept = filter_mixed_by_compartment(Some(&only_obs), &comp, mixed);
+        let kept = filter_mixed_by_compartment(&SearchParamRegistry::new(), &comp, Some(&only_obs), mixed);
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0]["id"], "o");
         // Not patient-scoped: everything passes.
         let all = vec![json!({"resourceType": "Patient", "id": "other"})];
-        assert_eq!(filter_mixed_by_compartment(None, &comp, all).len(), 1);
+        assert_eq!(filter_mixed_by_compartment(&SearchParamRegistry::new(), &comp, None, all).len(), 1);
     }
 
     #[test]

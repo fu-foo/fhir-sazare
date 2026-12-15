@@ -86,6 +86,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   looked at**: see UPGRADING. Found looking for what else a search's criteria reach,
   after the chained parameters above.
 
+- **`$everything`'s total counted resources it didn't show.** For a token reading
+  Patients by a `user/` scope and another type by a `patient/` one,
+  `Patient/[another patient]/$everything` left that patient's resources of the type out
+  of its pages and counted them in `total`: how many Observations another patient has.
+  The count is now of what is shown. Affected: servers that accept JWTs with such a mix
+  of scopes. Found by the granular scopes' test of `$everything`.
+
 ### Behavior changes
 - **A PATCH needs the `r` permission as well as `u`** (Security, above): with `u` alone
   it is a 403 saying so, where it was applied. A PUT needs `u` alone, as before: it
@@ -143,8 +150,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   exceed 300, the default. A server configured with more than an hour doesn't start
   until the setting is 3600 or less (UPGRADING); its clients ask for a new token when
   theirs expires, as they do today.
-- **A token's scope with a query now grants what the query matches, for a read and a
-  search** (Added, below). It granted nothing: a token carrying
+- **A token's scope with a query now grants what the query matches, to read and to
+  find** (Added, below). It granted nothing: a token carrying
   `patient/Observation.rs?category=…|laboratory` and nothing else for Observation was
   refused (403), and is now shown the patient's laboratory results. An identity provider
   that put such scopes in its tokens gave nothing by them until now (UPGRADING).
@@ -168,10 +175,12 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `_summary=count` are of what the token reaches; a read outside it is a 404, as
   another patient's resource is. What a query may hold: token parameters of the type,
   each with one plain value, joined by `&`, which is what US Core's scopes for Condition
-  and Observation are. Anything else grants nothing and the 403 says why. Every other
-  interaction (versions, history, `$everything`, included resources, writes,
-  conditional interactions, Subscriptions) still takes a scope with a query as granting
-  nothing; they follow. The search and the one-resource check are compared with one
+  and Observation are. Anything else grants nothing and the 403 says why. The same holds
+  wherever a resource of the type is read or found: one version of it (each judged by
+  itself), what a search brings by `_include` and `_revinclude`, what `$everything`
+  gathers (its total and pages too), and the match of a conditional interaction or a
+  conditional reference. A scope with a query doesn't write, and grants nothing for an
+  instance's history yet. The search and the one-resource check are compared with one
   reference model on generated data (`sazare-store`'s differential tests), and the
   README says what is covered.
 

@@ -470,11 +470,11 @@ pub fn visible_upto(
     // would be found, and a conditional create or update would make a
     // duplicate of what exists — the one thing it is used to prevent.
     if let Some(user) = auth_user
-        && user.grant(resource_type, 's').is_none()
+        && user.reach(&state.search_param_registry, resource_type, 's').is_none()
     {
         return Err(MatchError::NoSearch(format!(
             "A conditional interaction searches {resource_type}. {}",
-            auth::insufficient_scope(user, resource_type, 's')
+            auth::insufficient_reach(user, &state.search_param_registry, resource_type, 's')
         )));
     }
     // What the criteria go through (a chain, a `_has`) is searched too.
@@ -498,15 +498,9 @@ pub fn visible_upto(
     q.offset = None;
     q.sort.clear();
     q.omit_total = true;
-    if let Some(user) = auth_user {
-        q.through = through_limits(state, index, user, query).map_err(MatchError::Failed)?;
-    }
-    if auth_user.is_some_and(|u| u.compartment_restricted(resource_type, 's')) {
-        compartment_search(state, executor, index, auth_user, resource_type, &q).map(|(ids, _)| ids)
-    } else {
-        executor.search_with_total(resource_type, &q).map(|(ids, _)| ids)
-    }
-    .map_err(MatchError::Failed)
+    // As a search of the type by the caller: what its scopes reach (the
+    // compartment, a scope's query), and what the criteria go through.
+    search_within_reach(state, executor, index, auth_user, resource_type, &q).map(|(ids, _)| ids).map_err(MatchError::Failed)
 }
 
 /// Why a conditional interaction's match couldn't be made.

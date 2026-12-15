@@ -457,8 +457,8 @@ async fn where_a_granular_scope_grants_nothing_the_refusal_says_why() {
     let (s, body) = get(&base, "/Observation/o-p1", &token).await;
     assert_eq!(s, 404, "{body}");
     assert!(!says(&body).contains("category"), "{body}");
-    // A version of it: the scope grants nothing there, and the 403 says so.
-    let (s, body) = get(&base, "/Observation/o-p1/_history/1", &token).await;
+    // Its history: the scope grants nothing there, and the 403 says so.
+    let (s, body) = get(&base, "/Observation/o-p1/_history", &token).await;
     assert_eq!(s, 403, "{body}");
     assert!(says(&body).contains("patient/Observation.cruds?category=laboratory narrows access with a query"), "{body}");
     assert!(says(&body).contains("grants nothing"), "{body}");
@@ -476,12 +476,14 @@ async fn where_a_granular_scope_grants_nothing_the_refusal_says_why() {
     // interaction that would search, a PUT that would create.
     let obs = json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": {"reference": "Patient/p1"}});
     let c = reqwest::Client::new();
-    let conditional = sign(Sign::Hs256, Kind::Secret, &claims("user/Observation.c user/Observation.s?category=laboratory", None));
+    // (A search scope whose query is evaluated narrows the match; one whose
+    // query isn't grants nothing, and the refusal says which and why.)
+    let conditional = sign(Sign::Hs256, Kind::Secret, &claims("user/Observation.c user/Observation.s?category:not=laboratory", None));
     let r = c.post(format!("{base}/Observation")).bearer_auth(&conditional).header("Content-Type", "application/fhir+json")
         .header("If-None-Exist", "status=final").body(obs.to_string()).send().await.unwrap();
     let (s, body) = (r.status().as_u16(), r.json::<Value>().await.unwrap());
     assert_eq!(s, 403, "{body}");
-    assert!(says(&body).contains("A conditional interaction searches Observation") && says(&body).contains("user/Observation.s?category=laboratory narrows"), "{body}");
+    assert!(says(&body).contains("A conditional interaction searches Observation") && says(&body).contains("user/Observation.s?category:not=laboratory grants nothing"), "{body}");
     let put = sign(Sign::Hs256, Kind::Secret, &claims("user/Observation.u user/Observation.c?category=laboratory", None));
     let mut created = obs.clone();
     created["id"] = json!("fresh");

@@ -690,6 +690,19 @@ nothing in 1.0). Not covered by a test: the search on an index without compartme
 (the fallback that reads every match, only while an index from before 0.16 is being
 replaced).
 
+**G2's first part (2026-12-15).** The same reach, where a resource is read or found
+by another way than a read and a search of its type: one version (`vread`, judged by
+itself, the record of a delete by the content it deleted); what a search brings
+(`_include`, `_revinclude`: `filter_mixed_by_compartment` asks `within_reach`); what
+`$everything` gathers, each judged when it is gathered, so its total and pages are of
+what is shown (the total counted what the pages left out, also for a `patient/` scope
+without a query asked for another patient: fixed with this); the match of a
+conditional interaction and of a conditional reference (`visible_upto` is a
+`search_within_reach`). Left: an instance's history (whether a history with a version
+outside is refused whole, as today, or shown without it, is the maintainer's to say),
+writes (§12.6: nothing in 1.0), and the general rows of the table planned G2, which
+today's tests answer and which need their `requirement:` comments.
+
 ## 12. Decisions
 
 Decided (the maintainer):
