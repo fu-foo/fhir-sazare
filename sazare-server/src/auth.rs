@@ -639,6 +639,7 @@ pub async fn auth_middleware(
     let path = request.uri().path();
     if path == "/health" || path == "/metadata" || path == "/$apps"
         || path == "/token"
+        || path == "/authorize" || path.starts_with("/authorize/")
         || path == "/favicon.svg" || path == "/favicon.ico"
         || path.starts_with("/.well-known/")
         || crate::apps::is_app_path(&state, path)
@@ -1570,6 +1571,7 @@ mod tests {
             webhook: Arc::new(crate::webhook::WebhookManager::new(Default::default())),
             export_jobs: Arc::new(crate::bulk_export::ExportJobs::new()),
             seen_jti: Default::default(),
+            authorization: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
         })

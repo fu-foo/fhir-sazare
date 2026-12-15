@@ -42,11 +42,12 @@ pub fn token_endpoint_problem(config: &ServerConfig) -> Option<String> {
     endpoint::token_endpoint_problem(urls(config)?)
 }
 
-/// `POST /token` — SMART Backend Services client-credentials grant.
+/// `POST /token`: the client-credentials grant of SMART Backend Services,
+/// and, with the authorization server on, an authorization code's exchange.
 pub async fn token(
     ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,
     State(state): State<Arc<AppState>>,
-    Form(req): Form<TokenRequest>,
+    Form(fields): Form<Vec<(String, String)>>,
 ) -> Response {
     // The same lockout as failed logins: repeated bad client assertions from
     // one address lock it out for a while.
@@ -55,7 +56,15 @@ pub async fn token(
     if failed_logins::is_locked(ip) {
         return oauth_error(StatusCode::TOO_MANY_REQUESTS, "invalid_client", "Too many failed attempts; try again later");
     }
-    let response = issue_token(&state, req).await;
+    let code_grant = fields.iter().any(|(name, value)| name == "grant_type" && value == "authorization_code");
+    let response = match code_grant.then(|| crate::authorization::token_for_code(&state, &fields)).flatten() {
+        Some(response) => response,
+        // As it always was: the fields read as a client-credentials request.
+        None => match serde_urlencoded::to_string(&fields).ok().and_then(|text| serde_urlencoded::from_str::<TokenRequest>(&text).ok()) {
+            Some(req) => issue_token(&state, req).await,
+            None => oauth_error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_request", "grant_type is required"),
+        },
+    };
     if sazare_authz::is_failed_attempt(&response) {
         failed_logins::record(ip);
         tracing::warn!("token request from {ip} refused ({})", response.status());

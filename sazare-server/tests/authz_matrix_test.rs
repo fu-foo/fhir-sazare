@@ -109,6 +109,7 @@ async fn start() -> Server {
         webhook: Arc::new(sazare_server::webhook::WebhookManager::new(Default::default())),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
         seen_jti: Default::default(),
+        authorization: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });

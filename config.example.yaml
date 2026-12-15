@@ -27,6 +27,33 @@ auth:
   #   - username: "admin"
   #     password_hash: "$argon2id$..."
 
+  # SMART App Launch: sazare's own login and consent pages, for apps that ask
+  # a person for access (README, Authorization). Needs jwt.issuer (the URL
+  # this server is reached at), jwt.audience (its FHIR base URL) and
+  # jwt.secret; not together with apps.dir.
+  # jwt:
+  #   issuer: "https://fhir.example"
+  #   audience: "https://fhir.example"
+  #   secret: "<at least 32 bytes: openssl rand -base64 32>"
+  # smart:
+  #   authorization:
+  #     enabled: true          # the one line that opens the pages
+  #     apps:
+  #       - client_id: "growth-chart"
+  #         name: "Growth Chart"                        # shown at consent
+  #         redirect_uris: ["https://apps.example/growth/callback"]
+  #         # A listed scope covers narrower ones (patient/Observation.rs,
+  #         # or that with a ?query).
+  #         allowed_scopes: ["launch/patient", "patient/*.rs"]
+  #     users:
+  #       # The hash: sazare-server auth hash-password <username>
+  #       - username: "drsmith"
+  #         password_hash: "$argon2id$..."
+  #         fhir_user: "Practitioner/smith"   # grants patient/ and user/ scopes
+  #       - username: "amy"
+  #         password_hash: "$argon2id$..."
+  #         fhir_user: "Patient/amy"          # grants patient/ scopes to read their own record
+
 storage:
   # Relative paths in this file are relative to the file itself.
   data_dir: "data"

@@ -142,8 +142,9 @@ Know these before you rely on sazare:
   a browser page only the dashboard's own origin with Basic credentials can open it, not
   a SMART app with a bearer token. Another way may be added.
 - **Auth:** API keys, Basic, JWT (HS256/RS256/JWKS) with SMART v1 and v2 scopes, SMART
-  Backend Services. No built-in OAuth authorization server for user login (use an
-  external IdP). SMART v2 granular scopes (`?category=...`) narrow what is read and found
+  Backend Services. A built-in authorization server for user login is being built
+  (Authorization, below): today a standalone launch by a public app, with no
+  `id_token`, refresh token or EHR launch yet; for more, use an external IdP. SMART v2 granular scopes (`?category=...`) narrow what is read and found
   (US Core's, for Condition and Observation); they don't write.
 
 ---
@@ -484,7 +485,8 @@ profile is validated against that one only.
 ## Authorization
 
 With `auth.enabled`, every request needs credentials (401 without), except `/health`,
-`/metadata`, `/.well-known/smart-configuration`, `/token`, `/$apps`, the favicon and
+`/metadata`, `/.well-known/smart-configuration`, `/token`, `/authorize` and its forms
+(the authorization server's pages, below; 404 when it is off), `/$apps`, the favicon and
 static apps. A JWT is verified against `auth.jwt` (its signature, `exp` and `nbf` with 60
 seconds' leeway for clock skew, `iss`,
 which must be there and be `issuer` when that is set, and `aud`, which must be there and
@@ -524,12 +526,14 @@ until five minutes after the start, less their life, and tries again.
 and nothing more: `client_credentials` with a signed assertion, the algorithms it
 verifies, the scopes the clients may be granted (so anyone can read that list; left out
 with no client), and `permission-v1`/`permission-v2`, the two scope syntaxes it reads
-(granular scopes, `?category=…`, for a read and a search: above). It leaves out
+(granular scopes, `?category=…`, for a read and a search: above). Without the
+authorization server (below) it leaves out
 `code_challenge_methods_supported`, which SMART App Launch 2.2 lists as required: that is
-PKCE for an authorization flow sazare doesn't have, and listing `S256` would claim one.
+PKCE for an authorization flow, and listing `S256` would claim one; with it, the document
+has the authorization endpoint, `authorization_code`, `S256` and the capabilities of what
+is built.
 Without `auth.smart` it is 404. The CapabilityStatement names no OAuth endpoint (the
-`oauth-uris` extension needs an authorization endpoint beside the token's, and sazare has
-none); with `auth.smart` its security description names this configuration. With an external identity provider, SMART clients still look for the
+`oauth-uris` extension is not written yet); with `auth.smart` its security description names this configuration. With an external identity provider, SMART clients still look for the
 configuration at this server's base: publish the provider's there yourself, e.g. a
 reverse proxy serving its file at `<base>/.well-known/smart-configuration` (sazare
 answers that path 404, so nothing clashes); what it says is yours to vouch for. CI checks
@@ -632,11 +636,81 @@ every token kind × interaction × target, searches, Bundles, conditional intera
 operations, the dashboard, paths written otherwise and the audit entries
 ([`authz_matrix_test.rs`](sazare-server/tests/authz_matrix_test.rs)).
 
+**The authorization server (SMART App Launch), being built.** With
+`auth.smart.authorization.enabled: true`, sazare has its own login and consent pages: an
+app sends the user to `<issuer>/authorize`, the user logs in and says what the app may
+do, and the app exchanges the code it gets back for an access token at `/token`. Off by
+default, and without that line no route of it exists (404). **What is built today is a
+standalone launch by a public app**: no `id_token` (`openid`, `fhirUser`), no refresh
+token (`offline_access`, `online_access`), no EHR launch (`launch`), no confidential
+app. An app that asks for those scopes gets its other scopes; a scope listed for an app
+and not granted yet is said at start. The requirements this is built to are
+`ci/smart_requirements.tsv`, most of them still planned; the README makes no claim of
+SMART App Launch conformance until they are met.
+
+```yaml
+auth:
+  enabled: true
+  jwt:
+    issuer: "https://fhir.example"      # the URL this server is reached at: <issuer>/authorize
+    audience: "https://fhir.example"    # its FHIR base URL: a request's `aud`
+    secret: "…"                         # signs the access tokens (HS256)
+  smart:
+    authorization:
+      enabled: true
+      apps:
+        - client_id: growth-chart
+          name: "Growth Chart"          # shown at consent
+          redirect_uris: ["https://apps.example/growth/callback"]
+          allowed_scopes: ["launch/patient", "patient/*.rs"]
+      users:
+        - username: drsmith
+          password_hash: "$argon2id$…"  # sazare-server auth hash-password drsmith
+          fhir_user: "Practitioner/smith"
+        - username: amy
+          password_hash: "$argon2id$…"
+          fhir_user: "Patient/amy"
+```
+
+- **Apps** are public: they authenticate by PKCE (`S256`, required of every request;
+  there is no setting to turn it off) and by their `redirect_uri`, compared with a
+  registered one as a whole string. A `redirect_uri` is `https`, or `http` on a loopback
+  address. An app's `allowed_scopes` cover narrower scopes: listed `patient/*.rs`, it
+  may be granted `patient/Observation.rs`, or that with a query; never a scope of another
+  context, another type, or with a permission the listed one lacks.
+- **Users** are in the configuration file only, as Basic users are, and are not Basic
+  users: the password opens the login page, never the API or the dashboard. Copy the
+  hash `auth hash-password` prints (the lines it prints around it are a Basic user's).
+  `fhir_user` decides what a user can ever grant. A **patient user** (`Patient/<id>`)
+  grants `patient/` scopes that read and search, for their own record alone. A
+  **practitioner user** (`Practitioner/<id>`) grants `patient/` scopes for a patient
+  they pick at consent (the first 200 Patients by id are offered) and `user/` scopes,
+  which in sazare reach every patient. Nobody grants a `system/` scope.
+- **Consent** is shown at every authorization, each scope a checkbox, so a part can be
+  given; the token carries what was ticked, and `patient` for the patient picked.
+- **A code** lives 60 seconds and is used once; shown a second time it gets nothing.
+  **An access token** lives `auth.smart.token_ttl_secs` (300 by default) and can't be
+  taken back before it expires.
+- **Login** is held back by address as Basic logins are, and by user name: after a
+  failure the next attempt for that name is answered at once with a time to wait (1, 2,
+  4 … 60 seconds). Sessions and codes are in memory: a restart ends them, and a user
+  logs in again.
+- **The pages** hold no script, can't be framed, and post only to this server. They set
+  one cookie, the session's (`HttpOnly`, `SameSite=Lax`, `Secure` and the `__Host-`
+  prefix when the issuer is `https`), and every form carries a token of its session.
+- **Not with `apps.dir`**: a page served from `/apps/` would share an origin with the
+  login and consent pages, and sazare doesn't start with both. Serve the apps elsewhere.
+- **Over plain HTTP** it works when configured so (a trial on one machine, a proxy that
+  ends TLS in front), and says so at start when the issuer isn't a loopback address:
+  passwords, codes and tokens then cross the network as they are. SMART requires TLS.
+
 **Cross-origin requests (CORS)** are allowed from any origin, as FHIR clients in a
 browser (SMART apps) are served from elsewhere. CORS stops a page from reading an answer,
 not a request from being sent, and doesn't apply to a WebSocket at all (the page reads
-what comes back), so what a browser sends on its own matters: sazare sets no cookies, and
-a bearer token or an API key is sent only by a client that puts it in the header itself.
+what comes back), so what a browser sends on its own matters: the one cookie sazare sets
+is the authorization server's session (above), which acts only with the token its forms
+carry, and a bearer token or an API key is sent only by a client that puts it in the
+header itself.
 Basic credentials are the exception (a browser resends them once given), so a request
 with Basic credentials, whatever its method, a WebSocket (`/ws`) included, is refused
 (403) unless the browser marks it as from the dashboard's own origin (`Sec-Fetch-Site:
@@ -1076,7 +1150,7 @@ is included: run with `SAZARE_APPS_DIR=apps` and open `/apps/sample-patient-regi
 fhir-sazare/
   sazare-core/     # FHIR types, validation, search parameter parsing
   sazare-store/    # SQLite persistence (resources, search index, audit)
-  sazare-authz/    # What issues tokens: the SMART Backend Services token endpoint
+  sazare-authz/    # What issues tokens: the Backend Services token endpoint, the authorization flow
   sazare-server/   # Axum HTTP server, handlers, middleware
 ```
 

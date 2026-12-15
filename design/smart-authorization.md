@@ -750,6 +750,26 @@ them in the crate, each part with its tests and no way in from outside:
 4. The settings (§9) with what start refuses (`apps.dir` among it), the routes, the
    `Directory` the server implements, the well-known document's authorization endpoint,
    the rows of the table, the README, and Inferno's Standalone Launch in CI.
+   In two changes. **Done, the settings and the routes** (`sazare-server`'s
+   `authorization`): `auth.smart.authorization` (`enabled`, `apps`, `users`) with §9's
+   refusals and notes; `GET`/`POST /authorize`, its login and consent forms, its
+   stylesheet, and the code grant at `/token`; the well-known document with the
+   authorization endpoint, `authorization_code`, `S256` and the capabilities of what
+   is built (`launch-standalone`, `client-public`, `context-standalone-patient`,
+   `permission-patient`, `permission-user`, `authorize-post`). A flow test plays the
+   user by HTTP, and the pages were walked through in Firefox 162 (headless, driven by
+   Marionette): the stylesheet applied under the CSP, the cookie's attributes, the
+   session id changed at login, Allow ending at the app's `redirect_uri` with the code
+   and the state, Back not bringing the consent page again, and the page not shown in
+   another site's frame. **Not walked in Chromium** (none on the machine): the
+   `form-action` source for the redirect's origin, which Chromium and WebKit need and
+   Firefox doesn't, is held by a test of the header alone. What §9 has and this
+   doesn't yet: `launch_uri` (A5), `auth: asymmetric` (A3) and `refresh_token_days`
+   (A3) are not settings until what they are for exists. The `Directory` is the
+   server's own lookup, not a trait: the patients offered are the first 200 by id,
+   with no search and no pages, which a deployment with more needs before this is
+   done. STABILITY.md says the authorization server is not a promise yet.
+   Left: the rows of the table and Inferno's Standalone Launch in CI.
 
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings

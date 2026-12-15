@@ -1,0 +1,472 @@
+//! The authorization server's routes (design/smart-authorization.md, §5):
+//! `/authorize`, its login and consent forms, and the code's exchange at
+//! `/token`. What answers is `sazare-authz`; this module hands it the
+//! settings, the session's cookie and the patients of the store, and keeps
+//! the lockout of an address (shared with Basic logins and `/token`).
+//!
+//! Without `auth.smart.authorization.enabled` none of these routes exists
+//! (404).
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::{
+    body::Bytes,
+    extract::{ConnectInfo, RawQuery, State},
+    http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+};
+use sazare_authz::authorize::{self, App, Refusal};
+use sazare_authz::code::{code_location, CodeExchange, CodeRequest, Codes, Exchanged, Grant};
+use sazare_authz::consent::{self, Decision, Offer, PatientChoice};
+use sazare_authz::login::{Logins, Outcome, User};
+use sazare_authz::scopes::FhirUser;
+use sazare_authz::session::{self, Sessions};
+use sazare_authz::{oauth_error, pages};
+
+use crate::config::{AuthorizationSettings, ServerConfig};
+use crate::AppState;
+
+/// What the authorization server remembers while it runs: all in memory, so
+/// a restart ends every session and every code.
+#[derive(Default)]
+pub struct Authorization {
+    sessions: Sessions,
+    logins: Logins,
+    codes: Codes,
+}
+
+/// The patients a practitioner user is offered at consent, at most.
+const PATIENTS_OFFERED: usize = 200;
+
+/// The settings, when the authorization server is on.
+pub fn settings(config: &ServerConfig) -> Option<&AuthorizationSettings> {
+    config.auth.smart.as_ref()?.authorization.as_ref().filter(|a| a.enabled)
+}
+
+/// `<issuer>/authorize`: where an app sends the user. `None` when off.
+pub fn authorization_endpoint(config: &ServerConfig) -> Option<String> {
+    settings(config)?;
+    let issuer = config.auth.jwt.as_ref()?.issuer.as_deref()?;
+    Some(format!("{}/authorize", issuer.trim_end_matches('/')))
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Whether the browser reaches this server over TLS, by the issuer's URL
+/// (sazare's own `server.tls`, or a proxy's in front): what the cookie's
+/// `Secure` and `__Host-` go by.
+fn tls(config: &ServerConfig) -> bool {
+    config.auth.jwt.as_ref().and_then(|j| j.issuer.as_deref()).is_some_and(|i| i.starts_with("https://"))
+}
+
+fn not_here() -> Response {
+    let outcome = sazare_core::OperationOutcome::error(
+        sazare_core::operation_outcome::IssueType::NotFound,
+        "No authorization server here (auth.smart.authorization is not enabled)",
+    );
+    (StatusCode::NOT_FOUND, axum::Json(outcome)).into_response()
+}
+
+/// A page, with the headers every page has; `form_action` is the
+/// `redirect_uri` a consent page's forms end at, `cookie` a session to set.
+fn page(status: StatusCode, html: String, form_action: Option<&str>, cookie: Option<String>) -> Response {
+    let mut response = (status, html).into_response();
+    let headers = response.headers_mut();
+    for (name, value) in pages::headers(form_action) {
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            headers.insert(HeaderName::from_static(name), value);
+        }
+    }
+    if let Some(cookie) = cookie.and_then(|c| HeaderValue::from_str(&c).ok()) {
+        headers.insert(header::SET_COOKIE, cookie);
+    }
+    response
+}
+
+fn refused_page(status: StatusCode, text: &str) -> Response {
+    page(status, pages::message("This request can't go on", text), None, None)
+}
+
+/// To the app: `303 See Other`, so a post isn't sent again there.
+fn see_other(location: &str, cookie: Option<String>) -> Response {
+    let mut response = StatusCode::SEE_OTHER.into_response();
+    let headers = response.headers_mut();
+    match HeaderValue::from_str(location) {
+        Ok(location) => headers.insert(header::LOCATION, location),
+        Err(_) => return refused_page(StatusCode::BAD_REQUEST, "The app's address can't be used."),
+    };
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    if let Some(cookie) = cookie.and_then(|c| HeaderValue::from_str(&c).ok()) {
+        headers.insert(header::SET_COOKIE, cookie);
+    }
+    response
+}
+
+fn pairs(text: &[u8]) -> Option<Vec<(String, String)>> {
+    serde_urlencoded::from_bytes(text).ok()
+}
+
+/// The fields of a form post; `None` for a body that isn't a form.
+fn form(headers: &HeaderMap, body: &Bytes) -> Option<Vec<(String, String)>> {
+    let content_type = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
+    let media_type = content_type.split(';').next().unwrap_or("").trim();
+    media_type.eq_ignore_ascii_case("application/x-www-form-urlencoded").then(|| pairs(body)).flatten()
+}
+
+fn one<'a>(fields: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    let mut found = fields.iter().filter(|(n, _)| n == name).map(|(_, v)| v.as_str());
+    let value = found.next()?;
+    found.next().is_none().then_some(value)
+}
+
+fn session_id(config: &ServerConfig, headers: &HeaderMap) -> Option<String> {
+    // More than one Cookie header is read as one (RFC 6265: one is sent).
+    let all: Vec<&str> = headers.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).collect();
+    session::cookie_id(&all.join("; "), tls(config)).map(str::to_string)
+}
+
+fn apps(settings: &AuthorizationSettings) -> Vec<App<'_>> {
+    settings.apps.iter().map(|a| App { client_id: &a.client_id, redirect_uris: &a.redirect_uris }).collect()
+}
+
+/// What `user` is offered for `request`, and the app's name.
+fn offer_for(state: &AppState, settings: &AuthorizationSettings, request: &authorize::Request, user: &str) -> Option<(Offer, String, FhirUser)> {
+    let app = settings.apps.iter().find(|a| a.client_id == request.client_id)?;
+    let fhir_user = FhirUser::parse(&settings.users.iter().find(|u| u.username == user)?.fhir_user)?;
+    let offer = consent::offer(request, &app.allowed_scopes, &fhir_user, &patients(state, &fhir_user));
+    Some((offer, app.name.clone(), fhir_user))
+}
+
+/// The patients of the store, with a name to show: a patient user's own, or
+/// for a practitioner user the first [`PATIENTS_OFFERED`] by id.
+fn patients(state: &AppState, user: &FhirUser) -> Vec<PatientChoice> {
+    let ids = match user {
+        FhirUser::Patient(own) => vec![own.clone()],
+        FhirUser::Practitioner(_) => {
+            let mut ids = state.store.list_ids("Patient").unwrap_or_default();
+            ids.truncate(PATIENTS_OFFERED);
+            ids
+        }
+    };
+    ids.into_iter()
+        .map(|id| {
+            let resource = state.store.get("Patient", &id).ok().flatten().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+            PatientChoice { name: resource.as_ref().and_then(patient_name), id }
+        })
+        .collect()
+}
+
+/// A Patient's name as its first `name` gives it.
+fn patient_name(patient: &serde_json::Value) -> Option<String> {
+    let name = patient.get("name")?.get(0)?;
+    if let Some(text) = name.get("text").and_then(|t| t.as_str()).filter(|t| !t.trim().is_empty()) {
+        return Some(text.to_string());
+    }
+    let given = name.get("given").and_then(|g| g.as_array()).into_iter().flatten().filter_map(|g| g.as_str());
+    let parts: Vec<&str> = given.chain(name.get("family").and_then(|f| f.as_str())).collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+const LOGIN_PATH: &str = "/authorize/login";
+const CONSENT_PATH: &str = "/authorize/consent";
+
+#[allow(clippy::too_many_arguments)]
+fn consent_page(form_token: &str, request_id: &str, request: &authorize::Request, app: &str, user: &str, offer: &Offer, message: Option<&str>, cookie: Option<String>) -> Response {
+    if offer.scopes.is_empty() {
+        // Nothing of what is asked may be granted: said to the app, at once.
+        let refusal = Refusal::Redirect {
+            redirect_uri: request.redirect_uri.clone(),
+            error: "invalid_scope",
+            description: "none of the scopes asked for can be granted to this app by this user".into(),
+            state: Some(request.state.clone()),
+        };
+        return match refusal.location() {
+            Some(location) => see_other(&location, cookie),
+            None => refused_page(StatusCode::BAD_REQUEST, "The app's address can't be used."),
+        };
+    }
+    let html = pages::consent(CONSENT_PATH, form_token, request_id, app, user, offer, message);
+    page(StatusCode::OK, html, Some(&request.redirect_uri), cookie)
+}
+
+/// `GET` or `POST /authorize`: the request is checked, kept in the
+/// browser's session, and answered with the login page, or the consent page
+/// for a user already logged in.
+pub async fn authorize(State(state): State<Arc<AppState>>, RawQuery(query): RawQuery, headers: HeaderMap, method: axum::http::Method, body: Bytes) -> Response {
+    let config = &state.config;
+    let Some(settings) = settings(config) else { return not_here() };
+    let audience = config.auth.jwt.as_ref().and_then(|j| j.audience.as_deref()).unwrap_or("");
+    let Some(mut params) = pairs(query.unwrap_or_default().as_bytes()) else {
+        return refused_page(StatusCode::BAD_REQUEST, "The request's parameters can't be read.");
+    };
+    if method == axum::http::Method::POST {
+        match form(&headers, &body) {
+            Some(fields) => params.extend(fields),
+            None => return refused_page(StatusCode::BAD_REQUEST, "The request's form can't be read."),
+        }
+    }
+    let request = match authorize::check(&params, &apps(settings), audience) {
+        Ok(request) => request,
+        Err(Refusal::Page(text)) => return refused_page(StatusCode::BAD_REQUEST, &text),
+        Err(refusal) => {
+            return match refusal.location() {
+                Some(location) => see_other(&location, None),
+                None => refused_page(StatusCode::BAD_REQUEST, "The app's address can't be used."),
+            }
+        }
+    };
+    let authz = &state.authorization;
+    let now = now();
+    // The session the browser has, or a new one.
+    let existing = session_id(config, &headers).filter(|id| authz.sessions.view(id, now).is_some());
+    let (id, cookie) = match existing {
+        Some(id) => (id, None),
+        None => {
+            let id = authz.sessions.open(now);
+            let cookie = session::set_cookie(&id, tls(config));
+            (id, Some(cookie))
+        }
+    };
+    let (Some(view), Some(request_id)) = (authz.sessions.view(&id, now), authz.sessions.keep(&id, request.clone(), now)) else {
+        return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The session couldn't be kept; start again from the app.");
+    };
+    match &view.user {
+        None => page(StatusCode::OK, pages::login(LOGIN_PATH, &view.form_token, Some(&request_id), None), None, cookie),
+        Some(user) => match offer_for(&state, settings, &request, user) {
+            Some((offer, app, _)) => consent_page(&view.form_token, &request_id, &request, &app, user, &offer, None, cookie),
+            None => refused_page(StatusCode::BAD_REQUEST, "This user can't grant access any more; sign in again."),
+        },
+    }
+}
+
+/// A form of this server's: its session and its token, or why not.
+// Both arms are full HTTP responses by design.
+#[allow(clippy::result_large_err)]
+fn own_form(state: &AppState, headers: &HeaderMap, fields: &[(String, String)], now: u64) -> Result<(String, sazare_authz::session::View), Response> {
+    let stale = || refused_page(StatusCode::FORBIDDEN, "This page is out of date. Start again from the app.");
+    let id = session_id(&state.config, headers).ok_or_else(stale)?;
+    let token = one(fields, "form_token").ok_or_else(stale)?;
+    if !state.authorization.sessions.form_token_matches(&id, token, now) {
+        return Err(stale());
+    }
+    let view = state.authorization.sessions.view(&id, now).ok_or_else(stale)?;
+    Ok((id, view))
+}
+
+/// `POST /authorize/login`.
+pub async fn login(State(state): State<Arc<AppState>>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, body: Bytes) -> Response {
+    use crate::auth::failed_logins;
+    let config = &state.config;
+    let Some(settings) = settings(config) else { return not_here() };
+    let Some(fields) = form(&headers, &body) else {
+        return refused_page(StatusCode::BAD_REQUEST, "The form can't be read.");
+    };
+    let now = now();
+    let (id, view) = match own_form(&state, &headers, &fields, now) {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let request_id = one(&fields, "request").map(str::to_string);
+    let login_page = |status: StatusCode, message: &str| {
+        page(status, pages::login(LOGIN_PATH, &view.form_token, request_id.as_deref(), Some(message)), None, None)
+    };
+    let ip = addr.ip();
+    if failed_logins::is_locked(ip) {
+        return login_page(StatusCode::TOO_MANY_REQUESTS, "Too many failed attempts from this address. Try again later.");
+    }
+    let (Some(username), Some(password)) = (one(&fields, "username"), one(&fields, "password")) else {
+        return login_page(StatusCode::BAD_REQUEST, "Give a user and a password.");
+    };
+    // Argon2 is CPU work: off the async threads.
+    let outcome = {
+        let (state, username, password) = (state.clone(), username.to_string(), password.to_string());
+        tokio::task::spawn_blocking(move || {
+            let settings = self::settings(&state.config)?;
+            let users: Vec<User> =
+                settings.users.iter().map(|u| User { username: &u.username, password_hash: &u.password_hash, fhir_user: &u.fhir_user }).collect();
+            Some(match state.authorization.logins.attempt(&users, &username, &password, now) {
+                Outcome::In(user) => Ok(user.to_string()),
+                Outcome::Refused => Err(None),
+                Outcome::Wait(seconds) => Err(Some(seconds)),
+            })
+        })
+        .await
+        .ok()
+        .flatten()
+    };
+    let user = match outcome {
+        Some(Ok(user)) => user,
+        Some(Err(Some(seconds))) => {
+            let mut response = login_page(StatusCode::TOO_MANY_REQUESTS, &format!("Too soon after a failed attempt. Try again in {seconds} seconds."));
+            response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+            return response;
+        }
+        Some(Err(None)) => {
+            failed_logins::record(ip);
+            crate::audit::log_auth_attempt(&ip.to_string(), None, false);
+            return login_page(StatusCode::UNAUTHORIZED, "That user and password don't match.");
+        }
+        None => return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The login couldn't be checked."),
+    };
+    crate::audit::log_auth_attempt(&ip.to_string(), Some(&user), true);
+    // A new session id, with what the old one kept; the old one is gone.
+    let Some(new_id) = state.authorization.sessions.login(&id, &user, now) else {
+        return refused_page(StatusCode::FORBIDDEN, "This page is out of date. Start again from the app.");
+    };
+    let cookie = Some(session::set_cookie(&new_id, tls(config)));
+    let Some(view) = state.authorization.sessions.view(&new_id, now) else {
+        return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The session couldn't be kept; start again from the app.");
+    };
+    let kept = request_id.as_deref().and_then(|rid| state.authorization.sessions.request(&new_id, rid, now).map(|r| (rid, r)));
+    let Some((request_id, request)) = kept else {
+        return page(StatusCode::OK, pages::message("Signed in", "Go back to the app and start again from there."), None, cookie);
+    };
+    match offer_for(&state, settings, &request, &user) {
+        Some((offer, app, _)) => consent_page(&view.form_token, request_id, &request, &app, &user, &offer, None, cookie),
+        None => refused_page(StatusCode::BAD_REQUEST, "This user can't grant access."),
+    }
+}
+
+/// `POST /authorize/consent`.
+pub async fn consent(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    let config = &state.config;
+    let Some(settings) = settings(config) else { return not_here() };
+    let Some(fields) = form(&headers, &body) else {
+        return refused_page(StatusCode::BAD_REQUEST, "The form can't be read.");
+    };
+    let now = now();
+    let (id, view) = match own_form(&state, &headers, &fields, now) {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let sessions = &state.authorization.sessions;
+    let Some(user) = view.user.clone() else {
+        return refused_page(StatusCode::FORBIDDEN, "Nobody is signed in. Start again from the app.");
+    };
+    let gone = || refused_page(StatusCode::BAD_REQUEST, "This request is no longer waiting. Start again from the app.");
+    let Some(request_id) = one(&fields, "request") else { return gone() };
+    let Some(request) = sessions.request(&id, request_id, now) else { return gone() };
+    let Some((offer, app, fhir_user)) = offer_for(&state, settings, &request, &user) else {
+        return refused_page(StatusCode::BAD_REQUEST, "This user can't grant access.");
+    };
+    let back = |error: &'static str, description: &str| {
+        let refusal = Refusal::Redirect {
+            redirect_uri: request.redirect_uri.clone(),
+            error,
+            description: description.to_string(),
+            state: Some(request.state.clone()),
+        };
+        match refusal.location() {
+            Some(location) => see_other(&location, None),
+            None => refused_page(StatusCode::BAD_REQUEST, "The app's address can't be used."),
+        }
+    };
+    let ticked: Vec<String> = fields.iter().filter(|(n, _)| n == "scope").map(|(_, v)| v.clone()).collect();
+    let decision = match one(&fields, "decision") {
+        Some("allow") => consent::decide(&offer, &ticked, one(&fields, "patient")),
+        Some("deny") => Decision::Nothing,
+        _ => Decision::Tampered,
+    };
+    match decision {
+        Decision::PickAPatient => consent_page(&view.form_token, request_id, &request, &app, &user, &offer, Some("Choose the patient this is for."), None),
+        Decision::Tampered => {
+            sessions.take_request(&id, request_id, now);
+            tracing::warn!(user = %user, client_id = %request.client_id, "Audit: a consent form held what wasn't offered; refused");
+            refused_page(StatusCode::BAD_REQUEST, "The form held something that wasn't offered. Start again from the app.")
+        }
+        Decision::Nothing => {
+            sessions.take_request(&id, request_id, now);
+            tracing::info!(user = %user, client_id = %request.client_id, "Audit: access denied at consent");
+            back("access_denied", "the user did not grant access")
+        }
+        Decision::Granted { scopes, patient } => {
+            // Consented to once.
+            if sessions.take_request(&id, request_id, now).is_none() {
+                return gone();
+            }
+            let fhir_user = match fhir_user {
+                FhirUser::Patient(id) => format!("Patient/{id}"),
+                FhirUser::Practitioner(id) => format!("Practitioner/{id}"),
+            };
+            let grant = Grant {
+                id: session::random_id(),
+                client_id: request.client_id.clone(),
+                redirect_uri: request.redirect_uri.clone(),
+                code_challenge: request.code_challenge.clone(),
+                user: user.clone(),
+                fhir_user,
+                scopes,
+                patient,
+            };
+            tracing::info!(
+                user = %user, client_id = %grant.client_id, grant = %grant.id, scope = %grant.scopes.join(" "),
+                patient = grant.patient.as_deref().unwrap_or(""), "Audit: access granted at consent"
+            );
+            let code = state.authorization.codes.issue(grant, now);
+            match code_location(&request.redirect_uri, &code, &request.state) {
+                Some(location) => see_other(&location, None),
+                None => refused_page(StatusCode::BAD_REQUEST, "The app's address can't be used."),
+            }
+        }
+    }
+}
+
+/// `GET /authorize/style.css`.
+pub async fn style(State(state): State<Arc<AppState>>) -> Response {
+    if settings(&state.config).is_none() {
+        return not_here();
+    }
+    ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], pages::STYLE).into_response()
+}
+
+/// `POST /token` with `grant_type=authorization_code`: `None` when the
+/// authorization server is off (the token endpoint then answers as it
+/// always did).
+pub fn token_for_code(state: &AppState, fields: &[(String, String)]) -> Option<Response> {
+    let config = &state.config;
+    let settings = settings(config)?;
+    let jwt = config.auth.jwt.as_ref()?;
+    let (Some(secret), Some(issuer), Some(audience)) = (jwt.secret.as_deref(), jwt.issuer.as_deref(), jwt.audience.as_deref()) else {
+        return Some(oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the token endpoint is not configured"));
+    };
+    // A parameter twice is refused, as at /authorize (RFC 6749 §3.1).
+    let field = |name: &str| fields.iter().filter(|(n, _)| n == name).map(|(_, v)| v.clone()).collect::<Vec<_>>();
+    for name in ["code", "redirect_uri", "code_verifier", "client_id", "grant_type"] {
+        if field(name).len() > 1 {
+            return Some(oauth_error(StatusCode::BAD_REQUEST, "invalid_request", &format!("{name} is there more than once")));
+        }
+    }
+    let request = CodeRequest {
+        code: field("code").pop(),
+        redirect_uri: field("redirect_uri").pop(),
+        code_verifier: field("code_verifier").pop(),
+        client_id: field("client_id").pop(),
+    };
+    let public_apps: Vec<&str> = settings.apps.iter().map(|a| a.client_id.as_str()).collect();
+    let smart = config.auth.smart.as_ref()?;
+    let exchange = CodeExchange {
+        public_apps: &public_apps,
+        secret,
+        issuer,
+        audience,
+        token_ttl_secs: smart.token_ttl_secs,
+        codes: &state.authorization.codes,
+    };
+    let (response, outcome) = exchange.token(&request, now());
+    match outcome {
+        Exchanged::Issued(grant) => {
+            tracing::info!(user = %grant.user, client_id = %grant.client_id, grant = %grant.id, "Audit: access token issued for an authorization code");
+        }
+        Exchanged::Reused { grant_id } => {
+            // Nothing to revoke yet (no refresh token exists): the token
+            // made from the code lives to its end, and this says so.
+            tracing::warn!(grant = %grant_id, "Audit: an authorization code was shown a second time; its access token lives until it expires");
+        }
+        Exchanged::Refused => {}
+    }
+    Some(response)
+}
