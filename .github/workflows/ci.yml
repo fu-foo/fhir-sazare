@@ -13,7 +13,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked --all
+      # The rows of ci/smart_requirements.tsv answered `test <name>` stand on
+      # this run: each named test ran here and passed (one ignored, or left
+      # out by a feature, meets nothing).
+      - name: cargo test, and the requirements table's test rows against its results
+        run: |
+          set -o pipefail
+          cargo test --locked --all | tee "$RUNNER_TEMP/tests.txt"
+          python3 -I ci/smart_requirements.py check --tests "$RUNNER_TEMP/tests.txt"
       - run: cargo clippy --locked --all --all-targets -- -D warnings
       # Every official R4 example fits the R4 rules writes are checked with
       # (but for the ones listed with errors of their own).
