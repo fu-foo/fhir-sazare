@@ -7,6 +7,28 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 ## Unreleased
 
 ### Security
+- **A patient-scoped token could still write a resource naming another patient**, after
+  0.32.10. That fix held a `patient/` write to the fields sazare reads the compartment
+  from, written as `Patient/<id>`. It missed two things. A reference written as an
+  absolute URL (`https://<any base>/Patient/b`) wasn't read as a patient at all, while a
+  search by `b` finds it: with `patient/Provenance.c`, patient A's token created a
+  Provenance with targets `Patient/a` and `<base>/Patient/b`, and `Provenance?target=b`
+  returned it. And the fields are fewer than R4's Patient compartment has, and a
+  resource may name a patient anywhere: an Observation with patient A as subject and
+  patient B as performer, a Communication to B, an AllergyIntolerance recorded by B, an
+  extension, patient A's own `Patient.link`. Patient B's own patient-scoped reads never
+  showed these (they go by the same fields), a clinician's search by the element did.
+  Now **every reference to a Patient anywhere in the resource**, written relative or
+  absolute, with or without `/_history/<version>`, must be the token's patient, in what
+  is sent and in what is stored: otherwise 403. A reference that is a Patient and can't
+  be told which is refused too (a contained Patient, a conditional reference left
+  unresolved, a reference by identifier alone that doesn't say its `type` is something
+  else). Affected as before: servers taking tokens with `patient/` write scopes
+  (`auth.jwt`); `user/` and `system/` grants, API keys and Basic users are not. Since
+  0.1.0. Found by Opus's review of #238. The test of 0.32.10 looked through patient B's
+  token and couldn't see it; a new one looks with the operator's key, by the id and by
+  the reference, after each way to write, and fails on 0.32.10's rule for every case
+  but one.
 - **A client assertion could be used again after a restart.** `/token` (SMART Backend
   Services) takes a client's signed assertion once: it remembers the `jti`s taken, in
   memory. A restart forgot them, so an assertion already taken was taken again after
@@ -28,6 +50,14 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   the one above.
 
 ### Behavior changes
+- **A patient-scoped write of a resource that names another patient anywhere is a 403**
+  (Security, above), and so is one with a reference by identifier alone and no `type`,
+  or to a contained Patient: they were stored.
+- **A Bundle entry that would change or delete a resource shared with another patient
+  refuses the Bundle (403)**, as the same request alone answers since 0.32.10. A batch
+  entry answered 404 (a PUT) or 204 (a DELETE, deleting nothing) and a transaction 404,
+  as if the resource weren't there, while the token can read it. Nothing was changed or
+  deleted either way. Found by Gemini's review.
 - **For five minutes after a start, `/token` refuses an assertion that expires within
   five minutes of the start** (Security, above): 400 `invalid_client`, saying why, with
   `Retry-After`; not counted towards the lockout. A client whose assertions live the
@@ -63,14 +93,17 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `patient/` grant writes had to be in its patient's compartment, and one field naming
   that patient was enough. Types that name patients in several places or in a list
   (Provenance.target, Task.for and .owner, Coverage.beneficiary and .subscriber, Person's
-  links) could name another patient too: with `patient/Provenance.c`, patient A's token
+  links, Account.subject (added in NEXT; the fix covered it, the note left it out))
+  could name another patient too: with `patient/Provenance.c`, patient A's token
   created a Provenance with targets A and B, which then appeared in B's reads, searches
   and `$everything`; an update did the same, and A's token could change or delete a
   resource shared with B. By every way to write (create, update, patch, the conditional
   forms, batch and transaction entries). Now a `patient/` grant writes only a resource
   that is in its patient's compartment and no other's, the content sent and the one
   stored both: otherwise 403 ("… in another patient's compartment too"), noted in the
-  audit log. Reading is as before (a resource in the patient's compartment is theirs to
+  audit log (narrowed in NEXT: a Bundle entry on a stored one answered 404 or 204, and
+  the rule missed absolute URLs and elements outside the compartment's fields; see the
+  next version). Reading is as before (a resource in the patient's compartment is theirs to
   read, shared or not). Tokens with such write scopes come from an identity provider
   (`auth.jwt`); `user/` and `system/` grants, API keys and Basic users are not affected.
   Since 0.1.0 for Task, 0.6.1 for the others. Found by Opus's review of the SMART
