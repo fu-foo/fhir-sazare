@@ -795,9 +795,9 @@ them in the crate, each part with its tests and no way in from outside:
    token refresh tests (6) are skipped for want of an `id_token` and a refresh token,
    each listed with the input it didn't get, until A4 and A3. With the authorization
    server on in that job, the Backend Services group's discovery test that asked for
-   an authorization endpoint passes too: all ten. Not run yet: the US Core suite's own
-   launches (its granular groups begin with one, and CI still makes their tokens), and
-   the FHIR API group with a launch's token. **Done, the walk through a browser as a
+   an authorization endpoint passes too: all ten. Not run then: the US Core suite's own
+   launches (its granular groups begin with one, and CI made their tokens), and
+   the FHIR API group with a launch's token (below). **Done, the walk through a browser as a
    CI job** (`authorization-browser`): Firefox 161 and Chrome 158 on the runner, 19
    checks each. Shown to fail: with the app's origin taken out of the consent page's
    `form-action`, Firefox passed all 19 and Chrome failed six, its browser left on
@@ -805,7 +805,25 @@ them in the crate, each part with its tests and no way in from outside:
    test of the header alone); a cookie without `HttpOnly`, `style-src 'none'`, and
    the two framing headers taken out together each failed their checks in Firefox
    (either framing header alone still stops the frame: the walk shows the frame
-   refused, the unit test that each is sent). Left: the US Core suite's launches.
+   refused, the unit test that each is sent). **Done, the US Core suite's own
+   launches** (the tokens job; CI makes no token any more): the suite's Standalone
+   Launch for SMART 2.0, asking for the kit's resource-level scopes
+   (`patient/Type.rs` for each type), then the FHIR API group with that launch's
+   token, a patient's where it was a `user/*.rs` one CI signed: all 544 pass. Then
+   each granular group's launch for its four scopes, the kit's test that they were
+   granted, and its FHIR API part with the launch's token: 19 and 19 pass. Left out
+   of what is asked: `openid`, `fhirUser` and `offline_access`, which the kit asks
+   for by default and sazare doesn't grant until A4 and A3; so each launch's OpenID
+   Connect (7) and refresh (3) tests are skipped, each listed. One test fails and is
+   listed with its reason: US Core's test of the well-known document
+   (`us_core_smart_well_known_capabilities`), which finds a FHIR resource scope in
+   `scopes_supported` and then no `introspection_endpoint` (A6). It is the test
+   Inferno has for row #168 (and #167, #171, #173): until A6 it can't say that row
+   is met, and what it reads of `scopes_supported` is only that one resource scope
+   is there. A launch's token lives fifteen minutes in that job
+   (`auth.smart.token_ttl_secs`), the FHIR API group being run with one token and
+   no refresh token to get another (A3). Not run: the kit's EHR launches (A5), and
+   the suite's SMART 2.2 option's launches (the SMART kit's own STU2.2 group is).
 
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
