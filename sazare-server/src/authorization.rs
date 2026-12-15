@@ -1,6 +1,7 @@
 //! The authorization server's routes (design/smart-authorization.md, §5):
-//! `/authorize`, its login and consent forms, and at `/token` the code's
-//! exchange and the refresh. What answers is `sazare-authz`; this module hands it the
+//! `/authorize`, its login and consent forms, at `/token` the code's
+//! exchange and the refresh, and what ends a grant: `/revoke` for its app,
+//! `/authorize/grants` (a page) for its user, `/authorize/logout`. What answers is `sazare-authz`; this module hands it the
 //! settings, the session's cookie and the patients of the store, and keeps
 //! the lockout of an address (shared with Basic logins and `/token`).
 //!
@@ -218,6 +219,8 @@ fn patient_name(patient: &serde_json::Value) -> Option<String> {
 
 const LOGIN_PATH: &str = "/authorize/login";
 const CONSENT_PATH: &str = "/authorize/consent";
+const GRANTS_PATH: &str = "/authorize/grants";
+const LOGOUT_PATH: &str = "/authorize/logout";
 
 #[allow(clippy::too_many_arguments)]
 fn consent_page(form_token: &str, request_id: &str, request: &authorize::Request, app: &str, user: &str, offer: &Offer, message: Option<&str>, cookie: Option<String>) -> Response {
@@ -367,8 +370,9 @@ pub async fn login(State(state): State<Arc<AppState>>, ConnectInfo(addr): Connec
         return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The session couldn't be kept; start again from the app.");
     };
     let kept = request_id.as_deref().and_then(|rid| state.authorization.sessions.request(&new_id, rid, now).map(|r| (rid, r)));
+    // A login that no app asked for is one for the user's own page.
     let Some((request_id, request)) = kept else {
-        return page(StatusCode::OK, pages::message("Signed in", "Go back to the app and start again from there."), None, cookie);
+        return see_other(GRANTS_PATH, cookie);
     };
     match offer_for(&state, settings, &request, &user) {
         Some((offer, app, _)) => consent_page(&view.form_token, request_id, &request, &app, &user, &offer, None, cookie),
@@ -461,6 +465,138 @@ pub async fn consent(State(state): State<Arc<AppState>>, headers: HeaderMap, bod
     }
 }
 
+/// `GET /authorize/grants`: the user's page of the access they have given
+/// that is still live. Nobody signed in: the login page, which comes back
+/// here.
+pub async fn grants_page(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    let config = &state.config;
+    let Some(settings) = settings(config) else { return not_here() };
+    let authz = &state.authorization;
+    let now = now();
+    let existing = session_id(config, &headers).filter(|id| authz.sessions.view(id, now).is_some());
+    let (id, cookie) = match existing {
+        Some(id) => (id, None),
+        None => {
+            let id = authz.sessions.open(now);
+            let cookie = session::set_cookie(&id, tls(config));
+            (id, Some(cookie))
+        }
+    };
+    let Some(view) = authz.sessions.view(&id, now) else {
+        return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The session couldn't be kept; try again.");
+    };
+    match &view.user {
+        None => page(StatusCode::OK, pages::login(LOGIN_PATH, &view.form_token, None, None), None, cookie),
+        Some(user) => grants_of(&state, settings, &view.form_token, user, None, StatusCode::OK),
+    }
+}
+
+fn grants_of(state: &AppState, settings: &AuthorizationSettings, form_token: &str, user: &str, message: Option<&str>, status: StatusCode) -> Response {
+    let now = now();
+    let Ok(kept) = state.authorization.grants.of_user(user, now) else {
+        return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The access you have given couldn't be read.");
+    };
+    let rows: Vec<pages::GrantRow> = kept
+        .into_iter()
+        .map(|g| pages::GrantRow {
+            app_name: settings.apps.iter().find(|a| a.client_id == g.client_id).map_or_else(|| g.client_id.clone(), |a| a.name.clone()),
+            may: g.scopes.iter().map(|s| consent::describe(s)).collect(),
+            id: g.id,
+            patient: g.patient,
+            given: g.created,
+            ends: g.expires,
+            with_the_session: g.kind == grants::Kind::Online,
+        })
+        .collect();
+    page(status, pages::grants(GRANTS_PATH, LOGOUT_PATH, form_token, user, &rows, message), None, None)
+}
+
+/// `POST /authorize/grants`: the user ends one of their grants.
+pub async fn end_grant(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    let Some(settings) = settings(&state.config) else { return not_here() };
+    let Some(fields) = form(&headers, &body) else {
+        return refused_page(StatusCode::BAD_REQUEST, "The form can't be read.");
+    };
+    let now = now();
+    let (_, view) = match own_form(&state, &headers, &fields, now) {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let Some(user) = view.user.clone() else {
+        return refused_page(StatusCode::FORBIDDEN, "Nobody is signed in.");
+    };
+    let Some(grant_id) = one(&fields, "grant") else {
+        return grants_of(&state, settings, &view.form_token, &user, Some("Nothing was chosen to end."), StatusCode::BAD_REQUEST);
+    };
+    match state.authorization.grants.revoke_of_user(grant_id, &user, now) {
+        Ok(true) => {
+            tracing::info!(user = %user, grant = %grant_id, "Audit: grant revoked by its user");
+            // To the page by GET, so a reload doesn't post again.
+            see_other(GRANTS_PATH, None)
+        }
+        // Not this user's, ended already, or never there: one answer.
+        Ok(false) => grants_of(&state, settings, &view.form_token, &user, Some("That access is not there to end; it may have ended already."), StatusCode::NOT_FOUND),
+        Err(_) => refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The access couldn't be ended. Try again."),
+    }
+}
+
+/// `POST /authorize/logout`: the session ends, and with it the grants that
+/// were for as long as it lasted (`online_access`).
+pub async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    let config = &state.config;
+    if settings(config).is_none() {
+        return not_here();
+    }
+    let Some(fields) = form(&headers, &body) else {
+        return refused_page(StatusCode::BAD_REQUEST, "The form can't be read.");
+    };
+    let now = now();
+    let (id, view) = match own_form(&state, &headers, &fields, now) {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    // The grants first: a session gone with its grants left would leave
+    // them to their eighth hour.
+    let ended = match state.authorization.grants.end_session(grants::session_mark(&id), now) {
+        Ok(ended) => ended,
+        Err(_) => return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "Signing out couldn't be finished. Try again."),
+    };
+    state.authorization.sessions.logout(&id);
+    for grant in &ended {
+        tracing::info!(user = view.user.as_deref().unwrap_or(""), grant = %grant, "Audit: grant ended with its session (signed out)");
+    }
+    let cookie = session::clear_cookie(tls(config));
+    page(StatusCode::OK, pages::message("Signed out", "Access given for as long as you stayed signed in has ended with it."), None, Some(cookie))
+}
+
+/// `POST /revoke` (RFC 7009): an app gives its refresh token up. The app
+/// authenticates as at `/token`.
+pub async fn revoke(State(state): State<Arc<AppState>>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, body: Bytes) -> Response {
+    use crate::auth::failed_logins;
+    let config = &state.config;
+    let Some(settings) = settings(config) else { return not_here() };
+    let ip = addr.ip();
+    if failed_logins::is_locked(ip) {
+        return oauth_error(StatusCode::TOO_MANY_REQUESTS, "invalid_client", "Too many failed attempts; try again later");
+    }
+    let Some(fields) = form(&headers, &body) else {
+        return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "the body is not a form (application/x-www-form-urlencoded)");
+    };
+    let response = with_exchange(&state, settings, &fields, |exchange, app, field| {
+        let (response, ended) = exchange.revoke(field("token").as_deref(), app, now());
+        if let Some(grant_id) = ended {
+            tracing::info!(client_id = %app.client_id, grant = %grant_id, "Audit: grant revoked by its app");
+        }
+        response
+    })
+    .await;
+    // Counted as `/token` counts them.
+    if sazare_authz::is_failed_attempt(&response) {
+        failed_logins::record(ip);
+    }
+    response
+}
+
 /// `GET /authorize/style.css`.
 pub async fn style(State(state): State<Arc<AppState>>) -> Response {
     if settings(&state.config).is_none() {
@@ -469,29 +605,34 @@ pub async fn style(State(state): State<Arc<AppState>>) -> Response {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], pages::STYLE).into_response()
 }
 
-/// `POST /token` with `grant_type=authorization_code` or `refresh_token`
-/// (`refresh`): `None` when the authorization server is off (the token
-/// endpoint then answers as it always did).
-pub async fn token_for_code(state: &AppState, fields: &[(String, String)], refresh: bool) -> Option<Response> {
+/// What `/token` and `/revoke` share: no parameter twice, the exchange made
+/// of the settings, and the app known for who it is; then `then`, with the
+/// exchange, the app, and a reader of the form's fields.
+async fn with_exchange(
+    state: &AppState,
+    settings: &AuthorizationSettings,
+    fields: &[(String, String)],
+    then: impl FnOnce(&CodeExchange<'_>, &sazare_authz::code::AppClient, &dyn Fn(&str) -> Option<String>) -> Response,
+) -> Response {
     let config = &state.config;
-    let settings = settings(config)?;
-    let jwt = config.auth.jwt.as_ref()?;
-    let (Some(secret), Some(issuer), Some(audience)) = (jwt.secret.as_deref(), jwt.issuer.as_deref(), jwt.audience.as_deref()) else {
-        return Some(oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the token endpoint is not configured"));
+    let jwt = config.auth.jwt.as_ref();
+    let (Some(secret), Some(issuer), Some(audience), Some(smart)) = (
+        jwt.and_then(|j| j.secret.as_deref()),
+        jwt.and_then(|j| j.issuer.as_deref()),
+        jwt.and_then(|j| j.audience.as_deref()),
+        config.auth.smart.as_ref(),
+    ) else {
+        return oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the token endpoint is not configured");
     };
     // A parameter twice is refused, as at /authorize (RFC 6749 §3.1).
-    let field = |name: &str| fields.iter().filter(|(n, _)| n == name).map(|(_, v)| v.clone()).collect::<Vec<_>>();
-    for name in ["code", "redirect_uri", "code_verifier", "client_id", "grant_type", "refresh_token", "scope", "client_assertion", "client_assertion_type"] {
-        if field(name).len() > 1 {
-            return Some(oauth_error(StatusCode::BAD_REQUEST, "invalid_request", &format!("{name} is there more than once")));
+    let all = |name: &str| fields.iter().filter(|(n, _)| n == name).map(|(_, v)| v.clone()).collect::<Vec<_>>();
+    for name in ["code", "redirect_uri", "code_verifier", "client_id", "grant_type", "refresh_token", "scope", "client_assertion", "client_assertion_type", "token", "token_type_hint"] {
+        if all(name).len() > 1 {
+            return oauth_error(StatusCode::BAD_REQUEST, "invalid_request", &format!("{name} is there more than once"));
         }
     }
+    let field = |name: &str| all(name).pop();
     let offline_secs = settings.refresh_token_days.unwrap_or(REFRESH_TOKEN_DAYS_DEFAULT) * 86_400;
-    let request = CodeRequest {
-        code: field("code").pop(),
-        redirect_uri: field("redirect_uri").pop(),
-        code_verifier: field("code_verifier").pop(),
-    };
     let public_apps: Vec<&str> = settings.apps.iter().filter(|a| a.auth == AppAuthentication::Public).map(|a| a.client_id.as_str()).collect();
     // The apps that sign their requests, with their keys: checked as a
     // backend client's assertion is, with the same memory of those taken.
@@ -501,7 +642,6 @@ pub async fn token_for_code(state: &AppState, fields: &[(String, String)], refre
         .filter(|a| a.auth == AppAuthentication::Asymmetric)
         .map(|a| sazare_authz::Client { client_id: &a.client_id, jwks_url: a.jwks_url.as_deref(), jwks: a.jwks.as_ref(), allowed_scopes: &a.allowed_scopes })
         .collect();
-    let smart = config.auth.smart.as_ref()?;
     let urls = sazare_authz::Urls { token_endpoint: smart.token_endpoint.as_deref(), issuer: Some(issuer) };
     let exchange = CodeExchange {
         public_apps: &public_apps,
@@ -514,38 +654,52 @@ pub async fn token_for_code(state: &AppState, fields: &[(String, String)], refre
         grants: &state.authorization.grants,
         offline_secs,
     };
-    let app = match exchange.app(field("client_id").pop().as_deref(), field("client_assertion_type").pop().as_deref(), field("client_assertion").pop().as_deref()).await {
+    let app = match exchange.app(field("client_id").as_deref(), field("client_assertion_type").as_deref(), field("client_assertion").as_deref()).await {
         Ok(app) => app,
-        Err(refusal) => return Some(refusal),
+        Err(refusal) => return refusal,
     };
-    if refresh {
-        let request = RefreshRequest { refresh_token: field("refresh_token").pop(), scope: field("scope").pop() };
-        let (response, outcome) = exchange.refresh(&request, &app, now());
-        match outcome {
-            Refreshed::Issued { grant_id, user, client_id } => {
-                tracing::info!(user = %user, client_id = %client_id, grant = %grant_id, "Audit: access token issued for a refresh token");
+    then(&exchange, &app, &field)
+}
+
+/// `POST /token` with `grant_type=authorization_code` or `refresh_token`
+/// (`refresh`): `None` when the authorization server is off (the token
+/// endpoint then answers as it always did).
+pub async fn token_for_code(state: &AppState, fields: &[(String, String)], refresh: bool) -> Option<Response> {
+    let settings = settings(&state.config)?;
+    Some(
+        with_exchange(state, settings, fields, |exchange, app, field| {
+            if refresh {
+                let request = RefreshRequest { refresh_token: field("refresh_token"), scope: field("scope") };
+                let (response, outcome) = exchange.refresh(&request, app, now());
+                match outcome {
+                    Refreshed::Issued { grant_id, user, client_id } => {
+                        tracing::info!(user = %user, client_id = %client_id, grant = %grant_id, "Audit: access token issued for a refresh token");
+                    }
+                    Refreshed::Reused { grant_id } => {
+                        tracing::warn!(grant = %grant_id, "Audit: a refresh token was shown a second time; its grant is revoked");
+                    }
+                    Refreshed::Refused => {}
+                }
+                return response;
             }
-            Refreshed::Reused { grant_id } => {
-                tracing::warn!(grant = %grant_id, "Audit: a refresh token was shown a second time; its grant is revoked");
+            let request = CodeRequest { code: field("code"), redirect_uri: field("redirect_uri"), code_verifier: field("code_verifier") };
+            let (response, outcome) = exchange.token(&request, app, now());
+            match outcome {
+                Exchanged::Issued(grant) => {
+                    tracing::info!(user = %grant.user, client_id = %grant.client_id, grant = %grant.id, "Audit: access token issued for an authorization code");
+                }
+                Exchanged::Reused { grant_id, revoked: true } => {
+                    tracing::warn!(grant = %grant_id, "Audit: an authorization code was shown a second time; its grant is revoked, and its access token lives until it expires");
+                }
+                Exchanged::Reused { grant_id, revoked: false } => {
+                    // No refresh token was given for it, so nothing is kept to
+                    // revoke: the token made from the code lives to its end.
+                    tracing::warn!(grant = %grant_id, "Audit: an authorization code was shown a second time; its access token lives until it expires");
+                }
+                Exchanged::Refused => {}
             }
-            Refreshed::Refused => {}
-        }
-        return Some(response);
-    }
-    let (response, outcome) = exchange.token(&request, &app, now());
-    match outcome {
-        Exchanged::Issued(grant) => {
-            tracing::info!(user = %grant.user, client_id = %grant.client_id, grant = %grant.id, "Audit: access token issued for an authorization code");
-        }
-        Exchanged::Reused { grant_id, revoked: true } => {
-            tracing::warn!(grant = %grant_id, "Audit: an authorization code was shown a second time; its grant is revoked, and its access token lives until it expires");
-        }
-        Exchanged::Reused { grant_id, revoked: false } => {
-            // No refresh token was given for it, so nothing is kept to
-            // revoke: the token made from the code lives to its end.
-            tracing::warn!(grant = %grant_id, "Audit: an authorization code was shown a second time; its access token lives until it expires");
-        }
-        Exchanged::Refused => {}
-    }
-    Some(response)
+            response
+        })
+        .await,
+    )
 }

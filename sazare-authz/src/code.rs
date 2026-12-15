@@ -379,6 +379,27 @@ impl CodeExchange<'_> {
         }
     }
 
+    /// `POST /revoke` (RFC 7009), for the app `app`: its refresh token given
+    /// up, and the grant with it. The answer is 200 for a token that is the
+    /// app's and for one that isn't a token of anyone's (the app has nothing
+    /// to do either way); the grant's id when one ended by this. An access
+    /// token is not revoked by anything (it lives to its end): saying 200
+    /// to one would say it was, so it is refused as a kind not revoked here.
+    pub fn revoke(&self, token: Option<&str>, app: &AppClient, now: u64) -> (Response, Option<String>) {
+        let Some(token) = token.filter(|t| !t.is_empty()) else {
+            return (no_store(oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "token is required")), None);
+        };
+        // What this server signs has two dots; a refresh token has none.
+        if token.matches('.').count() == 2 {
+            let description = "an access token can't be revoked: it ends when it expires. Give the refresh token up to end the grant";
+            return (no_store(oauth_error(StatusCode::BAD_REQUEST, "unsupported_token_type", description)), None);
+        }
+        match self.grants.revoke_by_token(token, &app.client_id, now) {
+            Ok(grant_id) => (no_store(StatusCode::OK.into_response()), grant_id),
+            Err(_) => (no_store(oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the grant could not be revoked")), None),
+        }
+    }
+
     /// The token response: an access token signed here, what it carries
     /// said beside it, and the refresh token when there is one. `None` when
     /// the token can't be signed.

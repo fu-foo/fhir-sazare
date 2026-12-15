@@ -19,6 +19,8 @@ plays the user by plain HTTP; what that can't show is checked here:
     lets the redirect after the post through), the state as it was sent;
   - the code is exchanged, and the token reads the patient picked and no other;
   - Back doesn't decide the same request twice;
+  - the user's page of grants lists the one given, ends it by its button
+    (its refresh token is refused after), and signs out;
   - the pages are not shown in a frame of another site (two headers say so,
     frame-ancestors and X-Frame-Options, and either alone stops it: the walk
     shows the frame refused, a test of the headers shows each is sent).
@@ -175,7 +177,7 @@ def main():
             "smart": {"authorization": {
                 "enabled": True,
                 "apps": [{"client_id": "growth-chart", "name": "Growth Chart", "redirect_uris": [callback],
-                          "allowed_scopes": ["launch/patient", "patient/*.rs", "user/Practitioner.rs"]}],
+                          "allowed_scopes": ["launch/patient", "patient/*.rs", "user/Practitioner.rs", "offline_access"]}],
                 "users": [{"username": "drsmith", "password_hash": hashed("drsmith"), "fhir_user": "Practitioner/smith"},
                           {"username": "amy", "password_hash": hashed("amy"), "fhir_user": "Patient/a"}],
             }},
@@ -226,7 +228,7 @@ def main():
         driver = Driver(f"http://127.0.0.1:{driver_port}", browser)
         query = urllib.parse.urlencode({
             "response_type": "code", "client_id": "growth-chart", "redirect_uri": callback,
-            "scope": "launch/patient patient/Observation.rs user/Practitioner.rs", "state": STATE, "aud": base,
+            "scope": "launch/patient patient/Observation.rs user/Practitioner.rs offline_access", "state": STATE, "aud": base,
             "code_challenge": CHALLENGE, "code_challenge_method": "S256"})
         authorize = f"{base}/authorize?{query}"
 
@@ -263,7 +265,7 @@ def main():
         check("the patients are offered by name, markup in a name shown as text",
               "Amy Shaw (a)" in labels and "Bob <Lee> (b)" in labels, str(labels))
         ticked = driver.js("return Array.from(document.querySelectorAll('input[name=scope]')).filter(i => i.checked).length")
-        check("the three scopes asked for are offered, ticked", ticked == 3, str(ticked))
+        check("the four scopes asked for are offered, ticked", ticked == 4, str(ticked))
         decided = driver.js(REQUEST)
 
         driver.click("input[name=scope][value='user/Practitioner.rs']")
@@ -286,9 +288,10 @@ def main():
             token = json.load(urllib.request.urlopen(urllib.request.Request(f"{base}/token", data=form), timeout=30))
         except urllib.error.HTTPError as e:
             token = {"error": e.code, "body": e.read().decode(errors="replace")[:200]}
-        check("the code is exchanged for a token: the patient picked, the two scopes left ticked",
-              token.get("patient") == "a" and token.get("scope") == "launch/patient patient/Observation.rs" and token.get("token_type") == "Bearer",
-              str({k: v for k, v in token.items() if k != "access_token"}))
+        check("the code is exchanged for a token: the patient picked, the three scopes left ticked, a refresh token",
+              token.get("patient") == "a" and token.get("scope") == "launch/patient patient/Observation.rs offline_access"
+              and token.get("token_type") == "Bearer" and bool(token.get("refresh_token")),
+              str({k: v for k, v in token.items() if k not in ("access_token", "refresh_token")}))
 
         def read(path):
             try:
@@ -327,6 +330,38 @@ def main():
         inside = "" if error is not None else (driver.ask("POST", "/execute/sync", {"script": "return document.body ? document.body.innerHTML : ''", "args": []})[0] or "")
         check("the page is not shown in a frame of another site (frame-ancestors 'none', X-Frame-Options)",
               "Sign in" not in inside and "asks for access" not in inside, inside[:120])
+
+        # The user's own page: the grant just given, ended by its button.
+        def refreshed():
+            form = urllib.parse.urlencode({"grant_type": "refresh_token", "refresh_token": token.get("refresh_token", ""), "client_id": "growth-chart"}).encode()
+            try:
+                return json.load(urllib.request.urlopen(urllib.request.Request(f"{base}/token", data=form), timeout=30))
+            except urllib.error.HTTPError as e:
+                return {"error": e.code}
+
+        driver.do("POST", "/frame", {"id": None})
+        driver.go(f"{base}/authorize/grants")
+        heading = driver.js(HEADING)
+        check("the user's page of grants is shown to the user still signed in", heading == "Access you have given", heading)
+        width = driver.js("return getComputedStyle(document.body).maxWidth")
+        check("styled under the CSP, with no script", width == "448px" and driver.js("return document.scripts.length") == 0, width)
+        listed = driver.js("return Array.from(document.querySelectorAll('form.grant')).map(f => f.querySelector('h2').textContent + ' / ' + f.textContent.includes('For the patient a.'))")
+        check("it lists the grant given, by the app's name and its patient", listed == ["Growth Chart / True"] or listed == ["Growth Chart / true"], str(listed))
+        again = refreshed()
+        token["refresh_token"] = again.get("refresh_token", "")
+        check("the grant's refresh token gets the next access token", bool(again.get("access_token")), str(again.get("error")))
+        driver.click("form.grant button[type=submit]")
+        driver.until("return document.querySelectorAll('form.grant').length === 0 && !!document.querySelector('h1')")
+        left = driver.js("return document.querySelectorAll('form.grant').length")
+        check("End this access ends it: the page lists none (the redirect after the post is let through)",
+              left == 0 and driver.js(HEADING) == "Access you have given" and driver.url().endswith("/authorize/grants"), f"{left} at {driver.url()}")
+        check("and its refresh token is refused", refreshed().get("error") == 400)
+        driver.click("button[type=submit]")
+        driver.until("return ((document.querySelector('h1') || {}).textContent || '') === 'Signed out'")
+        check("Sign out ends the session: the cookie is gone", driver.js(HEADING) == "Signed out" and driver.cookie("sazare-authz") == [],
+              str([c["name"] for c in driver.do("GET", "/cookie")]))
+        driver.go(f"{base}/authorize/grants")
+        check("and the page asks to sign in again", driver.js(HEADING) == "Sign in", driver.js(HEADING))
 
         name = driver.capabilities.get("browserName")
         version = driver.capabilities.get("browserVersion")

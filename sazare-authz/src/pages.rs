@@ -20,6 +20,9 @@ input[type=text],input[type=password]{display:block;width:100%;box-sizing:border
 button{margin-top:1.25rem;margin-right:.5rem;padding:.5rem 1.25rem;font-size:1rem}
 fieldset{margin-top:1rem}
 fieldset label{margin-top:.5rem}
+h2{font-size:1.1rem;margin-bottom:.25rem}
+.grant{border-top:1px solid #999;margin-top:1.5rem}
+.grant button{margin-top:.25rem}
 .message{padding:.75rem;border:1px solid #b00020;color:#b00020}
 @media (prefers-color-scheme:dark){body{color:#eee;background:#161616}.message{border-color:#ff8a80;color:#ff8a80}}
 ";
@@ -156,6 +159,74 @@ pub fn consent(
     page("Allow access", &body)
 }
 
+/// One grant on the user's page.
+pub struct GrantRow {
+    pub id: String,
+    /// The app, by its registered name (its `client_id` when it is no
+    /// longer registered under one).
+    pub app_name: String,
+    /// What it may do, in the words of the consent page.
+    pub may: Vec<String>,
+    pub patient: Option<String>,
+    /// When it was given and when it ends: seconds since 1970.
+    pub given: u64,
+    pub ends: u64,
+    /// Whether it ends with the login session (`online_access`).
+    pub with_the_session: bool,
+}
+
+/// A day as `2026-12-16`, UTC: the pages hold no script to say it in the
+/// reader's own time, and a day is what a grant's end is read by.
+pub fn day(secs: u64) -> String {
+    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
+    let z = (secs / 86_400) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// The user's page: the access they have given that is still live, each
+/// with a button to end it, and a button to sign out. `action` ends a
+/// grant, `logout_action` the session; both forms carry the session's token.
+pub fn grants(action: &str, logout_action: &str, form_token: &str, user: &str, rows: &[GrantRow], message: Option<&str>) -> String {
+    let mut body = String::from("<h1>Access you have given</h1>\n");
+    body += &format!("<p>Signed in as {}.</p>\n", escape(user));
+    if let Some(message) = message {
+        body += &format!("<p class=\"message\" role=\"alert\">{}</p>\n", escape(message));
+    }
+    if rows.is_empty() {
+        body += "<p>No app has access that lasts beyond a few minutes.</p>\n";
+    }
+    for row in rows {
+        body += &format!("<form method=\"post\" action=\"{}\" class=\"grant\">\n", escape(action));
+        body += &format!("<input type=\"hidden\" name=\"form_token\" value=\"{}\">\n", escape(form_token));
+        body += &format!("<input type=\"hidden\" name=\"grant\" value=\"{}\">\n", escape(&row.id));
+        body += &format!("<h2>{}</h2>\n<ul>\n", escape(&row.app_name));
+        for line in &row.may {
+            body += &format!("<li>{}</li>\n", escape(line));
+        }
+        body += "</ul>\n";
+        if let Some(patient) = &row.patient {
+            body += &format!("<p>For the patient {}.</p>\n", escape(patient));
+        }
+        let ends = match row.with_the_session {
+            true => "until you sign out, and eight hours after you signed in at most".to_string(),
+            false => format!("until {} (UTC)", day(row.ends)),
+        };
+        body += &format!("<p>Given {} (UTC), {ends}.</p>\n", day(row.given));
+        body += "<button type=\"submit\">End this access</button>\n</form>\n";
+    }
+    body += &format!("<form method=\"post\" action=\"{}\">\n", escape(logout_action));
+    body += &format!("<input type=\"hidden\" name=\"form_token\" value=\"{}\">\n", escape(form_token));
+    body += "<button type=\"submit\">Sign out</button>\n</form>\n";
+    page("Access you have given", &body)
+}
+
 /// A page that says something to the person at the browser and offers
 /// nothing to do: a request refused before its app was known, a form whose
 /// token wasn't this session's.
@@ -166,6 +237,50 @@ pub fn message(title: &str, text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_day_is_the_civil_date_in_utc() {
+        for (secs, want) in [
+            (0, "1970-01-01"),
+            (86_399, "1970-01-01"),
+            (86_400, "1970-01-02"),
+            (951_782_400, "2000-02-29"),
+            (951_868_800, "2000-03-01"),
+            (1_797_379_200, "2026-12-16"),
+            (1_798_761_599, "2026-12-31"),
+            (1_798_761_600, "2027-01-01"),
+            (4_107_542_400, "2100-03-01"),
+        ] {
+            assert_eq!(day(secs), want, "{secs}");
+        }
+    }
+
+    #[test]
+    fn the_page_of_grants_lists_each_with_its_own_form_and_escapes_what_it_shows() {
+        let row = |id: &str, with_the_session| GrantRow {
+            id: id.to_string(),
+            app_name: "Growth <Chart>".to_string(),
+            may: vec!["Read & search".to_string()],
+            patient: Some("a\"b".to_string()),
+            given: 1_797_379_200,
+            ends: 1_797_379_200 + 30 * 86_400,
+            with_the_session,
+        };
+        let html = grants("/authorize/grants", "/authorize/logout", "tok\"1", "dr<smith>", &[row("g1", false), row("g2", true)], Some("a <message>"));
+        assert!(html.contains("<p>Signed in as dr&lt;smith&gt;.</p>"), "{html}");
+        assert!(html.contains("<p class=\"message\" role=\"alert\">a &lt;message&gt;</p>"), "{html}");
+        assert_eq!(html.matches("<form method=\"post\" action=\"/authorize/grants\" class=\"grant\">").count(), 2);
+        assert_eq!(html.matches("<input type=\"hidden\" name=\"form_token\" value=\"tok&quot;1\">").count(), 3, "each form, and the sign-out: {html}");
+        assert!(html.contains("<input type=\"hidden\" name=\"grant\" value=\"g1\">") && html.contains("value=\"g2\""));
+        assert!(html.contains("<h2>Growth &lt;Chart&gt;</h2>") && html.contains("<li>Read &amp; search</li>") && html.contains("For the patient a&quot;b."));
+        assert!(html.contains("<p>Given 2026-12-16 (UTC), until 2027-01-15 (UTC).</p>"), "{html}");
+        assert!(html.contains("until you sign out, and eight hours after you signed in at most."), "{html}");
+        assert!(html.contains("<form method=\"post\" action=\"/authorize/logout\">"));
+        assert!(!html.contains("<script"));
+        // Nothing given: said, and the sign-out is there all the same.
+        let none = grants("/authorize/grants", "/authorize/logout", "t", "amy", &[], None);
+        assert!(none.contains("No app has access that lasts") && !none.contains("class=\"grant\"") && none.contains("Sign out"));
+    }
 
     fn header(headers: &[(&'static str, String)], name: &str) -> String {
         let mut found = headers.iter().filter(|(n, _)| *n == name);
