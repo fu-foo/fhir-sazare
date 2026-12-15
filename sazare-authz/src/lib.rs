@@ -7,13 +7,15 @@
 //! endpoint of SMART Backend Services, moved here as it was, and the parts
 //! of the authorization flow built so far, which no route uses yet: the
 //! check of a request (`authorize`), the browser's session (`session`),
-//! login (`login`) and the pages (`pages`).
+//! login (`login`), the pages (`pages`) and what may be granted of the
+//! scopes asked for (`scopes`).
 
 pub mod authorize;
 pub mod endpoint;
 pub mod keys;
 pub mod login;
 pub mod pages;
+pub mod scopes;
 pub mod session;
 pub mod token;
 

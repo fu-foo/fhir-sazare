@@ -725,6 +725,17 @@ them in the crate, each part with its tests and no way in from outside:
    walks them through Chromium and Firefox, §5.3).
 3. Consent, the scopes cut to what the app may have and the user may grant (§5.1), the
    authorization code, and `/token` for `authorization_code` with a public app (§5.4).
+   In two changes. **Done, the scopes** (`scopes`): the covering rule below, tried on
+   every pair of 378 shapes against the rule written out from their parts; the user's
+   cap (a patient user: `patient/` scopes of `r` and `s`, and a scope that also writes
+   is not narrowed, it isn't granted; a practitioner user: `patient/` and `user/`;
+   nobody a `system/` scope); `fhir_user` read as `Patient/x` or `Practitioner/y` and
+   nothing else. The scopes that ask for what later milestones make (`openid`,
+   `fhirUser`, `offline_access`, `online_access`, `launch`) are dropped until then,
+   listed for an app or not: only `launch/patient` is granted beside resource scopes.
+   The crate reads a scope itself (it can't name the server); a test in the server
+   holds the two readings to the same answer on every scope made of a set of parts.
+   Left: consent, the code, `/token`.
 4. The settings (§9) with what start refuses (`apps.dir` among it), the routes, the
    `Directory` the server implements, the well-known document's authorization endpoint,
    the rows of the table, the README, and Inferno's Standalone Launch in CI.
