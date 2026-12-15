@@ -27,7 +27,30 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   would be taken. Same servers, same holder of a copy, since 0.6.1. Found while fixing
   the one above.
 
+- **A search told of resources its token couldn't read, through a chained or `_has`
+  parameter.** Such a parameter matches on resources of another type
+  (`Practitioner?_has:Observation:performer:code=…` on Observations), and that type was
+  held to nothing: not to the token's scopes, not to its patient. So a patient's token,
+  which reads Practitioners and Organizations (they are outside the patient compartment),
+  learned from which of them a search returned whether **another patient** has an
+  Observation with a given code, status, date or patient; and a token with a scope for one
+  type only (`user/Patient.rs`) could ask about another type's resources one criterion at
+  a time (`Patient?_has:Observation:subject:code=…`,
+  `Observation?subject:Patient.birthdate=…`). What came back was never the other
+  resource, only which resources of the searched type matched. Now the type gone through
+  needs its own `s`, and only what the token reaches of it counts: a patient's token
+  goes through that patient's resources alone. Affected: servers that accept JWTs
+  (`auth.jwt`) with `patient/` scopes, or with scopes for some types and not others;
+  `_has` since 0.6.3, chained parameters since 0.1.0. API keys, Basic users and tokens
+  with `user/*` or `system/*` read scopes for every type are not affected. Found reading
+  the search paths for the granular scopes (Added, below).
+
 ### Behavior changes
+- **A search with a chained or `_has` parameter needs the `s` scope of the type it goes
+  through** (Security, above): `Observation?subject:Patient.name=…` with a token that has
+  no `Patient.s` (or `.read`) is a 403 naming Patient, where it was answered. The same
+  for the criteria of a conditional create, update, patch or delete. A token with
+  `patient/` scopes for that type is answered, by what its patient's resources match.
 - **For five minutes after a start, `/token` refuses an assertion that expires within
   five minutes of the start** (Security, above): 400 `invalid_client`, saying why, with
   `Retry-After`; not counted towards the lockout. A client whose assertions live the

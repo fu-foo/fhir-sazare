@@ -440,6 +440,9 @@ fn query_matches(
         prefix: None,
         param_type: param_type.clone(),
     };
+    // A resource a chain or a `_has` goes through counts only within its
+    // type's limit (`SearchQuery::through`): in one of the groups.
+    let through = |t: &str, entries: &Entries| q.through.get(t).is_none_or(|groups| groups.iter().any(|g| g.iter().all(|p| param_matches(entries, p))));
     q.parameters.iter().all(|p| param_matches(e, p))
         && q.chain_parameters.iter().all(|c| {
             let link = &c.links[0];
@@ -449,7 +452,7 @@ fn query_matches(
                 .filter_map(|(_, _, v, _)| v.strip_prefix(&format!("{}/", link.target_type)))
                 .any(|tid| {
                     all.get(&(link.target_type.clone(), tid.to_string()))
-                        .is_some_and(|te| param_matches(te, &target))
+                        .is_some_and(|te| param_matches(te, &target) && through(&link.target_type, te))
                 })
         })
         && q.has_parameters.iter().all(|h| {
@@ -459,6 +462,7 @@ fn query_matches(
                 *t == h.source_type
                     && se.iter().any(|(n, _, v, _)| *n == h.reference_param && *v == me)
                     && param_matches(se, &inner)
+                    && through(&h.source_type, se)
             })
         })
 }
@@ -1040,11 +1044,16 @@ fn run_limited(which: Which, seed: u64, patients: usize, observations: usize, qu
     };
     let mut failures = vec![];
     let (mut some, mut narrowed, mut judged) = (0, 0, 0);
+    let (mut through_some, mut through_narrowed) = (0, 0);
     for _ in 0..queries {
         let rt = *rng.pick(&["Patient", "Observation", "Observation", "Condition", "Condition"]);
         let q = match rt {
-            // Half the time no criteria of the search's own: the limit alone.
-            _ if rng.chance(50) => String::new(),
+            // A third of the time no criteria of the search's own: the limit alone.
+            _ if rng.chance(33) => String::new(),
+            // Often through another type, which has a limit of its own below.
+            "Patient" if rng.chance(50) => format!("_has:Observation:subject:status={}", rng.pick(STATUSES)),
+            "Patient" => format!("_has:Condition:subject:clinical-status={}", rng.pick(CLINICAL)),
+            "Observation" | "Condition" if rng.chance(50) => format!("subject:Patient.gender={}", rng.pick(GENDERS)),
             "Condition" => format!("clinical-status={}", rng.pick(CLINICAL)),
             _ => query(&mut rng, rt, patients),
         };
@@ -1054,7 +1063,18 @@ fn run_limited(which: Which, seed: u64, patients: usize, observations: usize, qu
         let mut parsed = SearchQuery::parse_with_registry(&q, Some(rt), &registry).unwrap_or_else(|e| panic!("seed {seed}: {rt}?{q}: {e}"));
         // No group (nothing), or one to three; a group of no parameter is everything.
         let groups: Vec<Vec<SearchParameter>> = (0..rng.below(4)).map(|_| limit_group(&mut rng, rt, patients)).collect();
-        parsed.any_of = Some(groups.clone());
+        // Half the time no limit on the searched type itself.
+        parsed.any_of = if rng.chance(50) { Some(groups.clone()) } else { None };
+        let groups = if parsed.any_of.is_some() { groups } else { vec![vec![]] };
+        // Limits on the types a chain or a `_has` goes through.
+        let mut reaching = SearchQuery { any_of: None, ..parsed.clone() };
+        for t in ["Patient", "Observation", "Condition"] {
+            if rng.chance(60) {
+                parsed.through.insert(t.to_string(), (0..rng.below(3)).map(|_| limit_group(&mut rng, t, patients)).collect());
+            }
+        }
+        reaching.any_of = parsed.any_of.clone();
+        let goes_through = !parsed.chain_parameters.is_empty() || !parsed.has_parameters.is_empty();
         let of_type: Vec<&String> = entries.keys().filter(|(t, _)| t == rt).map(|(_, id)| id).collect();
         let in_group = |id: &str, g: &[SearchParameter]| g.iter().all(|p| param_matches(&entries[&(rt.to_string(), id.to_string())], p));
         let unlimited: BTreeSet<String> = of_type.iter().filter(|id| query_matches(&entries, rt, id, &parsed)).map(|id| id.to_string()).collect();
@@ -1063,7 +1083,15 @@ fn run_limited(which: Which, seed: u64, patients: usize, observations: usize, qu
         let (page, total) = exec.search_with_total(rt, &SearchQuery { count: Some(3), ..parsed.clone() });
         some += usize::from(!want.is_empty());
         narrowed += usize::from(want.len() < unlimited.len());
-        let shown = format!("{rt}?{q} limited to {:?}", groups.iter().map(|g| g.iter().map(|p| format!("{}={}", p.name, p.value)).collect::<Vec<_>>().join("&")).collect::<Vec<_>>());
+        // What the query would match with no limit on what it goes through.
+        if goes_through {
+            let free = of_type.iter().filter(|id| query_matches(&entries, rt, id, &reaching)).count();
+            let held = of_type.iter().filter(|id| query_matches(&entries, rt, id, &parsed)).count();
+            through_some += usize::from(held > 0);
+            through_narrowed += usize::from(held < free);
+        }
+        let show = |groups: &[Vec<SearchParameter>]| groups.iter().map(|g| g.iter().map(|p| format!("{}={}", p.name, p.value)).collect::<Vec<_>>().join("&")).collect::<Vec<_>>();
+        let shown = format!("{rt}?{q} limited to {:?}, through {:?}", parsed.any_of.as_deref().map(show), parsed.through.iter().map(|(t, g)| (t, show(g))).collect::<Vec<_>>());
         if got != want {
             let extra: Vec<_> = got.difference(&want).take(5).collect();
             let missing: Vec<_> = want.difference(&got).take(5).collect();
@@ -1078,6 +1106,20 @@ fn run_limited(which: Which, seed: u64, patients: usize, observations: usize, qu
         let (sorted, total) = exec.search_with_total(rt, &SearchQuery { sort: vec![by_id], ..parsed.clone() });
         if total != want.len() || sorted.iter().cloned().collect::<BTreeSet<_>>() != want || sorted.len() != want.len() {
             failures.push(format!("{shown}\n    sorted by _id: {} of {total}, the model has {}", sorted.len(), want.len()));
+        }
+        // One candidate at a time (`_id`): a chain or a `_has` is then
+        // checked for that candidate, not driven from its own set.
+        if goes_through {
+            for _ in 0..4 {
+                let id = (*rng.pick(&of_type)).clone();
+                let mut one = parsed.clone();
+                one.parameters.push(SearchParameter { name: "_id".into(), value: id.clone(), modifier: None, prefix: None, param_type: SearchParamType::Token });
+                let got = exec.search(rt, &one);
+                let expected: Vec<String> = want.iter().filter(|w| **w == id).cloned().collect();
+                if got != expected {
+                    failures.push(format!("{shown}\n    with _id={id}: {got:?}, the model has {expected:?}"));
+                }
+            }
         }
         // The one-resource matcher, on each group's query (the compartment
         // aside: the server judges that by the compartment definition).
@@ -1094,8 +1136,9 @@ fn run_limited(which: Which, seed: u64, patients: usize, observations: usize, qu
         }
     }
     // The limits must both let through and keep out, or nothing was compared.
-    assert!(some * 4 >= queries && narrowed * 4 >= queries, "seed {seed}: of {queries} limited queries {some} match anything, {narrowed} are narrowed");
+    assert!(some * 4 >= queries && narrowed * 8 >= queries, "seed {seed}: of {queries} limited queries {some} match anything, {narrowed} are narrowed");
     assert!(judged > queries, "seed {seed}: the matcher judged {judged} resources");
+    assert!(through_some * 20 >= queries && through_narrowed * 20 >= queries, "seed {seed}: of {queries} queries {through_some} match through a limited type, {through_narrowed} are narrowed by it");
     assert!(
         failures.is_empty(),
         "seed {seed}: {} differences from the reference model:\n  {}",
@@ -1111,5 +1154,59 @@ fn a_limit_of_groups_is_the_model_s_on_both_engines_and_in_the_matcher() {
         run_limited(Which::V2, seed, 12, 60, 80);
     }
     run_limited(Which::V2, 99, 40, 400, 150);
+}
+
+/// A chain of two hops, each hop's targets held to their type's limit
+/// (`SearchQuery::through`), on both engines: an Observation of a Patient of
+/// an Organization named so counts only when the Patient is within the
+/// Patients' limit and the Organization within the Organizations'.
+#[test]
+fn every_hop_of_a_chain_is_held_to_its_type_s_limit() {
+    let registry = SearchParamRegistry::new();
+    let resources = vec![
+        json!({"resourceType": "Organization", "id": "open", "name": "Clinic", "active": true}),
+        json!({"resourceType": "Organization", "id": "closed", "name": "Clinic", "active": false}),
+        json!({"resourceType": "Patient", "id": "m-open", "gender": "male", "managingOrganization": {"reference": "Organization/open"}}),
+        json!({"resourceType": "Patient", "id": "f-open", "gender": "female", "managingOrganization": {"reference": "Organization/open"}}),
+        json!({"resourceType": "Patient", "id": "m-closed", "gender": "male", "managingOrganization": {"reference": "Organization/closed"}}),
+        json!({"resourceType": "Observation", "id": "of-m-open", "status": "final", "code": {"text": "x"}, "subject": {"reference": "Patient/m-open"}}),
+        json!({"resourceType": "Observation", "id": "of-f-open", "status": "final", "code": {"text": "x"}, "subject": {"reference": "Patient/f-open"}}),
+        json!({"resourceType": "Observation", "id": "of-m-closed", "status": "final", "code": {"text": "x"}, "subject": {"reference": "Patient/m-closed"}}),
+    ];
+    let (store, index, v2, _) = load(&resources, &registry);
+    let v1 = V1Executor::new(&store, &index);
+    let token = |name: &str, value: &str| SearchParameter { name: name.into(), value: value.into(), modifier: None, prefix: None, param_type: SearchParamType::Token };
+    let males = ("Patient", vec![vec![token("gender", "male")]]);
+    let open = ("Organization", vec![vec![token("active", "true")]]);
+    let none = ("Patient", vec![]);
+    type Limit = (&'static str, Vec<Vec<SearchParameter>>);
+    let cases: [(&[&Limit], &[&str]); 5] = [
+        (&[], &["of-f-open", "of-m-closed", "of-m-open"]),
+        (&[&males], &["of-m-closed", "of-m-open"]),
+        (&[&open], &["of-f-open", "of-m-open"]),
+        (&[&males, &open], &["of-m-open"]),
+        (&[&none, &open], &[]),
+    ];
+    for (limits, want) in cases {
+        let mut q = SearchQuery::parse_with_registry("subject:Patient.organization:Organization.name=Clinic", Some("Observation"), &registry).unwrap();
+        assert_eq!(q.chain_parameters[0].links.len(), 2);
+        for (t, groups) in limits {
+            q.through.insert(t.to_string(), groups.clone());
+        }
+        for (engine, exec) in [("v1", &v1 as &dyn Backend), ("v2", &v2 as &dyn Backend)] {
+            let mut got = exec.search("Observation", &q);
+            got.sort();
+            assert_eq!(got, *want, "{engine}, through {:?}", limits.iter().map(|(t, _)| t).collect::<Vec<_>>());
+            // Driven by another criterion (one id), the chain is checked
+            // for that candidate alone: each hop's limit in the check too.
+            for id in ["of-m-open", "of-f-open", "of-m-closed"] {
+                let mut with = q.clone();
+                with.parameters.push(token("_id", id));
+                let got = exec.search("Observation", &with);
+                let expected: Vec<String> = want.iter().filter(|w| **w == id).map(|w| w.to_string()).collect();
+                assert_eq!(got, expected, "{engine}, _id={id}, through {:?}", limits.iter().map(|(t, _)| t).collect::<Vec<_>>());
+            }
+        }
+    }
 }
 

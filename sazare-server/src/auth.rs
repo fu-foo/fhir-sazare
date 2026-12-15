@@ -515,6 +515,49 @@ pub fn scope_reach(scopes: &[String], registry: &SearchParamRegistry, resource_t
     (!terms.is_empty()).then_some(Reach::Terms(terms))
 }
 
+/// The types a search goes through beside its own: the resources a chain
+/// follows a reference to, at each hop, and the resources a `_has` looks
+/// back from. What matches tells of them.
+pub fn through_types(query: &SearchQuery) -> Vec<&str> {
+    let mut types: Vec<&str> = query
+        .chain_parameters
+        .iter()
+        .flat_map(|c| c.links.iter().map(|l| l.target_type.as_str()))
+        .chain(query.has_parameters.iter().map(|h| h.source_type.as_str()))
+        .collect();
+    types.sort_unstable();
+    types.dedup();
+    types
+}
+
+/// Why `user` may not make a search with these chained and `_has`
+/// parameters, if so: each type one goes through is searched, so it needs
+/// the type's `s` as a search of it does (what matched would tell of
+/// resources the token has no scope for); and through a type the token's
+/// scopes narrow with a query it is refused. A type reached only as the
+/// token's patient's is gone through within that compartment
+/// (`through_limits`).
+pub fn through_refusal(user: &AuthUser, registry: &SearchParamRegistry, query: &SearchQuery) -> Option<String> {
+    for t in through_types(query) {
+        match user.reach(registry, t, 's') {
+            None => {
+                return Some(format!(
+                    "A chained or _has parameter through {t} searches {t}. {}",
+                    insufficient_reach(user, registry, t, 's')
+                ));
+            }
+            Some(reach) if reach.has_queries() => {
+                return Some(format!(
+                    "A chained or _has parameter through {t} is refused: the token's scopes narrow {t} with a query \
+                     (a SMART v2 granular scope), and what matched would tell of resources outside it"
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    None
+}
+
 /// Whether a request is one a scope's query is evaluated for: a read of a
 /// resource (`GET /Type/id`) or a search of a type (`GET /Type`,
 /// `POST /Type/_search`). The middleware and the two handlers go by

@@ -66,6 +66,11 @@ into `data_dir`, delete every `search_index*` file — the index generations
   names the setting). Before upgrading, set it to 3600 or less, or take it out for the
   default, 300. Over 300 starts, with a line at start saying SMART advises 300 or
   less. Tokens already issued keep the life they were given.
+- **A chained or `_has` search parameter needs the search scope of the type it goes
+  through.** An app that searches `Observation?subject:Patient.name=…` with a token for
+  Observation alone gets a 403 naming Patient: give its tokens `Patient.s` (or `.read`)
+  too, as SMART's scopes for a search of Patient are. Nothing to do for API keys, Basic
+  users, or tokens with `*` read scopes.
 - **A scope with a query (`patient/Observation.rs?category=…`) now grants what its
   query matches, for a read and a search.** It granted nothing. If your identity
   provider puts such scopes in tokens, see that they say what you mean a token to

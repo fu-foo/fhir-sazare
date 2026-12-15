@@ -569,8 +569,13 @@ several values, a date or a reference, a chain, a result parameter) and a wildca
 with a query grant nothing, and the 403 names the scope and why. For every other
 interaction (a version, a history, `$everything`, what comes with a search by `_include`
 or `_revinclude`, every write, a conditional interaction, a Subscription) a scope with a
-query grants nothing yet, and a chained or `_has` parameter through a type the token's
-scopes narrow is refused (what matched would tell of resources outside the query). Some operations need more than a
+query grants nothing yet. A chained or `_has` parameter searches the type it goes through
+(`Observation?subject:Patient.name=…` searches Patient,
+`Practitioner?_has:Observation:performer:code=…` searches Observation): it needs that
+type's `s` too (403 without, naming the type), and goes only through what the token
+reaches of it, so with a patient's token only that patient's resources count; through a
+type the token's scopes narrow with a query it is refused. The same holds for the criteria
+of a conditional interaction. Some operations need more than a
 type's scope: `/metrics`, `$reindex` and `$demo` an operator or a `system/*` scope that
 writes; Bulk Data `$export` an operator or a `system/*` scope that reads; `$import` one
 that creates and updates; the dashboard (`/`, `$browse`, `$status`) a Basic user.
