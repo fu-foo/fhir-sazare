@@ -273,8 +273,8 @@ stored request. `nonce`, when sent, is kept with it for the `id_token`.
 - A decision is not remembered: each authorization shows consent (no silent grant to an
   app that only looks like the last one).
 - A real browser sees what a script playing the user can't (CSP, cookie attributes,
-  redirects after a post): each change to these pages is walked through once in
-  Chromium and in Firefox, login to the app's redirect, and the PR says so (§10).
+  redirects after a post): the pages are walked through in Chrome and in Firefox,
+  login to the app's redirect, by a CI job (§10).
 
 ### 5.4 Codes and tokens
 
@@ -555,9 +555,15 @@ Not settings: PKCE, the code's life, rotation, the pages' headers, consent every
   `received_scopes` is what was asked for, not what a consent granted. Inferno runs on the runner itself, so its redirect URI is
   `http://localhost:4567/…`: a loopback address, inside what §9 allows.
 - **What the script can't see, a browser is shown** (§5.3): CSP, cookie attributes and
-  redirects after a post are a browser's. Each change to the pages is walked through in
-  Chromium and Firefox by hand or by a driven browser, and the PR records it; whether
-  a browser runs in CI for it is decided at A2, when there are pages.
+  redirects after a post are a browser's. A CI job (`authorization-browser`,
+  `ci/authorization_walk.py`) walks a standalone launch through in Firefox and in
+  Chrome, headless, driven by WebDriver, with a server and an app's page of its own:
+  the stylesheet applied under the CSP and no script on a page, the cookie's
+  attributes and its change at login, a wrong password, a patient's name with markup
+  in it, Allow ending at the app's `redirect_uri` with the code and the state, the
+  token reading the patient picked and no other, Back not deciding a request twice,
+  and the pages refused in another site's frame. (Decided at A2, when there were
+  pages: the walk by hand had no Chromium, and what only Chromium stops went unseen.)
 - **Both kits.** The US Core suite (v7, v8; SMART 2.0 and 2.2 options), and the SMART
   App Launch kit's own STU2.2 suite, which also has groups the US Core suite leaves
   out: Backend Services (run against today's server since milestone B) and token
@@ -761,7 +767,8 @@ them in the crate, each part with its tests and no way in from outside:
    Marionette): the stylesheet applied under the CSP, the cookie's attributes, the
    session id changed at login, Allow ending at the app's `redirect_uri` with the code
    and the state, Back not bringing the consent page again, and the page not shown in
-   another site's frame. **Not walked in Chromium** (none on the machine): the
+   another site's frame. **Not walked in Chromium** then (none on the machine; in
+   CI since, below): the
    `form-action` source for the redirect's origin, which Chromium and WebKit need and
    Firefox doesn't, is held by a test of the header alone. What §9 has and this
    doesn't yet: `launch_uri` (A5), `auth: asymmetric` (A3) and `refresh_token_days`
@@ -790,8 +797,15 @@ them in the crate, each part with its tests and no way in from outside:
    server on in that job, the Backend Services group's discovery test that asked for
    an authorization endpoint passes too: all ten. Not run yet: the US Core suite's own
    launches (its granular groups begin with one, and CI still makes their tokens), and
-   the FHIR API group with a launch's token. Left: those, and the walk through a
-   browser as a CI job.
+   the FHIR API group with a launch's token. **Done, the walk through a browser as a
+   CI job** (`authorization-browser`): Firefox 161 and Chrome 158 on the runner, 19
+   checks each. Shown to fail: with the app's origin taken out of the consent page's
+   `form-action`, Firefox passed all 19 and Chrome failed six, its browser left on
+   the server's page with no code (so the header is held by a browser now, not by a
+   test of the header alone); a cookie without `HttpOnly`, `style-src 'none'`, and
+   the two framing headers taken out together each failed their checks in Firefox
+   (either framing header alone still stops the frame: the walk shows the frame
+   refused, the unit test that each is sent). Left: the US Core suite's launches.
 
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings

@@ -306,7 +306,7 @@ def main():
         time.sleep(1)
         again, _ = driver.ask("POST", "/execute/sync", {"script": REQUEST, "args": []})
         if refused is not None or not again:
-            check("Back doesn't bring the decided consent form again (the browser has no page to show)", True)
+            check("Back doesn't bring the decided consent form again (what the browser shows is no consent form)", True)
         elif again != decided:
             check("Back doesn't bring the decided consent form again (the browser asked anew: another request)", True)
         else:
