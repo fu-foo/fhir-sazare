@@ -7,7 +7,7 @@ use axum::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use jsonwebtoken::{Algorithm, DecodingKey, TokenData, Validation, jwk::JwkSet};
-use sazare_core::OperationOutcome;
+use sazare_core::{OperationOutcome, SearchParamRegistry, SearchParamType, SearchParameter, SearchQuery};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -282,6 +282,16 @@ impl AuthUser {
         }
     }
 
+    /// What this user reaches of `resource_type` for `perm`, scopes with a
+    /// query evaluated: for a read and a search of the type
+    /// ([`evaluates_queries`]).
+    pub fn reach(&self, registry: &SearchParamRegistry, resource_type: &str, perm: char) -> Option<Reach> {
+        match self.auth_type {
+            AuthType::ApiKey | AuthType::BasicAuth => Some(Reach::Everything),
+            AuthType::Jwt => scope_reach(&self.scopes, registry, resource_type, perm),
+        }
+    }
+
     /// Whether this user's `perm` access to `resource_type` is limited to the
     /// patient compartment: no `user/` or `system/` scope grants exactly that
     /// permission on that type. Decided per type *and* permission, so
@@ -316,13 +326,21 @@ struct Scope {
     resource_type: String,
     /// Permission letters out of "cruds".
     perms: String,
+    /// What follows a `?` (a SMART v2 granular scope), as written: a search
+    /// on the type that narrows the scope. Read by [`scope_reach`] alone;
+    /// everywhere else a scope with a query grants nothing.
+    query: Option<String>,
 }
 
 /// Parse a SMART scope: v1 `ctx/Type.read|write|*` or v2 `ctx/Type.cruds`
-/// (any in-order subset). Scopes with a query (`?category=...`, SMART v2
-/// granular scopes) narrow access in a way this server doesn't evaluate, so
-/// they grant nothing rather than more than intended.
+/// (any in-order subset), with or without a query (`?category=...`, a SMART
+/// v2 granular scope). A wildcard with a query is no scope: a parameter
+/// means different things from type to type and is absent from most.
 fn parse_scope(scope: &str) -> Option<Scope> {
+    let (scope, query) = match scope.split_once('?') {
+        Some((base, query)) => (base, Some(query.to_string())),
+        None => (scope, None),
+    };
     let (ctx, rest) = scope.split_once('/')?;
     let context = match ctx {
         "patient" => Context::Patient,
@@ -331,7 +349,7 @@ fn parse_scope(scope: &str) -> Option<Scope> {
         _ => return None,
     };
     let (rt, action) = rest.split_once('.')?;
-    if rt.is_empty() || action.contains('?') {
+    if rt.is_empty() || (query.is_some() && rt == "*") {
         return None;
     }
     let perms = match action {
@@ -341,17 +359,13 @@ fn parse_scope(scope: &str) -> Option<Scope> {
         v2 if !v2.is_empty() && is_in_order_subset(v2, "cruds") => v2.to_string(),
         _ => return None,
     };
-    Some(Scope { context, resource_type: rt.to_string(), perms })
+    Some(Scope { context, resource_type: rt.to_string(), perms, query })
 }
 
-/// Why `user` may not use `perm` on `resource_type`: the permission it needs,
-/// and the token's scopes that would have given it but for a query (SMART v2
-/// granular scopes, not evaluated): saying they grant nothing, not leaving
-/// the client to guess why a scope it holds didn't count.
-pub fn insufficient_scope(user: &AuthUser, resource_type: &str, perm: char) -> String {
-    let mut msg = format!("Insufficient scope: {resource_type} needs the '{perm}' permission");
-    let granular: Vec<&str> = user
-        .scopes
+/// The token's scopes with a query (SMART v2 granular scopes) that name
+/// `resource_type` (or `*`) with `perm`.
+fn granular_scopes<'a>(user: &'a AuthUser, resource_type: &str, perm: char) -> Vec<&'a str> {
+    user.scopes
         .iter()
         .filter(|s| {
             s.split_once('?').is_some_and(|(base, _)| {
@@ -361,14 +375,41 @@ pub fn insufficient_scope(user: &AuthUser, resource_type: &str, perm: char) -> S
             })
         })
         .map(String::as_str)
-        .collect();
+        .collect()
+}
+
+/// Why `user` may not use `perm` on `resource_type`, where a scope with a
+/// query grants nothing (every interaction but a read and a search of the
+/// type): the permission it needs, and the token's scopes that would have
+/// given it but for their query, saying they grant nothing here, not leaving
+/// the client to guess why a scope it holds didn't count.
+pub fn insufficient_scope(user: &AuthUser, resource_type: &str, perm: char) -> String {
+    let mut msg = format!("Insufficient scope: {resource_type} needs the '{perm}' permission");
+    let granular = granular_scopes(user, resource_type, perm);
     if !granular.is_empty() {
         msg.push_str(&format!(
-            "; {} narrow{} access with a query (a SMART v2 granular scope), which sazare doesn't evaluate: \
-             such a scope grants nothing",
+            "; {} narrow{} access with a query (a SMART v2 granular scope), which sazare evaluates for a read \
+             and a search of the type only: here such a scope grants nothing",
             granular.join(", "),
             if granular.len() == 1 { "s" } else { "" }
         ));
+    }
+    msg
+}
+
+/// [`insufficient_scope`] for a read or a search of the type, where a scope
+/// with a query is evaluated: each such scope that gave nothing, and why.
+pub fn insufficient_reach(user: &AuthUser, registry: &SearchParamRegistry, resource_type: &str, perm: char) -> String {
+    let mut msg = format!("Insufficient scope: {resource_type} needs the '{perm}' permission");
+    for scope in granular_scopes(user, resource_type, perm) {
+        let why = match parse_scope(scope) {
+            None => "a wildcard type can't be narrowed with a query".to_string(),
+            Some(s) => match scope_query(registry, resource_type, s.query.as_deref().unwrap_or("")) {
+                Err(why) => why,
+                Ok(_) => continue,
+            },
+        };
+        msg.push_str(&format!("; {scope} grants nothing: {why}"));
     }
     msg
 }
@@ -378,11 +419,120 @@ fn is_in_order_subset(s: &str, of: &str) -> bool {
     s.chars().all(|c| rest.by_ref().any(|o| o == c))
 }
 
+/// The scopes without a query: what every interaction but a read and a
+/// search of a type goes by ([`scope_reach`] is theirs).
 fn parsed_scopes(scopes: &[String]) -> Vec<Scope> {
-    scopes.iter().filter_map(|s| parse_scope(s)).collect()
+    scopes.iter().filter_map(|s| parse_scope(s)).filter(|s| s.query.is_none()).collect()
 }
 
-/// The widest grant `scopes` give for `perm` on `resource_type`.
+/// One term of what a token's scopes reach (design/smart-authorization.md,
+/// 6.1): the token's patient's compartment, if the scope is `patient/`, AND
+/// the scope's query, if it has one. A term with neither is everything.
+#[derive(Debug, Clone)]
+pub struct Term {
+    pub patient: bool,
+    pub query: Vec<SearchParameter>,
+}
+
+/// How far a token's scopes reach for a type and a permission: everything,
+/// or a list of terms joined by OR ("scopes can be combined to represent a
+/// union of access").
+#[derive(Debug, Clone)]
+pub enum Reach {
+    Everything,
+    Terms(Vec<Term>),
+}
+
+impl Reach {
+    /// Whether a term narrows by a query (a granular scope's).
+    pub fn has_queries(&self) -> bool {
+        matches!(self, Reach::Terms(terms) if terms.iter().any(|t| !t.query.is_empty()))
+    }
+}
+
+/// A granular scope's query, as the parameters a resource must match: only
+/// what the one-resource matcher judges and the differential tests compare
+/// with the index (`sazare_store::matcher`), which is a token parameter of
+/// the type with one plain value, several joined by `&`. Anything else is
+/// an error saying what, and the scope grants nothing.
+pub fn scope_query(registry: &SearchParamRegistry, resource_type: &str, query: &str) -> Result<Vec<SearchParameter>, String> {
+    let outside = |what: String| format!("its query is not one sazare evaluates ({what}; token parameters of {resource_type} with one plain value each)");
+    for pair in query.split('&') {
+        let name = pair.split('=').next().unwrap_or("");
+        if name.is_empty() || name.starts_with('_') || name.contains([':', '.', '%']) {
+            return Err(outside(format!("'{name}' is not the plain name of a parameter of the type")));
+        }
+    }
+    let parsed = SearchQuery::parse_with_registry(query, Some(resource_type), registry).map_err(outside)?;
+    let only_parameters = parsed.chain_parameters.is_empty()
+        && parsed.has_parameters.is_empty()
+        && parsed.include.is_empty()
+        && parsed.revinclude.is_empty()
+        && parsed.count.is_none()
+        && parsed.offset.is_none()
+        && parsed.summary.is_none()
+        && parsed.elements.is_empty()
+        && parsed.sort.is_empty()
+        && !parsed.omit_total;
+    if !only_parameters || parsed.parameters.is_empty() {
+        return Err(outside("it holds more, or less, than parameters of the type".to_string()));
+    }
+    for p in &parsed.parameters {
+        if registry.lookup_param_type(resource_type, &p.name) != Some(SearchParamType::Token) {
+            return Err(outside(format!("'{}' is not a token parameter of {resource_type}", p.name)));
+        }
+        sazare_store::judged(p).map_err(outside)?;
+    }
+    Ok(parsed.parameters)
+}
+
+/// What `scopes` reach for `perm` on `resource_type`, queries evaluated: for
+/// a read and a search of the type. Each scope naming the type (or `*`) with
+/// the permission gives one term; a scope whose query is outside what is
+/// evaluated gives none ([`scope_query`]). `None`: no term at all.
+pub fn scope_reach(scopes: &[String], registry: &SearchParamRegistry, resource_type: &str, perm: char) -> Option<Reach> {
+    let mut terms = Vec::new();
+    for s in scopes.iter().filter_map(|s| parse_scope(s)) {
+        if !((s.resource_type == "*" || s.resource_type == resource_type) && s.perms.contains(perm)) {
+            continue;
+        }
+        let query = match &s.query {
+            None => Vec::new(),
+            // Read and search only: a write narrowed by a query grants
+            // nothing until its rule is built and tested (the design, 12.6).
+            Some(q) if matches!(perm, 'r' | 's') => match scope_query(registry, resource_type, q) {
+                Ok(parameters) => parameters,
+                Err(_) => continue,
+            },
+            Some(_) => continue,
+        };
+        let patient = s.context == Context::Patient;
+        if !patient && query.is_empty() {
+            return Some(Reach::Everything);
+        }
+        terms.push(Term { patient, query });
+    }
+    (!terms.is_empty()).then_some(Reach::Terms(terms))
+}
+
+/// Whether a request is one a scope's query is evaluated for: a read of a
+/// resource (`GET /Type/id`) or a search of a type (`GET /Type`,
+/// `POST /Type/_search`). The middleware and the two handlers go by
+/// [`AuthUser::reach`] there; every other path goes by [`AuthUser::grant`],
+/// where a scope with a query grants nothing.
+pub fn evaluates_queries(method: &Method, path: &str) -> bool {
+    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    let resource_type = |t: &str| t.starts_with(|c: char| c.is_ascii_uppercase()) && t.chars().all(|c| c.is_ascii_alphanumeric());
+    match (method, segments.as_slice()) {
+        (&Method::GET | &Method::HEAD, [t]) => resource_type(t),
+        (&Method::POST, [t, "_search"]) => resource_type(t),
+        (&Method::GET | &Method::HEAD, [t, id]) => resource_type(t) && !id.starts_with(['$', '_']),
+        _ => false,
+    }
+}
+
+/// The widest grant `scopes` give for `perm` on `resource_type`, of the
+/// scopes without a query.
 pub fn scope_grant(scopes: &[String], resource_type: &str, perm: char) -> Option<Grant> {
     let mut best = None;
     for s in parsed_scopes(scopes) {
@@ -573,11 +723,25 @@ pub async fn auth_middleware(
         let method = request.method().clone();
         let path = request.uri().path().to_string();
         if let Some((resource_type, perm)) = extract_resource_action(&method, &path) {
-            if auth_user.grant(&resource_type, perm).is_none() {
+            if evaluates_queries(&method, &path) {
+                // A read or a search of a type: scopes with a query count,
+                // and the handler holds the answer to what they reach.
+                let registry = &state.search_param_registry;
+                match auth_user.reach(registry, &resource_type, perm) {
+                    None => {
+                        let outcome = OperationOutcome::forbidden(insufficient_reach(&auth_user, registry, &resource_type, perm));
+                        return Err((StatusCode::FORBIDDEN, axum::Json(outcome)).into_response());
+                    }
+                    Some(Reach::Terms(terms)) if auth_user.patient_id.is_none() && terms.iter().all(|t| t.patient) => {
+                        let outcome = OperationOutcome::forbidden("Patient-scoped token without patient context");
+                        return Err((StatusCode::FORBIDDEN, axum::Json(outcome)).into_response());
+                    }
+                    Some(_) => {}
+                }
+            } else if auth_user.grant(&resource_type, perm).is_none() {
                 let outcome = OperationOutcome::forbidden(insufficient_scope(&auth_user, &resource_type, perm));
                 return Err((StatusCode::FORBIDDEN, axum::Json(outcome)).into_response());
-            }
-            if let Err(msg) = patient_scope_may(&auth_user, &state.compartment_def, &resource_type, perm) {
+            } else if let Err(msg) = patient_scope_may(&auth_user, &state.compartment_def, &resource_type, perm) {
                 let outcome = OperationOutcome::forbidden(msg);
                 return Err((StatusCode::FORBIDDEN, axum::Json(outcome)).into_response());
             }

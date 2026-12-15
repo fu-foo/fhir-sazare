@@ -8,6 +8,7 @@ pub mod sqlite_audit;
 pub mod search_executor;
 pub mod index_builder;
 pub mod index_v2;
+pub mod matcher;
 #[cfg(test)]
 mod differential_tests;
 
@@ -19,6 +20,7 @@ pub use sqlite_index::{IndexUpdate, ResourceText, V1Index};
 pub use sqlite_audit::{AuditLog, Operation};
 pub use search_executor::{SearchExecutor, V1Executor, INDEX_NOT_READY};
 pub use index_builder::{resource_text, IndexBuilder, COMPARTMENT_PARAM, INDEX_FORMAT};
+pub use matcher::{judged, matches_all};
 
 /// A write transaction, begun IMMEDIATE: it takes the write lock first,
 /// waiting (`busy_timeout`) while another connection holds it.

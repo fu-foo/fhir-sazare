@@ -503,9 +503,16 @@ async fn scopes_are_read_with_context_and_v2_permissions() {
     let resp = c.http.post(format!("{}/$import", c.base)).bearer_auth(&system_write)
         .header("Content-Type", "application/fhir+ndjson").body(ndjson).send().await.unwrap();
     assert_eq!(resp.status(), 200);
-    // Granular (query) scopes grant nothing rather than everything.
+    // A granular (query) scope reaches what its query matches, not
+    // everything: no Observation here has a category (granular_scopes_test.rs
+    // holds what one reaches). For a write it grants nothing.
     let t = jwt("user/Observation.rs?category=laboratory", None);
-    assert_eq!(c.get("/Observation", &t).await.0, 403);
+    let (status, b) = c.get("/Observation", &t).await;
+    assert_eq!((status, &b["total"]), (200, &json!(0)), "{b}");
+    assert!(b.get("entry").is_none(), "{b}");
+    let t = jwt("user/Observation.cruds?category=laboratory", None);
+    let lab = json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "category": [{"coding": [{"code": "laboratory"}]}]});
+    assert_eq!(c.post("/Observation", &t, lab, &[]).await.0, 403);
 }
 
 #[tokio::test]

@@ -941,3 +941,175 @@ fn last_updated_found_on_the_local_day() {
     // With a zone, the point in time: both.
     assert_eq!(found("_lastUpdated=2025-12-31T23:30:00Z"), set(&["local", "utc"]));
 }
+
+const CONDITION_CATEGORIES: &[(&str, &str)] = &[
+    ("http://terminology.hl7.org/CodeSystem/condition-category", "problem-list-item"),
+    ("http://terminology.hl7.org/CodeSystem/condition-category", "encounter-diagnosis"),
+    ("http://hl7.org/fhir/us/core/CodeSystem/condition-category", "health-concern"),
+    // The same code in another system: a scope's `system|code` must tell them apart.
+    ("urn:local:categories", "problem-list-item"),
+];
+const OBSERVATION_CATEGORY: &str = "http://terminology.hl7.org/CodeSystem/observation-category";
+const CLINICAL: &[&str] = &["active", "resolved", "inactive"];
+
+/// Conditions for the limit's tests: none, one or two categories (with a
+/// system, or a bare code), a clinical status, a subject.
+fn conditions(rng: &mut Rng, patients: usize, n: usize) -> Vec<Value> {
+    (0..n)
+        .map(|i| {
+            let mut c = json!({"resourceType": "Condition", "id": format!("c{i}")});
+            let mut categories = vec![];
+            for _ in 0..rng.below(3) {
+                let (system, code) = *rng.pick(CONDITION_CATEGORIES);
+                categories.push(if rng.chance(15) { json!({"coding": [{"code": code}]}) } else { json!({"coding": [{"system": system, "code": code}]}) });
+            }
+            if !categories.is_empty() {
+                c["category"] = json!(categories);
+            }
+            if rng.chance(80) {
+                c["clinicalStatus"] = json!({"coding": [{"system": "http://terminology.hl7.org/CodeSystem/condition-clinical", "code": rng.pick(CLINICAL)}]});
+            }
+            if rng.chance(90) {
+                let n = rng.below(patients.max(1));
+                c["subject"] = json!({"reference": if rng.chance(10) { format!("Group/p{n}") } else { format!("Patient/p{n}") }});
+            }
+            c
+        })
+        .collect()
+}
+
+/// One group of a limit (`SearchQuery::any_of`), as a token's scope gives
+/// it: the patient's compartment or not, and a query of token parameters
+/// with plain values (in each of a token value's four forms).
+fn limit_group(rng: &mut Rng, resource_type: &str, patients: usize) -> Vec<SearchParameter> {
+    let token = |name: &str, value: String| SearchParameter { name: name.into(), value, modifier: None, prefix: None, param_type: SearchParamType::Token };
+    let form = |rng: &mut Rng, system: &str, code: &str| match rng.below(5) {
+        0 => code.to_string(),
+        1 => format!("{system}|"),
+        2 => format!("|{code}"),
+        _ => format!("{system}|{code}"),
+    };
+    let mut group = vec![];
+    if rng.chance(60) {
+        group.push(SearchParameter {
+            name: crate::COMPARTMENT_PARAM.into(),
+            value: format!("Patient/p{}", rng.below(patients.max(1))),
+            modifier: None,
+            prefix: None,
+            param_type: SearchParamType::Reference,
+        });
+    }
+    for _ in 0..rng.below(3) {
+        group.push(match (resource_type, rng.below(2)) {
+            ("Patient", _) => token("gender", rng.pick(GENDERS).to_string()),
+            ("Condition", 0) => {
+                let (system, code) = *rng.pick(CONDITION_CATEGORIES);
+                token("category", form(rng, system, code))
+            }
+            ("Condition", _) => {
+                let code = *rng.pick(CLINICAL);
+                token("clinical-status", form(rng, "http://terminology.hl7.org/CodeSystem/condition-clinical", code))
+            }
+            (_, 0) => {
+                let code = *rng.pick(CATEGORIES);
+                token("category", form(rng, OBSERVATION_CATEGORY, code))
+            }
+            (_, _) => token("status", rng.pick(STATUSES).to_string()),
+        });
+    }
+    group
+}
+
+/// A limit on a search (`SearchQuery::any_of`, what a token's scopes allow):
+/// the engine's answer is the model's of the query, of the resources the
+/// model finds in at least one group. And the product's one-resource matcher
+/// (`matcher::matches_all`) answers each group's query as the model does.
+fn run_limited(which: Which, seed: u64, patients: usize, observations: usize, queries: usize) {
+    FOLD_ACCENTS.with(|f| f.set(matches!(which, Which::V2)));
+    AS_WRITTEN.with(|f| f.set(matches!(which, Which::V2)));
+    V2_RANGE_READINGS.with(|f| f.set(matches!(which, Which::V2)));
+    let mut rng = Rng(seed.max(1));
+    let registry = SearchParamRegistry::new();
+    let mut resources = dataset(&mut rng, patients, observations, matches!(which, Which::V2));
+    resources.extend(conditions(&mut rng, patients, observations));
+    let (store, index, v2, entries) = load(&resources, &registry);
+    let v1 = V1Executor::new(&store, &index);
+    let exec: &dyn Backend = match which {
+        Which::V1 => &v1,
+        Which::V2 => &v2,
+    };
+    let mut failures = vec![];
+    let (mut some, mut narrowed, mut judged) = (0, 0, 0);
+    for _ in 0..queries {
+        let rt = *rng.pick(&["Patient", "Observation", "Observation", "Condition", "Condition"]);
+        let q = match rt {
+            // Half the time no criteria of the search's own: the limit alone.
+            _ if rng.chance(50) => String::new(),
+            "Condition" => format!("clinical-status={}", rng.pick(CLINICAL)),
+            _ => query(&mut rng, rt, patients),
+        };
+        if matches!(which, Which::V1) && q.contains("quantity") {
+            continue;
+        }
+        let mut parsed = SearchQuery::parse_with_registry(&q, Some(rt), &registry).unwrap_or_else(|e| panic!("seed {seed}: {rt}?{q}: {e}"));
+        // No group (nothing), or one to three; a group of no parameter is everything.
+        let groups: Vec<Vec<SearchParameter>> = (0..rng.below(4)).map(|_| limit_group(&mut rng, rt, patients)).collect();
+        parsed.any_of = Some(groups.clone());
+        let of_type: Vec<&String> = entries.keys().filter(|(t, _)| t == rt).map(|(_, id)| id).collect();
+        let in_group = |id: &str, g: &[SearchParameter]| g.iter().all(|p| param_matches(&entries[&(rt.to_string(), id.to_string())], p));
+        let unlimited: BTreeSet<String> = of_type.iter().filter(|id| query_matches(&entries, rt, id, &parsed)).map(|id| id.to_string()).collect();
+        let want: BTreeSet<String> = unlimited.iter().filter(|id| groups.iter().any(|g| in_group(id, g))).cloned().collect();
+        let got: BTreeSet<String> = exec.search(rt, &parsed).into_iter().collect();
+        let (page, total) = exec.search_with_total(rt, &SearchQuery { count: Some(3), ..parsed.clone() });
+        some += usize::from(!want.is_empty());
+        narrowed += usize::from(want.len() < unlimited.len());
+        let shown = format!("{rt}?{q} limited to {:?}", groups.iter().map(|g| g.iter().map(|p| format!("{}={}", p.name, p.value)).collect::<Vec<_>>().join("&")).collect::<Vec<_>>());
+        if got != want {
+            let extra: Vec<_> = got.difference(&want).take(5).collect();
+            let missing: Vec<_> = want.difference(&got).take(5).collect();
+            failures.push(format!("{shown}\n    engine has extra {extra:?}, misses {missing:?}"));
+        }
+        if total != want.len() || page.len() != want.len().min(3) || page.iter().any(|id| !want.contains(id)) {
+            failures.push(format!("{shown}\n    a page of 3: {page:?} of {total}, the model has {}", want.len()));
+        }
+        // Sorted: over a set too large to gather, the engine walks the sort
+        // key's index and checks each row against the limit.
+        let by_id = sazare_core::search_param::SortKey { name: "_id".into(), descending: rng.chance(50), param_type: None };
+        let (sorted, total) = exec.search_with_total(rt, &SearchQuery { sort: vec![by_id], ..parsed.clone() });
+        if total != want.len() || sorted.iter().cloned().collect::<BTreeSet<_>>() != want || sorted.len() != want.len() {
+            failures.push(format!("{shown}\n    sorted by _id: {} of {total}, the model has {}", sorted.len(), want.len()));
+        }
+        // The one-resource matcher, on each group's query (the compartment
+        // aside: the server judges that by the compartment definition).
+        for g in &groups {
+            let tokens: Vec<SearchParameter> = g.iter().filter(|p| p.name != crate::COMPARTMENT_PARAM).cloned().collect();
+            for id in &of_type {
+                judged += 1;
+                let model = in_group(id, &tokens);
+                let product = crate::matches_all(&entries[&(rt.to_string(), id.to_string())], &tokens);
+                if product != Ok(model) {
+                    failures.push(format!("{rt}/{id} against {tokens:?}: the matcher says {product:?}, the model {model}"));
+                }
+            }
+        }
+    }
+    // The limits must both let through and keep out, or nothing was compared.
+    assert!(some * 4 >= queries && narrowed * 4 >= queries, "seed {seed}: of {queries} limited queries {some} match anything, {narrowed} are narrowed");
+    assert!(judged > queries, "seed {seed}: the matcher judged {judged} resources");
+    assert!(
+        failures.is_empty(),
+        "seed {seed}: {} differences from the reference model:\n  {}",
+        failures.len(),
+        failures.iter().take(10).cloned().collect::<Vec<_>>().join("\n  ")
+    );
+}
+
+#[test]
+fn a_limit_of_groups_is_the_model_s_on_both_engines_and_in_the_matcher() {
+    for seed in 1..=12 {
+        run_limited(Which::V1, seed, 12, 60, 80);
+        run_limited(Which::V2, seed, 12, 60, 80);
+    }
+    run_limited(Which::V2, 99, 40, 400, 150);
+}
+

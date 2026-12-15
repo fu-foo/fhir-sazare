@@ -6,8 +6,12 @@
 //! `cruds` letters; patient/, user/, system/) and sazare's documented policy:
 //!
 //! - API keys and Basic users are operators: anything.
-//! - A JWT may do what a scope grants for that type and permission; a scope
-//!   with a query (`?category=…`, granular) grants nothing.
+//! - A JWT may do what a scope grants for that type and permission. A scope
+//!   with a query (`?category=…`, granular) counts for a read of a resource
+//!   and a search of its type, alone or as a batch's entry, where it reaches
+//!   what its query matches (every Observation here is a laboratory one, the
+//!   scope's category: what the query leaves out is
+//!   `granular_scopes_test.rs`'s); everywhere else it grants nothing.
 //! - A grant from `patient/` scopes only reaches the token's patient:
 //!   - without a patient in the token: nothing (403), whatever the target;
 //!   - types outside the compartment (Practitioner…): read, never written
@@ -195,14 +199,26 @@ enum Reach {
     Patient,
 }
 
-/// What `scopes` grant for `perm` on `rt`, from the SMART scope grammar.
+/// What `scopes` grant for `perm` on `rt`, from the SMART scope grammar,
+/// where a scope with a query grants nothing.
 fn reach(scopes: &str, rt: &str, perm: char) -> Option<Reach> {
+    reach_for(scopes, rt, perm, false)
+}
+
+/// [`reach`], for a request a scope's query is `evaluated` for (a read of a
+/// resource, a search of its type) or not.
+fn reach_for(scopes: &str, rt: &str, perm: char, evaluated: bool) -> Option<Reach> {
     let mut best = None;
     for s in scopes.split_whitespace() {
         let Some((ctx, rest)) = s.split_once('/') else { continue };
         let Some((ty, action)) = rest.split_once('.') else { continue };
-        if action.contains('?') {
-            continue; // granular: not evaluated, so it grants nothing
+        // Granular: the one query here is the category every Observation
+        // of these tests has, so where it is evaluated it leaves nothing out.
+        let (action, query) = action.split_once('?').map_or((action, None), |(a, q)| (a, Some(q)));
+        if let Some(q) = query
+            && !(evaluated && q == "category=laboratory" && ty != "*" && matches!(perm, 'r' | 's'))
+        {
+            continue;
         }
         let letters = match action {
             "read" => "rs",
@@ -233,7 +249,9 @@ fn expected(tok: &Token, case: &Case) -> Option<u16> {
     if scopes.is_empty() {
         return None;
     }
-    let Some(r) = reach(scopes, case.rt, case.perm) else { return Some(403) };
+    // A read of a resource (not of a version, a history or an operation).
+    let read = case.method == reqwest::Method::GET && case.perm == 'r' && case.path == format!("/{}/{}", case.rt, case.path.rsplit('/').next().unwrap_or(""));
+    let Some(r) = reach_for(scopes, case.rt, case.perm, read) else { return Some(403) };
     if r == Reach::All {
         // A PUT where nothing is stored creates: that needs a `c` reaching
         // every resource too. One from patient/ scopes only: as a patient
@@ -292,6 +310,7 @@ struct Case {
 
 fn obs(id: Option<&str>, patient: &str) -> Value {
     let mut o = json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"},
+                       "category": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "laboratory"}]}],
                        "subject": {"reference": format!("Patient/{patient}")}});
     if let Some(id) = id {
         o["id"] = json!(id);
@@ -473,7 +492,8 @@ fn sees(tok: &Token, key: &str, perm: char) -> bool {
         return true;
     }
     let rt = key.split('/').next().unwrap();
-    match reach(scopes, rt, perm) {
+    // A match of a search: a scope's query counts. What comes with it: not.
+    match reach_for(scopes, rt, perm, perm == 's') {
         None => false,
         Some(Reach::All) => true,
         Some(Reach::Patient) => match (tok.patient, owner_of(key)) {
@@ -566,7 +586,7 @@ async fn every_search_shows_what_the_policy_lets_the_token_see() {
             let refused = match tok.scopes {
                 None => Some(401),
                 Some("") => None,
-                Some(sc) => match reach(sc, s.rt, s.perm) {
+                Some(sc) => match reach_for(sc, s.rt, s.perm, s.perm == 's') {
                     None => Some(403),
                     Some(Reach::All) => None,
                     Some(Reach::Patient) => match (tok.patient, s.of) {

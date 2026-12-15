@@ -142,7 +142,7 @@ Found while reading, a defect of today: the well-known document lists `permissio
 which conformance.html defines as "support for SMARTv2 granular scope syntax"; sazare
 reads the `cruds` letters and grants nothing to a scope with a query. The README says
 so; the document claimed the capability all the same (§12.9; **taken out**, 2026-12-15,
-until G1 makes it true).
+and back with G1's first part, which evaluates such a scope for a read and a search).
 
 ## 4. The shape: one binary, two parts
 
@@ -401,7 +401,11 @@ two-valued `Grant` are replaced by this list; tests hold mixed tokens of each sh
   compartment part of a term as for the query: a version that was patient a's is a's
   to see after the resource was moved to b, and the versions since are not. Whether
   today's history answers so is looked at in G1 before anything is changed, and it
-  has a row in §7.
+  has a row in §7. Looked at (2026-12-15, with G1's first part): a vread judges the
+  version by itself, as here; an instance's history is refused whole when any of its
+  versions is outside the compartment, which shows less than this rule and never
+  more. G2 decides between them; G1 changes neither (a scope with a query grants
+  nothing for a version or a history yet).
 - **Out of scope looks like not there**: a read of a resource the grant leaves out is a
   404, as another patient's is (Inferno takes any 4xx), and no OperationOutcome names
   an id the grant leaves out.
@@ -666,6 +670,25 @@ document (it also says what the resource server does; it moves when the crate ha
 endpoints of its own to list, A2), keys and `/jwks` (§12.3), the refusal of `apps.dir`
 with the authorization server (§12.8), and B's findings still open (each a change of
 behaviour, one PR each).
+
+**G1's first part (2026-12-15).** The grant as a list of terms (`auth::scope_reach`,
+`Term`, `Reach`), for a read of a resource and a search of its type, alone or as a
+batch's entry (a Bundle entry answers as the request alone, which the authorization
+matrix holds, so the batch's GET entries came with it and not with G2). The terms go
+into the search as `SearchQuery::any_of`, which both engines answer; one resource is
+judged by `sazare_store::matches_all` from its extracted values; the differential
+tests compare both with the reference model on generated Patients, Observations and
+Conditions, with limits of every shape. What a query may hold is what those tests
+cover: token parameters with one plain value. **Fail closed by construction**: every
+other path still goes by `AuthUser::grant`, which doesn't see a scope with a query, so
+a path not yet given its rule grants nothing to one. The well-known document lists
+`permission-v2` again, and the eight rows of US Core's granular scopes and
+`conformance-370` are answered by tests. Left for G2, each with its test: versions and
+history, `$everything`, what `_include` and `_revinclude` bring, the conditional
+interactions and a transaction's inner searches, Subscriptions, and writes (§12.6:
+nothing in 1.0). Not covered by a test: the search on an index without compartments
+(the fallback that reads every match, only while an index from before 0.16 is being
+replaced).
 
 ## 12. Decisions
 

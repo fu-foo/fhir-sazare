@@ -143,8 +143,8 @@ Know these before you rely on sazare:
   a SMART app with a bearer token. Another way may be added.
 - **Auth:** API keys, Basic, JWT (HS256/RS256/JWKS) with SMART v1 and v2 scopes, SMART
   Backend Services. No built-in OAuth authorization server for user login (use an
-  external IdP). SMART v2 granular scopes (`?category=...`) are not evaluated and grant
-  nothing.
+  external IdP). SMART v2 granular scopes (`?category=...`) narrow a read and a search
+  (US Core's, for Condition and Observation); for everything else they grant nothing yet.
 
 ---
 
@@ -523,9 +523,8 @@ until five minutes after the start, less their life, and tries again.
 `/.well-known/smart-configuration` (read without credentials) says what `/token` does
 and nothing more: `client_credentials` with a signed assertion, the algorithms it
 verifies, the scopes the clients may be granted (so anyone can read that list; left out
-with no client), and `permission-v1`. It doesn't list `permission-v2`, which SMART defines
-as support for granular scopes (`?category=…`): those are not evaluated (above), though the
-v2 letters (`.rs`, `.cruds`) are read. It also leaves out
+with no client), and `permission-v1`/`permission-v2`, the two scope syntaxes it reads
+(granular scopes, `?category=…`, for a read and a search: above). It leaves out
 `code_challenge_methods_supported`, which SMART App Launch 2.2 lists as required: that is
 PKCE for an authorization flow sazare doesn't have, and listing `S256` would claim one.
 Without `auth.smart` it is 404. The CapabilityStatement names no OAuth endpoint (the
@@ -556,8 +555,22 @@ conditional update matching nothing) is a create: it needs `c` as well as `u`, b
 conditional interaction (create with `If-None-Exist` or `ifNoneExist`, update, patch, delete, a
 conditional reference) matches by searching, so it needs `s` too: without it, nothing
 would be found and a duplicate made. A scope with a query (`patient/Observation.rs?category=…`,
-SMART v2 granular) is not evaluated and grants nothing; a request it would have allowed is
-refused (403) naming it. Some operations need more than a
+SMART v2 granular) narrows a read of a resource and a search of its type (alone, or as a
+batch's entry) to what its query matches: a token's scopes are joined as a union, each
+scope reaching (the token's patient's resources, if it is a `patient/` scope) that match
+(its query, if it has one), so `patient/Observation.rs?category=laboratory` beside
+`user/Observation.rs?category=vital-signs` reads the patient's laboratory results and
+anyone's vital signs. The search's total, pages and `_summary=count` are of what the token
+reaches, and a read of a resource outside it is the 404 of an id that doesn't exist. The
+query may hold token parameters of the type, each with one plain value (`code`,
+`system|code`, `system|`, `|code`), joined by `&`: US Core's `category` scopes for
+Condition and Observation are of this kind. A query with anything else (a modifier,
+several values, a date or a reference, a chain, a result parameter) and a wildcard type
+with a query grant nothing, and the 403 names the scope and why. For every other
+interaction (a version, a history, `$everything`, what comes with a search by `_include`
+or `_revinclude`, every write, a conditional interaction, a Subscription) a scope with a
+query grants nothing yet, and a chained or `_has` parameter through a type the token's
+scopes narrow is refused (what matched would tell of resources outside the query). Some operations need more than a
 type's scope: `/metrics`, `$reindex` and `$demo` an operator or a `system/*` scope that
 writes; Bulk Data `$export` an operator or a `system/*` scope that reads; `$import` one
 that creates and updates; the dashboard (`/`, `$browse`, `$status`) a Basic user.

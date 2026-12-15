@@ -349,8 +349,9 @@ async fn process_batch_entry(
             match state.store.get(&entry.resource_type, &id) {
                 Ok(Some(data)) => {
                     let resource: Value = serde_json::from_slice(&data).unwrap_or(json!({}));
-                    // Another patient's resource: as if there were none.
-                    if crate::compartment_check::check_compartment_access(auth_user, &state.compartment_def, &entry.resource_type, &resource).is_err() {
+                    // Out of what the caller's scopes reach (another patient's,
+                    // outside a scope's query): as if there were none.
+                    if crate::compartment_check::check_read(state, auth_user, &entry.resource_type, &resource).is_err() {
                         return json!({"response": { "status": "404 Not Found" }});
                     }
                     json!({
@@ -362,7 +363,7 @@ async fn process_batch_entry(
                 // caller's to read (another patient's: as if there were none).
                 Ok(None) => match crate::handlers::crud::deleted_content(state, &entry.resource_type, &id) {
                     Some(was)
-                        if crate::compartment_check::check_compartment_access(auth_user, &state.compartment_def, &entry.resource_type, &was).is_ok() =>
+                        if crate::compartment_check::check_read(state, auth_user, &entry.resource_type, &was).is_ok() =>
                     {
                         json!({"response": { "status": "410 Gone" }})
                     }

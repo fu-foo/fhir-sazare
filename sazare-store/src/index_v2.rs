@@ -608,7 +608,7 @@ impl IndexV2 {
     /// Errors a query's values can carry (`:missing` not true/false, a
     /// number that doesn't parse), as the 400 message.
     fn validate(query: &SearchQuery) -> std::result::Result<(), String> {
-        for p in &query.parameters {
+        for p in query.parameters.iter().chain(query.any_of.iter().flatten().flatten()) {
             if p.modifier.as_deref() == Some("missing") {
                 let v = p.value.trim();
                 if v != "true" && v != "false" {
@@ -941,6 +941,11 @@ impl IndexV2 {
         for h in &query.has_parameters {
             crits.push(self.has(tid, h)?);
         }
+        if let Some(groups) = &query.any_of
+            && let Some(limit) = self.any_of(tid, groups)?
+        {
+            crits.push(limit);
+        }
         let all_of_type = Sql::new("SELECT rid FROM rkey INDEXED BY rkey_live WHERE tid = ? AND present = 1", vec![Arg::Int(tid)]);
         if crits.is_empty() {
             return Ok(Some(Compiled { sql: all_of_type, distinct: false, unfiltered: true, probe: None, count_sql: None }));
@@ -1021,6 +1026,48 @@ impl IndexV2 {
             crits.iter().flat_map(|c| c.probe.args.clone()).collect(),
         );
         Ok(Some(Compiled { sql: Sql::new(text, args), distinct: !unique, unfiltered: false, probe: Some(probe), count_sql }))
+    }
+
+    /// The limit of `SearchQuery::any_of` as one criterion: the union of its
+    /// groups, each the resources matching every parameter of the group.
+    /// `None` when a group has no parameter: it matches everything, so the
+    /// limit is none. No group at all matches nothing.
+    fn any_of(&self, tid: i64, groups: &[Vec<SearchParameter>]) -> Result<Option<Criterion>> {
+        if groups.iter().any(Vec::is_empty) {
+            return Ok(None);
+        }
+        let mut sets = Vec::new();
+        let mut probes = Vec::new();
+        for group in groups {
+            let crits: Vec<Criterion> = group.iter().map(|p| self.parameter(tid, p)).collect::<Result<_>>()?;
+            // The group's set: its most selective seekable criterion's, the
+            // others checked for each of its rows.
+            let driver = crits.iter().enumerate().filter(|(_, c)| c.seekable).min_by_key(|(_, c)| c.rank).map(|(i, _)| i);
+            let (mut text, mut args) = match driver {
+                Some(i) => (format!("SELECT DISTINCT g.rid AS rid FROM ({}) g", crits[i].set.text), crits[i].set.args.clone()),
+                None => (
+                    "SELECT g.rid AS rid FROM (SELECT rid FROM rkey INDEXED BY rkey_live WHERE tid = ? AND present = 1) g".to_string(),
+                    vec![Arg::Int(tid)],
+                ),
+            };
+            for (k, (_, c)) in crits.iter().enumerate().filter(|(j, _)| Some(*j) != driver).enumerate() {
+                text.push_str(if k == 0 { " WHERE " } else { " AND " });
+                let p = c.probe.with_rid("g.rid");
+                text.push_str(&p.text);
+                args.extend(p.args);
+            }
+            sets.push(Sql::new(format!("SELECT rid FROM ({text})"), args));
+            probes.push(Sql::new(
+                format!("({})", crits.iter().map(|c| c.probe.text.clone()).collect::<Vec<_>>().join(" AND ")),
+                crits.iter().flat_map(|c| c.probe.args.clone()).collect(),
+            ));
+        }
+        if sets.is_empty() {
+            return Ok(Some(Criterion { set: Sql::new("SELECT 0 AS rid WHERE 0", vec![]), probe: Sql::new("0", vec![]), seekable: true, rank: 0, unique: true, equality: false }));
+        }
+        let set = Sql::new(union_of(sets.iter().map(|s| s.text.clone()).collect()), sets.iter().flat_map(|s| s.args.clone()).collect());
+        let probe = Sql::new(or_of(probes.iter().map(|s| s.text.clone()).collect()), probes.iter().flat_map(|s| s.args.clone()).collect());
+        Ok(Some(Criterion { set, probe, seekable: true, rank: 2, unique: true, equality: false }))
     }
 
     fn probe_count(&self, set: &Sql) -> Result<i64> {

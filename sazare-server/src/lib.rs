@@ -333,6 +333,84 @@ pub fn compartment_search(
     Ok((ids, total))
 }
 
+/// A search of a type as the caller's scopes reach it, scopes with a query
+/// evaluated (design/smart-authorization.md, 6.1): the page `query` asks for
+/// and the total, of the matches within a term of the grant. The terms go
+/// into the search itself (`SearchQuery::any_of`), where the patient
+/// compartment alone went before, so totals, pages and counts are of what
+/// the token may see.
+pub fn search_within_reach(
+    state: &AppState,
+    executor: &SearchExecutor<'_>,
+    index: &SearchIndex,
+    auth_user: Option<&auth::AuthUser>,
+    resource_type: &str,
+    query: &sazare_core::SearchQuery,
+) -> Result<(Vec<String>, usize), String> {
+    let Some(user) = auth_user else {
+        return executor.search_with_total(resource_type, query);
+    };
+    let terms = match user.reach(&state.search_param_registry, resource_type, 's') {
+        // Nothing reached (the middleware refuses before this).
+        None => return Ok((Vec::new(), 0)),
+        Some(auth::Reach::Everything) => return executor.search_with_total(resource_type, query),
+        Some(reach) if !reach.has_queries() => {
+            // `patient/` scopes without a query: the compartment, as it was.
+            return compartment_search(state, executor, index, auth_user, resource_type, query);
+        }
+        Some(auth::Reach::Terms(terms)) => terms,
+    };
+    let in_compartment = state.compartment_def.is_in_compartment(resource_type);
+    let mut groups = Vec::new();
+    for term in &terms {
+        let mut group = Vec::new();
+        if term.patient {
+            // Without a patient in the token a `patient/` scope reaches nothing.
+            let Some(patient_id) = &user.patient_id else { continue };
+            if in_compartment {
+                group.push(sazare_core::SearchParameter {
+                    name: sazare_store::COMPARTMENT_PARAM.to_string(),
+                    value: format!("Patient/{patient_id}"),
+                    modifier: None,
+                    prefix: None,
+                    param_type: sazare_core::SearchParamType::Reference,
+                });
+            }
+        }
+        group.extend(term.query.iter().cloned());
+        groups.push(group);
+    }
+    if index.has_compartments() || !groups.iter().flatten().any(|p| p.name == sazare_store::COMPARTMENT_PARAM) {
+        let mut q = query.clone();
+        q.any_of = Some(groups);
+        return executor.search_with_total(resource_type, &q);
+    }
+    // An index without compartments (only while its replacement is built):
+    // every match is read and judged by itself.
+    let mut all = query.clone();
+    all.count = None;
+    all.offset = None;
+    let (ids, _) = executor.search_with_total(resource_type, &all)?;
+    let mut visible = Vec::new();
+    for chunk in ids.chunks(500) {
+        for r in executor.load_resources(resource_type, chunk)? {
+            if compartment_check::within_reach(state, auth_user, resource_type, &r, 's')
+                && let Some(id) = r.get("id").and_then(|v| v.as_str())
+            {
+                visible.push(id.to_string());
+            }
+        }
+    }
+    let keep: std::collections::HashSet<&str> = visible.iter().map(String::as_str).collect();
+    let mut ids: Vec<String> = ids.iter().filter(|id| keep.contains(id.as_str())).cloned().collect();
+    let total = ids.len();
+    ids.drain(..query.offset.unwrap_or(0).min(ids.len()));
+    if let Some(n) = query.count {
+        ids.truncate(n);
+    }
+    Ok((ids, total))
+}
+
 /// The first `n` matches of `query` the user may see (paging, sorting and the
 /// total aside): enough for the 0 / 1 / many decisions of conditional
 /// operations without reading every match.

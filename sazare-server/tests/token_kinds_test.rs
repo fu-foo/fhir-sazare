@@ -442,21 +442,29 @@ async fn metrics(base: &str) -> String {
     reqwest::Client::new().get(format!("{base}/metrics")).bearer_auth(ADMIN_KEY).send().await.unwrap().text().await.unwrap()
 }
 
-/// A granular scope (a query on the scope) grants nothing, and the refusal
-/// says so: a client holding `patient/Observation.rs?category=…` is not left
-/// to guess why it doesn't count. Directly and in a Bundle entry.
+/// Where a granular scope (a query on the scope) grants nothing (everything
+/// but a read and a search of the type), the refusal says so: a client
+/// holding `patient/Observation.rs?category=…` is not left to guess why it
+/// doesn't count. Directly and in a Bundle entry. A read of what the query
+/// leaves out is the 404 of an id that isn't there.
 #[tokio::test]
-async fn a_granular_scope_is_refused_saying_why() {
+async fn where_a_granular_scope_grants_nothing_the_refusal_says_why() {
     let (base, _dir) = start_with(&key_setting(Kind::Secret).await).await;
-    let token = sign(Sign::Hs256, Kind::Secret, &claims("patient/Observation.rs?category=laboratory", Some("p1")));
-    let (s, body) = get(&base, "/Observation/o-p1", &token).await;
-    assert_eq!(s, 403, "{body}");
+    let token = sign(Sign::Hs256, Kind::Secret, &claims("patient/Observation.cruds?category=laboratory", Some("p1")));
     let says = |b: &Value| b["issue"][0]["diagnostics"].as_str().unwrap_or_default().to_string();
-    assert!(says(&body).contains("patient/Observation.rs?category=laboratory narrows access with a query"), "{body}");
+    // o-p1 is no laboratory result: not there for this token, and the
+    // answer names no scope.
+    let (s, body) = get(&base, "/Observation/o-p1", &token).await;
+    assert_eq!(s, 404, "{body}");
+    assert!(!says(&body).contains("category"), "{body}");
+    // A version of it: the scope grants nothing there, and the 403 says so.
+    let (s, body) = get(&base, "/Observation/o-p1/_history/1", &token).await;
+    assert_eq!(s, 403, "{body}");
+    assert!(says(&body).contains("patient/Observation.cruds?category=laboratory narrows access with a query"), "{body}");
     assert!(says(&body).contains("grants nothing"), "{body}");
 
     let bundle = json!({"resourceType": "Bundle", "type": "batch",
-        "entry": [{"request": {"method": "GET", "url": "Observation/o-p1"}}]});
+        "entry": [{"request": {"method": "DELETE", "url": "Observation/o-p1"}}]});
     let r = reqwest::Client::new().post(&base).bearer_auth(&token).header("Content-Type", "application/fhir+json")
         .body(bundle.to_string()).send().await.unwrap();
     let s = r.status().as_u16();

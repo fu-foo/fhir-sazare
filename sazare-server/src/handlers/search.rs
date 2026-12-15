@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use crate::audit::{self, AuditContext};
 use crate::auth::AuthUser;
-use crate::compartment_check::{filter_by_compartment, filter_mixed_by_compartment};
+use crate::compartment_check::filter_mixed_by_compartment;
 use crate::AppState;
 
 /// Default page size per FHIR spec
@@ -98,6 +98,8 @@ fn base_params_without_paging(raw_query: &str) -> String {
 }
 
 /// Shared search execution path used by both GET and POST search handlers.
+/// A search of a type, alone or as a Bundle's entry: the caller's scopes
+/// with a query are evaluated (`auth::evaluates_queries`).
 pub(crate) async fn do_search(
     state: Arc<AppState>,
     resource_type: String,
@@ -107,6 +109,24 @@ pub(crate) async fn do_search(
     base_url: String,
 ) -> Result<Response, (StatusCode, Json<Value>)> {
     let mut query = SearchQuery::parse_with_registry(&raw_query, Some(&resource_type), &state.search_param_registry).map_err(super::query_refused)?;
+
+    // A chain or a `_has` goes through another type's resources and tells
+    // of them by what matches: through a type the caller's scopes narrow
+    // with a query it would tell what is outside them. Refused.
+    if let Some(user) = &auth_user {
+        let through = query.chain_parameters.iter().flat_map(|c| c.links.iter().map(|l| l.target_type.as_str())).chain(query.has_parameters.iter().map(|h| h.source_type.as_str()));
+        for t in through {
+            if user.reach(&state.search_param_registry, t, 's').is_some_and(|r| r.has_queries()) {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    Json(json!(OperationOutcome::forbidden(format!(
+                        "A chained or _has parameter through {t} is refused: the token's scopes narrow {t} with a query \
+                         (a SMART v2 granular scope), and what matched would tell of resources outside it"
+                    )))),
+                ));
+            }
+        }
+    }
 
     // A reference to this server by its absolute URL is the local reference:
     // `subject=http://host/fhir/Patient/1` is `subject=Patient/1`.
@@ -189,11 +209,8 @@ pub(crate) async fn do_search(
             q.offset = None;
             q.sort.clear();
             q.omit_total = false;
-            // A compartment-restricted user counts only what they may see.
-            if au.as_ref().is_some_and(|u| u.compartment_restricted(&rt, 's')) {
-                return crate::compartment_search(st, &executor, index, au.as_ref(), &rt, &q).map(|(_, total)| total);
-            }
-            executor.search_with_total(&rt, &q).map(|(_, total)| total)
+            // Only what the caller may see is counted.
+            crate::search_within_reach(st, &executor, index, au.as_ref(), &rt, &q).map(|(_, total)| total)
         })
         .await
         .map_err(search_error)?;
@@ -359,18 +376,16 @@ fn run_search(
     auth_user: Option<&AuthUser>,
 ) -> Result<(Vec<Value>, usize, Vec<Value>, Vec<Value>), String> {
     let executor = SearchExecutor::new(&state.store, index);
-    // A compartment-restricted user's matches are narrowed to the compartment
-    // *before* paging, so `total`, the page and the `next` link describe what
-    // they may see (filtering a page afterwards loses later matches).
-    let (ids, total) = if auth_user.is_some_and(|u| u.compartment_restricted(resource_type, 's')) {
-        crate::compartment_search(state, &executor, index, auth_user, resource_type, query)?
-    } else {
-        executor.search_with_total(resource_type, query)?
-    };
+    // What the caller may see narrows the matches *before* paging, so
+    // `total`, the page and the `next` link describe that (filtering a page
+    // afterwards loses later matches).
+    let (ids, total) = crate::search_within_reach(state, &executor, index, auth_user, resource_type, query)?;
 
     let resources = executor.load_resources(resource_type, &ids)?;
-    // Compartment filtering (already applied above; kept as a safety net).
-    let resources = filter_by_compartment(auth_user, &state.compartment_def, resource_type, resources);
+    // Already applied above; kept as a safety net: each match judged by
+    // itself, a scope's query from the resource's own values.
+    let resources: Vec<Value> =
+        resources.into_iter().filter(|r| crate::compartment_check::within_reach(state, auth_user, resource_type, r, 's')).collect();
 
     // Included resources are held to the same compartment rule as matches —
     // a resource outside the compartment can't be reached through a

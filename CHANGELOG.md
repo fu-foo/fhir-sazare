@@ -62,15 +62,37 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   exceed 300, the default. A server configured with more than an hour doesn't start
   until the setting is 3600 or less (UPGRADING); its clients ask for a new token when
   theirs expires, as they do today.
-- **`/.well-known/smart-configuration` no longer lists the `permission-v2` capability.**
-  SMART defines it as "support for SMARTv2 granular scope syntax"
-  (`patient/Observation.rs?category=…`), and a scope with a query is not evaluated and
-  grants nothing, as the README has said: the document claimed what the server doesn't
-  do. What is read is unchanged: the v2 letters (`.rs`, `.cruds`) are taken as before,
-  and so are the tokens. A client that decides by the capability whether to ask for v2
-  scopes would now ask for v1 ones (`.read`, `.write`), which are granted as before.
-  The capability comes back when granular scopes are evaluated
-  (design/smart-authorization.md, G1).
+- **A token's scope with a query now grants what the query matches, for a read and a
+  search** (Added, below). It granted nothing: a token carrying
+  `patient/Observation.rs?category=…|laboratory` and nothing else for Observation was
+  refused (403), and is now shown the patient's laboratory results. An identity provider
+  that put such scopes in its tokens gave nothing by them until now (UPGRADING).
+  `/.well-known/smart-configuration` listed `permission-v2`, which SMART defines as
+  "support for SMARTv2 granular scope syntax", before the server had it; it lists it
+  still, now with the support behind it.
+- **A search with a chained or `_has` parameter through a type the token's scopes narrow
+  with a query is refused** (403, naming the type): what matched would tell of
+  resources outside the query. Such a token could search nothing of that type before,
+  and other tokens are answered as before.
+
+### Added
+- **SMART v2 granular scopes, for a read and a search.** A scope with a query
+  (`patient/Observation.rs?category=http://terminology.hl7.org/CodeSystem/observation-category|laboratory`)
+  narrows a read of a resource and a search of its type, alone or as a batch's entry, to
+  what the query matches. A token's scopes are a union of terms, each (the token's
+  patient's compartment, if the scope is `patient/`) and (its query, if it has one): a
+  granular `patient/` scope beside a granular `user/` one reaches the patient's
+  resources of the first query and anyone's of the second, not the compartment over
+  both and not everything. The terms go into the search itself, so totals, pages and
+  `_summary=count` are of what the token reaches; a read outside it is a 404, as
+  another patient's resource is. What a query may hold: token parameters of the type,
+  each with one plain value, joined by `&`, which is what US Core's scopes for Condition
+  and Observation are. Anything else grants nothing and the 403 says why. Every other
+  interaction (versions, history, `$everything`, included resources, writes,
+  conditional interactions, Subscriptions) still takes a scope with a query as granting
+  nothing; they follow. The search and the one-resource check are compared with one
+  reference model on generated data (`sazare-store`'s differential tests), and the
+  README says what is covered.
 
 ### Changed
 - **The token endpoint has a crate of its own, `sazare-authz`** (the first step of the

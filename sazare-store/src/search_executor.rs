@@ -203,7 +203,7 @@ impl<'a> SearchExecutor<'a> {
 
 /// Whether a query has a quantity criterion (directly, in a chain or `_has`).
 fn uses_quantity(q: &SearchQuery) -> bool {
-    q.parameters.iter().any(|p| p.param_type == SearchParamType::Quantity)
+    q.parameters.iter().chain(q.any_of.iter().flatten().flatten()).any(|p| p.param_type == SearchParamType::Quantity)
         || q.chain_parameters.iter().any(|c| c.target_param_type == SearchParamType::Quantity)
         || q.has_parameters.iter().any(|h| h.target_param_type == SearchParamType::Quantity)
         || q.sort.iter().any(|k| k.param_type == Some(SearchParamType::Quantity))
@@ -401,6 +401,28 @@ impl<'a> V1Executor<'a> {
                 if narrow(&mut result, self.search_has(resource_type, has)?) {
                     break 'criteria;
                 }
+            }
+            // The limit of `SearchQuery::any_of`: in one of its groups, by
+            // every parameter of the group. A group of no parameter is
+            // everything, so no limit; no group is nothing.
+            if let Some(groups) = &query.any_of
+                && !groups.iter().any(Vec::is_empty)
+            {
+                let mut allowed: HashSet<String> = HashSet::new();
+                for group in groups {
+                    let mut of_group: Option<Vec<String>> = None;
+                    for param in group {
+                        if narrow(&mut of_group, self.search_parameter_within(resource_type, param, None)?) {
+                            break;
+                        }
+                    }
+                    allowed.extend(of_group.unwrap_or_default());
+                }
+                let all = match result.take() {
+                    Some(ids) => ids,
+                    None => self.store.list_ids(resource_type).map_err(|e| e.to_string())?,
+                };
+                result = Some(all.into_iter().filter(|id| allowed.contains(id)).collect());
             }
         }
 
