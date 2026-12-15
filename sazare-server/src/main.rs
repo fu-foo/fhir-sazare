@@ -600,6 +600,7 @@ async fn serve(args: Vec<String>) {
         )),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::in_dir(config.storage.data_dir.join("exports"))),
         seen_jti: sazare_server::smart::SeenAssertions::starting_now(),
+        authorization: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });

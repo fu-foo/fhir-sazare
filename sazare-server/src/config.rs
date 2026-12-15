@@ -132,6 +132,62 @@ pub struct SmartSettings {
     #[serde(default)]
     #[serde(deserialize_with = "section")]
     pub backend_clients: Vec<BackendClient>,
+    /// The authorization server for people at a browser (SMART App Launch):
+    /// login, consent, authorization codes. Off unless `enabled`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorization: Option<AuthorizationSettings>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthorizationSettings {
+    /// The one line that opens the login and consent pages.
+    #[serde(default)]
+    pub enabled: bool,
+    /// The apps that may ask a user for access.
+    #[serde(default)]
+    #[serde(deserialize_with = "section")]
+    pub apps: Vec<AuthorizationApp>,
+    /// The users who may log in and grant it.
+    #[serde(default)]
+    #[serde(deserialize_with = "section")]
+    pub users: Vec<AuthorizationUser>,
+}
+
+/// A public app (it authenticates by PKCE alone).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthorizationApp {
+    pub client_id: String,
+    /// The name shown at consent.
+    pub name: String,
+    /// Where the app may be sent back to: each compared with a request's
+    /// `redirect_uri` as a whole string.
+    #[serde(deserialize_with = "section")]
+    pub redirect_uris: Vec<String>,
+    /// The scopes the app may be granted: a listed scope covers a narrower
+    /// one (`patient/*.rs` covers `patient/Observation.rs`).
+    #[serde(default)]
+    #[serde(deserialize_with = "section")]
+    pub allowed_scopes: Vec<String>,
+}
+
+/// A user of the login page. Not a Basic user: the password opens the login
+/// page only, never the API or the dashboard.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthorizationUser {
+    pub username: String,
+    /// An Argon2 hash (`sazare-server auth hash-password`).
+    pub password_hash: String,
+    /// Who the user is in FHIR: `Patient/x` or `Practitioner/y`.
+    pub fhir_user: String,
+}
+
+impl std::fmt::Debug for AuthorizationUser {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthorizationUser").field("username", &self.username).field("fhir_user", &self.fhir_user).finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -595,6 +651,9 @@ impl ServerConfig {
                 }
             }
         }
+        if let Some(problem) = authorization_problem(&mut config) {
+            return Err(problem.into());
+        }
         // Backend Services tokens "SHALL be short-lived", and a token issued
         // can't be taken back: a life of a day or a year was taken as written.
         if let Some(ttl) = config.auth.smart.as_ref().and_then(|s| s.token_ttl_secs) {
@@ -758,6 +817,145 @@ impl ServerConfig {
 /// Where an unconfigured server keeps its data: `$XDG_DATA_HOME/sazare` or
 /// `~/.local/share/sazare` (Linux and other Unix), `~/Library/Application
 /// Support/sazare/data` (macOS), `%LOCALAPPDATA%\\sazare\\data` (Windows).
+/// Why `auth.smart.authorization` can't be used as written, if it can't
+/// (design/smart-authorization.md, §9); what is worth saying at start goes
+/// to the configuration's notes.
+fn authorization_problem(config: &mut ServerConfig) -> Option<String> {
+    let smart = config.auth.smart.as_ref()?;
+    let authorization = smart.authorization.as_ref()?;
+    let at = "auth.smart.authorization";
+    if !authorization.enabled {
+        // Written and not switched on: the line forgotten is noticed.
+        if !authorization.apps.is_empty() || !authorization.users.is_empty() {
+            config.notes.push(format!(
+                "{at} has apps or users and `enabled` is not true: the login and consent pages are off, and no app \
+                 can ask a user for access (set {at}.enabled: true to open them)"
+            ));
+        }
+        return None;
+    }
+    if authorization.apps.is_empty() || authorization.users.is_empty() {
+        return Some(format!(
+            "{at}.enabled is true with no {}: nobody could log in or no app could ask. Add them, or take `enabled` out",
+            if authorization.apps.is_empty() { "app (`apps`)" } else { "user (`users`)" }
+        ));
+    }
+    let jwt = config.auth.jwt.as_ref();
+    let (Some(issuer), Some(audience)) = (jwt.and_then(|j| j.issuer.as_deref()), jwt.and_then(|j| j.audience.as_deref())) else {
+        return Some(format!(
+            "{at} needs auth.jwt.issuer (the URL its pages are served at: <issuer>/authorize) and auth.jwt.audience \
+             (this server's FHIR base URL, which an authorization request names as `aud`)"
+        ));
+    };
+    if reqwest::Url::parse(issuer).map_or(true, |u| !matches!(u.scheme(), "http" | "https") || u.host().is_none()) {
+        return Some(format!("{at} needs auth.jwt.issuer to be the http(s) URL this server is reached at: <issuer>/authorize is where a user logs in"));
+    }
+    // A page of the operator's apps is the same origin as the login and
+    // consent pages: its script could read their forms and post them.
+    if config.apps.dir.is_some() {
+        return Some(format!(
+            "apps.dir and {at}.enabled are both set: apps served from /apps/ would share an origin with the login \
+             and consent pages, and their script could read and post those forms. Serve the apps from another \
+             server, or turn one of the two off"
+        ));
+    }
+    let mut ids = std::collections::HashSet::new();
+    for (i, app) in authorization.apps.iter().enumerate() {
+        let here = format!("{at}.apps[{i}]");
+        if app.client_id.trim().is_empty() || app.name.trim().is_empty() {
+            return Some(format!("{here} needs a client_id and a name (shown to the user at consent)"));
+        }
+        if !ids.insert(app.client_id.as_str()) || smart.backend_clients.iter().any(|c| c.client_id == app.client_id) {
+            return Some(format!("{here}: client_id `{}` is registered twice (among apps and backend_clients, a client_id names one client)", app.client_id));
+        }
+        // An id_token for such an app would carry the access tokens' audience.
+        if app.client_id.trim_end_matches('/') == audience.trim_end_matches('/') {
+            return Some(format!("{here}: a client_id can't be this server's FHIR base URL (auth.jwt.audience)"));
+        }
+        if app.redirect_uris.is_empty() {
+            return Some(format!("{here} (`{}`) needs at least one redirect_uri", app.client_id));
+        }
+        for uri in &app.redirect_uris {
+            if let Some(why) = redirect_uri_problem(uri) {
+                return Some(format!("{here} (`{}`): redirect_uri `{uri}` {why}", app.client_id));
+            }
+        }
+        for scope in &app.allowed_scopes {
+            let known_later = ["openid", "fhirUser", "offline_access", "online_access", "launch", "launch/encounter", "profile"];
+            if sazare_authz::scopes::parse(scope).is_some() || sazare_authz::scopes::OTHER_SCOPES.contains(&scope.as_str()) {
+                continue;
+            }
+            if known_later.contains(&scope.as_str()) {
+                // Listed and not granted: said, not dropped unseen.
+                config.notes.push(format!(
+                    "{here} (`{}`) lists the scope `{scope}`, which this version doesn't grant yet (no id_token, refresh \
+                     token or EHR launch): an app that asks for it gets its other scopes",
+                    app.client_id
+                ));
+                continue;
+            }
+            return Some(format!("{here} (`{}`): `{scope}` is not a scope (e.g. patient/*.rs, user/Observation.rs, launch/patient)", app.client_id));
+        }
+    }
+    let mut names = std::collections::HashSet::new();
+    for (i, user) in authorization.users.iter().enumerate() {
+        let here = format!("{at}.users[{i}]");
+        if user.username.is_empty() || user.username.len() > sazare_authz::login::NAME_MAX_LEN {
+            return Some(format!("{here} needs a username (of {} bytes at most)", sazare_authz::login::NAME_MAX_LEN));
+        }
+        if !names.insert(user.username.as_str()) {
+            return Some(format!("{here}: username `{}` is there twice", user.username));
+        }
+        if !crate::auth::credentials::is_argon2_hash(&user.password_hash) {
+            return Some(format!(
+                "{here} (`{0}`): password_hash must be an Argon2 hash, as `sazare-server auth hash-password {0}` prints",
+                user.username
+            ));
+        }
+        if sazare_authz::scopes::FhirUser::parse(&user.fhir_user).is_none() {
+            return Some(format!("{here} (`{}`): fhir_user must be `Patient/<id>` or `Practitioner/<id>`", user.username));
+        }
+    }
+    // Plain HTTP is served when configured so (a trial on one machine, a
+    // proxy that ends TLS in front): said, when the issuer isn't loopback.
+    let url = reqwest::Url::parse(issuer).ok()?;
+    let loopback = match url.host() {
+        Some(url::Host::Domain(d)) => d == "localhost",
+        Some(url::Host::Ipv4(a)) => a.is_loopback(),
+        Some(url::Host::Ipv6(a)) => a.is_loopback(),
+        None => false,
+    };
+    if url.scheme() == "http" && !loopback {
+        config.notes.push(format!(
+            "{at} is on and auth.jwt.issuer is http://: passwords, codes and tokens cross the network unencrypted \
+             unless something in front of sazare ends TLS. SMART requires TLS"
+        ));
+    }
+    None
+}
+
+/// Why a `redirect_uri` can't be registered: it is `https`, or `http` on a
+/// loopback address (a native or local app), an absolute URL without a
+/// fragment. No setting loosens this.
+fn redirect_uri_problem(uri: &str) -> Option<&'static str> {
+    let Ok(url) = reqwest::Url::parse(uri) else { return Some("is not an absolute URL") };
+    if url.fragment().is_some() {
+        return Some("has a fragment (RFC 6749 §3.1.2)");
+    }
+    let loopback = match url.host() {
+        Some(url::Host::Domain(d)) => d == "localhost",
+        Some(url::Host::Ipv4(a)) => a.is_loopback(),
+        Some(url::Host::Ipv6(a)) => a.is_loopback(),
+        None => false,
+    };
+    match url.scheme() {
+        "https" if url.host().is_some() => None,
+        "http" if loopback => None,
+        "http" => Some("is http and not on a loopback address: https is required"),
+        _ => Some("is not an https URL (or http on a loopback address)"),
+    }
+}
+
 pub fn user_data_dir() -> Option<PathBuf> {
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     if cfg!(windows) {
@@ -1152,6 +1350,108 @@ mod jwt_key_tests {
 
     fn fixture(name: &str) -> String {
         format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// `auth.smart.authorization` (design/smart-authorization.md, §9): what
+    /// start refuses, what it notes, and that written without `enabled` it
+    /// is off.
+    #[test]
+    fn the_authorization_server_s_settings_are_checked_at_start() {
+        let dir = tempfile::tempdir().unwrap();
+        // A real Argon2 hash (`auth hash-password` makes them so).
+        let hash = crate::auth::credentials::hash_password("pw").unwrap();
+        // The settings with `lines` in place of the marked ones.
+        let config = |top: &str, jwt: &str, enabled: &str, app: &str, user: &str| {
+            format!(
+                "{top}auth:\n  jwt:\n    {jwt}\n    {SECRET}\n  smart:\n    authorization:\n{enabled}      apps:\n{app}      users:\n{user}"
+            )
+        };
+        let jwt = "issuer: \"https://fhir.example\"\n    audience: \"https://fhir.example\"";
+        let on = "      enabled: true\n";
+        let app = |client_id: &str, uris: &str, scopes: &str| {
+            format!("        - client_id: \"{client_id}\"\n          name: \"An App\"\n          redirect_uris: {uris}\n          allowed_scopes: {scopes}\n")
+        };
+        let good_app = app("growth", "[\"https://app.example/cb\"]", "[\"launch/patient\", \"patient/*.rs\"]");
+        let user = |name: &str, hash: &str, fhir_user: &str| {
+            format!("        - username: \"{name}\"\n          password_hash: \"{hash}\"\n          fhir_user: \"{fhir_user}\"\n")
+        };
+        let good_user = user("amy", &hash, "Patient/amy");
+        let load = |yaml: String| load_in(dir.path(), &yaml);
+
+        // As the design's example has it: starts, on, nothing to note.
+        let c = load(config("", jwt, on, &good_app, &good_user)).unwrap();
+        assert!(crate::authorization::settings(&c).is_some());
+        assert_eq!(crate::authorization::authorization_endpoint(&c).as_deref(), Some("https://fhir.example/authorize"));
+        assert!(c.notes.is_empty(), "{:?}", c.notes);
+
+        // Written without `enabled`, or with it false: starts, off, and says so.
+        for enabled in ["", "      enabled: false\n"] {
+            let c = load(config("", jwt, enabled, &good_app, &good_user)).unwrap();
+            assert!(crate::authorization::settings(&c).is_none() && crate::authorization::authorization_endpoint(&c).is_none());
+            assert!(c.notes.iter().any(|n| n.contains("`enabled` is not true") && n.contains("pages are off")), "{:?}", c.notes);
+        }
+        // Off and empty: nothing to say. And off, nothing of it is checked
+        // (apps.dir beside it is fine).
+        let c = load(format!("auth:\n  jwt:\n    {jwt}\n    {SECRET}\n  smart:\n    authorization:\n      enabled: false\n")).unwrap();
+        assert!(c.notes.is_empty(), "{:?}", c.notes);
+        std::fs::create_dir_all(dir.path().join("static")).unwrap();
+        let apps_dir = "apps:\n  dir: static\n";
+        assert!(load(config(apps_dir, jwt, "", &good_app, &good_user)).is_ok());
+
+        // What start refuses, each by what the error says.
+        let two_apps = format!("{good_app}{good_app}");
+        let with_endpoint = "  smart:\n    token_endpoint: \"https://fhir.example/token\"\n".to_string();
+        let two_users = format!("{good_user}{good_user}");
+        let cases: Vec<(&str, String, &str)> = vec![
+            ("on with no app", config("", jwt, on, "", &good_user).replace("      apps:\n", "      apps: []\n"), "enabled is true with no app"),
+            ("on with no user", config("", jwt, on, &good_app, "").replace("      users:\n", "      users: []\n"), "enabled is true with no user"),
+            ("apps.dir with it", config(apps_dir, jwt, on, &good_app, &good_user), "apps.dir and auth.smart.authorization.enabled are both set"),
+            // (With the token endpoint given: without it the issuer is asked for that first.)
+            ("no issuer", config("", "audience: \"https://fhir.example\"", on, &good_app, &good_user).replace("  smart:\n", &with_endpoint), "needs auth.jwt.issuer"),
+            ("an issuer that is no URL", config("", "issuer: sazare\n    audience: \"https://fhir.example\"", on, &good_app, &good_user).replace("  smart:\n", &with_endpoint), "needs auth.jwt.issuer to be the http(s) URL"),
+            ("an app twice", config("", jwt, on, &two_apps, &good_user), "client_id `growth` is registered twice"),
+            ("a user twice", config("", jwt, on, &good_app, &two_users), "username `amy` is there twice"),
+            ("a client_id that is the FHIR base", config("", jwt, on, &app("https://fhir.example/", "[\"https://app.example/cb\"]", "[]"), &good_user), "can't be this server's FHIR base URL"),
+            ("no redirect_uri", config("", jwt, on, &app("growth", "[]", "[]"), &good_user), "needs at least one redirect_uri"),
+            ("an http redirect_uri", config("", jwt, on, &app("growth", "[\"http://app.example/cb\"]", "[]"), &good_user), "is http and not on a loopback address"),
+            ("a redirect_uri with a fragment", config("", jwt, on, &app("growth", "[\"https://app.example/cb#x\"]", "[]"), &good_user), "has a fragment"),
+            ("a custom scheme", config("", jwt, on, &app("growth", "[\"com.example.app:/cb\"]", "[]"), &good_user), "is not an https URL"),
+            ("a relative redirect_uri", config("", jwt, on, &app("growth", "[\"/cb\"]", "[]"), &good_user), "is not an absolute URL"),
+            ("not a scope", config("", jwt, on, &app("growth", "[\"https://app.example/cb\"]", "[\"patient/*.sr\"]"), &good_user), "`patient/*.sr` is not a scope"),
+            ("a wildcard with a query", config("", jwt, on, &app("growth", "[\"https://app.example/cb\"]", "[\"patient/*.rs?category=a\"]"), &good_user), "is not a scope"),
+            ("a plaintext password", config("", jwt, on, &good_app, &user("amy", "pw", "Patient/amy")), "password_hash must be an Argon2 hash"),
+            ("a user who is no patient or practitioner", config("", jwt, on, &good_app, &user("amy", &hash, "RelatedPerson/x")), "fhir_user must be `Patient/<id>` or `Practitioner/<id>`"),
+            ("a user who is a URL", config("", jwt, on, &good_app, &user("amy", &hash, "https://fhir.example/Patient/amy")), "fhir_user must be"),
+            ("a user with no name", config("", jwt, on, &good_app, &user("", &hash, "Patient/amy")), "username"),
+        ];
+        for (what, yaml, said) in cases {
+            let e = load(yaml).unwrap_err();
+            assert!(e.contains(said), "{what}: {e}");
+            assert!(!e.contains(&hash), "{what}: the hash in the error: {e}");
+        }
+        // An app whose client_id is a backend client's too.
+        let both = config("", jwt, on, &good_app, &good_user)
+            + "    backend_clients:\n      - client_id: growth\n        jwks_url: \"https://c.example/jwks\"\n        allowed_scopes: [\"system/*.rs\"]\n";
+        assert!(load(both).unwrap_err().contains("client_id `growth` is registered twice"));
+        // With an identity provider's keys: one issuer of people's tokens
+        // (auth.smart signs with the secret, and one key is set, not two).
+        let with_idp = config("", &format!("{jwt}\n    jwk_url: https://idp.example/certs"), on, &good_app, &good_user);
+        assert!(load(with_idp).is_err());
+
+        // Loopback http is a local app's; and what is listed and not
+        // granted yet is said, not dropped unseen.
+        let local = app("growth", "[\"http://127.0.0.1:4000/cb\", \"http://localhost/cb\", \"http://[::1]:9/cb\"]", "[\"openid\", \"fhirUser\", \"offline_access\", \"patient/*.rs\"]");
+        let c = load(config("", jwt, on, &local, &good_user)).unwrap();
+        for scope in ["openid", "fhirUser", "offline_access"] {
+            assert!(c.notes.iter().any(|n| n.contains(&format!("`{scope}`")) && n.contains("doesn't grant yet")), "{scope}: {:?}", c.notes);
+        }
+        assert_eq!(c.notes.len(), 3, "{:?}", c.notes);
+        // An http issuer that isn't this machine: started, and said.
+        let http = "issuer: \"http://fhir.example\"\n    audience: \"http://fhir.example\"";
+        let c = load(config("", http, on, &good_app, &good_user)).unwrap();
+        assert!(c.notes.iter().any(|n| n.contains("unencrypted")), "{:?}", c.notes);
+        let local = "issuer: \"http://localhost:8080\"\n    audience: \"http://localhost:8080\"";
+        assert!(load(config("", local, on, &good_app, &good_user)).unwrap().notes.is_empty());
     }
 
     /// One key verifies a token: two were taken in an order (jwk_url, secret,

@@ -50,7 +50,9 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ### Unreleased
 
-- **Nothing on disk changes from 0.33.0.**
+- **Nothing on disk changes from 0.33.0.** The authorization server
+  (`auth.smart.authorization`) is off unless its `enabled` line is written: a
+  configuration without it starts and answers as before.
 - **config.yaml: what may stop sazare from starting.** Two entries of
   `auth.smart.backend_clients` with the same `client_id`. Only the first was ever
   used: before upgrading, put the keys and scopes meant for that client in one entry

@@ -26,7 +26,25 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   entry and the id. A configuration written so doesn't start until the two are one
   entry (UPGRADING).
 
+### Changed
+- `POST /token` without `grant_type` answers its 422 as an OAuth error in JSON
+  (`invalid_request`), where it was the form reader's text.
+
 ### Added
+- **An authorization server, begun: a standalone launch by a public app** (SMART App
+  Launch; design/smart-authorization.md, milestone A2). With
+  `auth.smart.authorization.enabled: true`, sazare serves its own login and consent
+  pages at `<issuer>/authorize` and exchanges the code at `/token`
+  (`grant_type=authorization_code`). Off by default: without that line no route of it
+  exists, and nothing changes for a server that doesn't set it. Apps and users are in
+  the configuration file; apps are public (PKCE with S256, required); a patient user
+  grants `patient/` scopes that read their own record, a practitioner user `patient/`
+  scopes for a patient picked at consent and `user/` scopes. **Not built yet**:
+  `id_token` (`openid`, `fhirUser`), refresh tokens, EHR launch, confidential apps; and
+  not a promise of STABILITY.md yet. `apps.dir` together with it is refused at start
+  (a page under `/apps/` would share the login page's origin). The pages hold no
+  script; the flow is tested with the user played by HTTP requests, and walked through
+  in Firefox. See the README, Authorization.
 - **SMART v2 granular scopes, for an instance's history.** A scope with a query
   (`patient/Observation.rs?category=…|laboratory`) granted nothing there (403); it now
   reads the history, of the versions its query matched. With this, a scope with a

@@ -79,6 +79,7 @@ async fn start_with(clients: &[(&str, String, &[&str])], started: u64, settings:
         webhook: Arc::new(sazare_server::webhook::WebhookManager::new(Default::default())),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
         seen_jti: sazare_server::smart::SeenAssertions::started_at(started),
+        authorization: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });
