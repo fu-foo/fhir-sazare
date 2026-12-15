@@ -17,7 +17,9 @@ body{font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0
 h1{font-size:1.3rem}
 label{display:block;margin-top:1rem}
 input[type=text],input[type=password]{display:block;width:100%;box-sizing:border-box;padding:.5rem;font-size:1rem}
-button{margin-top:1.25rem;padding:.5rem 1.25rem;font-size:1rem}
+button{margin-top:1.25rem;margin-right:.5rem;padding:.5rem 1.25rem;font-size:1rem}
+fieldset{margin-top:1rem}
+fieldset label{margin-top:.5rem}
 .message{padding:.75rem;border:1px solid #b00020;color:#b00020}
 @media (prefers-color-scheme:dark){body{color:#eee;background:#161616}.message{border-color:#ff8a80;color:#ff8a80}}
 ";
@@ -100,6 +102,58 @@ pub fn login(action: &str, form_token: &str, request_id: Option<&str>, message: 
              <label>Password <input type=\"password\" name=\"password\" autocomplete=\"current-password\" required></label>\n\
              <button type=\"submit\">Sign in</button>\n</form>\n";
     page("Sign in", &body)
+}
+
+/// The consent page: the app by its registered name, the user, each scope
+/// offered as a checkbox in words (ticked: a subset is given by unticking),
+/// the patients to pick from when the grant may name one, and two buttons.
+/// The form carries the session's token and the request's id, and nothing
+/// else of the request.
+pub fn consent(
+    action: &str,
+    form_token: &str,
+    request_id: &str,
+    app_name: &str,
+    user: &str,
+    offer: &crate::consent::Offer,
+    message: Option<&str>,
+) -> String {
+    let mut body = format!("<h1>{} asks for access</h1>\n", escape(app_name));
+    body += &format!("<p>Signed in as {}.</p>\n", escape(user));
+    if let Some(message) = message {
+        body += &format!("<p class=\"message\" role=\"alert\">{}</p>\n", escape(message));
+    }
+    body += &format!("<form method=\"post\" action=\"{}\">\n", escape(action));
+    body += &format!("<input type=\"hidden\" name=\"form_token\" value=\"{}\">\n", escape(form_token));
+    body += &format!("<input type=\"hidden\" name=\"request\" value=\"{}\">\n", escape(request_id));
+    body += "<fieldset>\n<legend>It may</legend>\n";
+    for scope in &offer.scopes {
+        body += &format!(
+            "<label><input type=\"checkbox\" name=\"scope\" value=\"{}\" checked> {}</label>\n",
+            escape(scope),
+            escape(&crate::consent::describe(scope))
+        );
+    }
+    body += "</fieldset>\n";
+    if crate::scopes::needs_patient(&offer.scopes) {
+        body += "<fieldset>\n<legend>For the patient</legend>\n";
+        for (i, patient) in offer.patients.iter().enumerate() {
+            let shown = match &patient.name {
+                Some(name) => format!("{} ({})", escape(name), escape(&patient.id)),
+                None => escape(&patient.id),
+            };
+            // The only one offered is picked already.
+            let checked = if offer.patients.len() == 1 && i == 0 { " checked" } else { "" };
+            body += &format!("<label><input type=\"radio\" name=\"patient\" value=\"{}\"{checked}> {shown}</label>\n", escape(&patient.id));
+        }
+        if offer.patients.is_empty() {
+            body += "<p>No patient to choose.</p>\n";
+        }
+        body += "</fieldset>\n";
+    }
+    body += "<button type=\"submit\" name=\"decision\" value=\"allow\">Allow</button>\n\
+             <button type=\"submit\" name=\"decision\" value=\"deny\">Deny</button>\n</form>\n";
+    page("Allow access", &body)
 }
 
 /// A page that says something to the person at the browser and offers
@@ -188,6 +242,51 @@ mod tests {
             // none from the hostile text.
             assert!(!html.contains("\"\">") && !html.contains("value=\"\""), "{html}");
         }
+    }
+
+    /// The consent page carries the request's id and the session's token,
+    /// and nothing of the request that the server keeps itself (§5.3): no
+    /// client_id, redirect_uri, state or challenge to change in the form.
+    #[test]
+    fn the_consent_page_carries_the_request_s_id_and_nothing_else_of_it() {
+        use crate::consent::{Offer, PatientChoice};
+        let offer = Offer {
+            scopes: vec!["launch/patient".into(), "patient/Observation.rs".into(), "user/Practitioner.r".into()],
+            patients: vec![
+                PatientChoice { id: "amy".into(), name: Some("Amy <Shaw>".into()) },
+                PatientChoice { id: "bob".into(), name: None },
+            ],
+        };
+        let html = consent("/authorize/consent", "tok-1", "req-1", "Growth <Chart>", "dr\"smith", &offer, None);
+        assert!(html.contains("<h1>Growth &lt;Chart&gt; asks for access</h1>"), "{html}");
+        assert!(html.contains("Signed in as dr&quot;smith."), "{html}");
+        assert!(html.contains("<form method=\"post\" action=\"/authorize/consent\">"), "{html}");
+        // What the form posts: its fields' names, each as many times as there
+        // is something to say.
+        let names: Vec<&str> = html.match_indices(" name=\"").map(|(i, _)| html[i + 7..].split('"').next().unwrap()).collect();
+        assert_eq!(names, ["viewport", "form_token", "request", "scope", "scope", "scope", "patient", "patient", "decision", "decision"]);
+        for kept_by_the_server in ["client_id", "redirect_uri", "state", "code_challenge", "aud", "nonce"] {
+            assert!(!html.contains(kept_by_the_server), "`{kept_by_the_server}` in the form: {html}");
+        }
+        assert!(html.contains("<input type=\"checkbox\" name=\"scope\" value=\"patient/Observation.rs\" checked> Read and search Observation records of the patient</label>"), "{html}");
+        assert!(html.contains("<input type=\"radio\" name=\"patient\" value=\"amy\"> Amy &lt;Shaw&gt; (amy)</label>"), "{html}");
+        assert!(html.contains("<input type=\"radio\" name=\"patient\" value=\"bob\"> bob</label>"), "{html}");
+        assert!(html.contains("name=\"decision\" value=\"allow\"") && html.contains("name=\"decision\" value=\"deny\""), "{html}");
+        assert!(!html.to_lowercase().contains("<script") && !html.contains(" style=") && !html.contains("https://"), "{html}");
+
+        // One patient offered: picked already. No patient's scope: no picker.
+        let own = Offer { scopes: vec!["patient/Observation.rs".into()], patients: vec![PatientChoice { id: "amy".into(), name: None }] };
+        let html = consent("/a", "t", "r", "App", "amy", &own, Some("Choose a patient."));
+        assert!(html.contains("name=\"patient\" value=\"amy\" checked>"), "{html}");
+        assert!(html.contains("<p class=\"message\" role=\"alert\">Choose a patient.</p>"), "{html}");
+        let no_patient = Offer { scopes: vec!["user/Practitioner.r".into()], patients: offer.patients.clone() };
+        assert!(!consent("/a", "t", "r", "App", "smith", &no_patient, None).contains("name=\"patient\""));
+        // Hostile text wherever it can come from: a scope, a patient's id or
+        // name, the ids.
+        let hostile = "\"><script>alert(1)</script>";
+        let bad = Offer { scopes: vec![hostile.into(), "launch/patient".into()], patients: vec![PatientChoice { id: hostile.into(), name: Some(hostile.into()) }] };
+        let html = consent(hostile, hostile, hostile, hostile, hostile, &bad, Some(hostile));
+        assert!(!html.contains("<script") && !html.contains("\"\">"), "{html}");
     }
 
     /// The login page: a form that posts to this server with the session's
