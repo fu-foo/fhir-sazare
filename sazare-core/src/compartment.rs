@@ -171,23 +171,6 @@ impl CompartmentDef {
         self.patients_of(resource_type, resource).iter().any(|p| p == patient_id)
     }
 
-    /// Whether `resource` is in `patient_id`'s compartment and in no other
-    /// patient's: what a grant from `patient/` scopes may write. Being in it
-    /// ([`Self::resource_belongs_to_patient`]) is enough to read; a write of
-    /// a resource that names another patient too (Provenance.target is a
-    /// list; Task has `for` and `owner`, Coverage `beneficiary` and
-    /// `subscriber`, Person its links) would put it into that patient's
-    /// record, or change what is there.
-    pub fn resource_belongs_only_to_patient(
-        &self,
-        resource_type: &str,
-        resource: &Value,
-        patient_id: &str,
-    ) -> bool {
-        let of = self.patients_of(resource_type, resource);
-        !of.is_empty() && of.iter().all(|p| p == patient_id)
-    }
-
     /// The ids of the patients whose compartment `resource` is in: a Patient
     /// its own id; another member type every `Patient/<id>` its compartment
     /// fields reference (a field may hold one Reference or an array, e.g.
@@ -226,6 +209,107 @@ impl CompartmentDef {
     }
 }
 
+/// A reference to a Patient found in a resource: which one, or that it can't
+/// be told which.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PatientReference {
+    /// `Patient/<id>`, however written: relative, an absolute URL ending so,
+    /// either with `/_history/<version>` after it.
+    Id(String),
+    /// A Patient, and not one that can be told: said as it is to the caller.
+    Unclear(String),
+}
+
+/// Every reference to a Patient anywhere in `resource`, not only in the
+/// fields its compartment membership is read from
+/// ([`CompartmentDef::patients_of`]): what a grant from `patient/` scopes
+/// may write is a resource that names no patient but its own.
+///
+/// The compartment's fields are the ones a patient's reads go by, and they
+/// are few (R4's definition lists more: Observation.performer,
+/// Communication.recipient, a Patient's own links). A resource naming
+/// another patient in any other place is still that patient's to whoever
+/// searches by it, and a reference written as an absolute URL is the same
+/// reference: the search index holds its id too. So a write is judged by
+/// all of them, in every form:
+///
+/// - `Patient/<id>` and `<any base>/Patient/<id>`, with or without
+///   `/_history/<version>`, are that id (a base isn't compared: one that
+///   isn't this server's names another server's patient, and is judged as
+///   the id all the same, which refuses more, never less);
+/// - a reference to a contained Patient, a conditional one
+///   (`Patient?identifier=…`) left as written, one with `type: Patient` in
+///   any other form, and one by identifier alone that doesn't say its type
+///   is something else, can't be told: [`PatientReference::Unclear`].
+pub fn patient_references(resource: &Value) -> Vec<PatientReference> {
+    let contained_patients: Vec<&str> = resource
+        .get("contained")
+        .and_then(|c| c.as_array())
+        .map(|c| {
+            c.iter()
+                .filter(|r| r.get("resourceType").and_then(|t| t.as_str()) == Some("Patient"))
+                .filter_map(|r| r.get("id").and_then(|i| i.as_str()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    collect_patient_references(resource, &contained_patients, &mut out);
+    out
+}
+
+fn collect_patient_references(value: &Value, contained_patients: &[&str], out: &mut Vec<PatientReference>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|v| collect_patient_references(v, contained_patients, out)),
+        Value::Object(map) => {
+            let says_type = map.get("type").and_then(|t| t.as_str());
+            match map.get("reference") {
+                Some(Value::String(reference)) => {
+                    if let Some(found) = patient_reference(reference, says_type, contained_patients) {
+                        out.push(found);
+                    }
+                }
+                // A Reference by identifier alone: `identifier` is one
+                // object there (a resource's own identifiers are a list).
+                None if map.get("identifier").is_some_and(|i| i.is_object())
+                    && map.keys().all(|k| matches!(k.as_str(), "identifier" | "type" | "display" | "id" | "extension"))
+                    && says_type.is_none_or(|t| t == "Patient") =>
+                {
+                    out.push(PatientReference::Unclear("a reference by identifier alone, which doesn't say it is not a Patient (no `type`)".into()));
+                }
+                _ => {}
+            }
+            map.values().for_each(|v| collect_patient_references(v, contained_patients, out));
+        }
+        _ => {}
+    }
+}
+
+fn patient_reference(reference: &str, says_type: Option<&str>, contained_patients: &[&str]) -> Option<PatientReference> {
+    if let Some(local) = reference.strip_prefix('#') {
+        return contained_patients
+            .contains(&local)
+            .then(|| PatientReference::Unclear(format!("a reference to a contained Patient ({reference})")));
+    }
+    let mut parts: Vec<&str> = reference.split('/').collect();
+    if parts.len() >= 4 && parts[parts.len() - 2] == "_history" {
+        parts.truncate(parts.len() - 2);
+    }
+    if parts.len() >= 2 && parts[parts.len() - 2] == "Patient" {
+        let id = parts[parts.len() - 1];
+        let is_id = !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
+        return Some(if is_id {
+            PatientReference::Id(id.to_string())
+        } else {
+            PatientReference::Unclear(format!("a reference to a Patient that is not `Patient/<id>` ({reference})"))
+        });
+    }
+    let last = parts.last().copied().unwrap_or("");
+    if last.starts_with("Patient?") || says_type == Some("Patient") {
+        return Some(PatientReference::Unclear(format!("a reference to a Patient that is not `Patient/<id>` ({reference})")));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,7 +343,7 @@ mod tests {
                 assert!(elements.contains(&field.as_str()), "{rt}.{field} is not an element R4's compartment reads ({elements:?})");
                 // A resource naming a patient there is that patient's, and no other's.
                 let r = with_reference_at(field, &p("a"));
-                assert!(comp.resource_belongs_only_to_patient(rt, &r, "a"), "{rt} {r}");
+                assert_eq!(comp.patients_of(rt, &r), ["a"], "{rt} {r}");
                 assert!(!comp.resource_belongs_to_patient(rt, &r, "b"), "{rt} {r}");
                 // The same element holding one value, not a list.
                 let one = field.rsplit('.').fold(p("a"), |inner, step| json!({step: inner}));
@@ -289,10 +373,11 @@ mod tests {
         let p = |id: &str| json!({"reference": format!("Patient/{id}")});
         let staff = json!({"reference": "Practitioner/x"});
         let appointment = json!({"participant": [{"actor": staff}, {"actor": p("a")}]});
-        assert!(comp.resource_belongs_only_to_patient("Appointment", &appointment, "a"));
+        assert_eq!(comp.patients_of("Appointment", &appointment), ["a"]);
         assert!(!comp.resource_belongs_to_patient("Appointment", &appointment, "b"));
         let shared = json!({"participant": [{"actor": p("a")}, {"actor": p("b")}]});
-        assert!(comp.resource_belongs_to_patient("Appointment", &shared, "b") && !comp.resource_belongs_only_to_patient("Appointment", &shared, "b"));
+        assert!(comp.resource_belongs_to_patient("Appointment", &shared, "b"));
+        assert_eq!(comp.patients_of("Appointment", &shared), ["a", "b"]);
         assert!(comp.patients_of("Appointment", &json!({"participant": [{"actor": staff}]})).is_empty());
         let group = json!({"member": [{"entity": p("a")}, {"entity": p("b")}, {"entity": staff}]});
         assert_eq!(comp.patients_of("Group", &group), ["a", "b"]);
@@ -304,33 +389,35 @@ mod tests {
         assert_eq!(comp.patients_of("SupplyRequest", &json!({"deliverTo": p("a"), "requester": p("b")})), ["a"]);
     }
 
-    /// In one patient's compartment alone, or in another's too: every type
-    /// whose membership has several places or a list.
+    /// Every Patient a resource names, wherever and however written.
     #[test]
-    fn belongs_only_to_a_patient_when_no_other_is_named() {
-        let comp = CompartmentDef::patient_compartment();
-        let p = |id: &str| json!({"reference": format!("Patient/{id}")});
-        let staff = json!({"reference": "Practitioner/x"});
-        for (rt, own, both) in [
-            ("Provenance", json!({"target": [p("a")]}), json!({"target": [p("a"), p("b")]})),
-            ("Provenance", json!({"target": [p("a"), staff]}), json!({"target": [staff, p("b"), p("a")]})),
-            ("Task", json!({"for": p("a"), "owner": staff}), json!({"for": p("b"), "owner": p("a")})),
-            ("Task", json!({"for": p("a"), "owner": p("a")}), json!({"for": p("a"), "owner": p("b")})),
-            ("Coverage", json!({"beneficiary": p("a")}), json!({"beneficiary": p("b"), "subscriber": p("a")})),
-            ("Person", json!({"link": [{"target": p("a")}]}), json!({"link": [{"target": p("a")}, {"target": p("b")}]})),
-            ("Observation", json!({"subject": p("a")}), Value::Null),
+    fn every_reference_to_a_patient_is_found_however_written() {
+        use PatientReference::{Id, Unclear};
+        let ids = |v: Value| patient_references(&v);
+        let p = |r: &str| json!({"reference": r});
+        // The compartment's fields and any other place, a list or nested.
+        assert_eq!(ids(json!({"subject": p("Patient/a"), "performer": [p("Practitioner/x"), p("Patient/b")]})), [Id("b".into()), Id("a".into())]);
+        assert_eq!(ids(json!({"link": [{"other": p("Patient/b")}], "extension": [{"valueReference": p("Patient/c")}]})), [Id("c".into()), Id("b".into())]);
+        // An absolute URL, a version: the same patient.
+        assert_eq!(ids(p("https://fhir.example/base/Patient/b")), [Id("b".into())]);
+        assert_eq!(ids(p("Patient/b/_history/3")), [Id("b".into())]);
+        assert_eq!(ids(p("http://x/Patient/b/_history/3")), [Id("b".into())]);
+        // Not a Patient.
+        assert_eq!(ids(json!({"a": p("Practitioner/Patient"), "b": p("Group/g"), "c": p("urn:uuid:1"), "d": p("#x"),
+            "e": {"identifier": {"value": "1"}, "type": "Practitioner"}, "identifier": [{"value": "mrn"}]})), []);
+        // A Patient, and which can't be told.
+        for unclear in [
+            json!({"contained": [{"resourceType": "Patient", "id": "x"}], "subject": p("#x")}),
+            p("Patient?identifier=mrn|1"),
+            p("https://x/Patient?identifier=1"),
+            json!({"reference": "urn:uuid:1", "type": "Patient"}),
+            p("Patient/a b"),
+            json!({"identifier": {"system": "mrn", "value": "1"}}),
+            json!({"identifier": {"value": "1"}, "type": "Patient", "display": "x"}),
         ] {
-            assert!(comp.resource_belongs_only_to_patient(rt, &own, "a"), "{rt} {own}");
-            if !both.is_null() {
-                assert!(comp.resource_belongs_to_patient(rt, &both, "a"), "{rt} {both}: in a's (to read)");
-                assert!(!comp.resource_belongs_only_to_patient(rt, &both, "a"), "{rt} {both}: and in b's");
-            }
-            // Another patient's alone, or nobody's: not this patient's.
-            assert!(!comp.resource_belongs_only_to_patient(rt, &own, "b"), "{rt} {own}");
+            let found = ids(unclear.clone());
+            assert!(matches!(found.as_slice(), [Unclear(_)]), "{unclear}: {found:?}");
         }
-        assert!(!comp.resource_belongs_only_to_patient("Task", &json!({"owner": staff}), "a"), "in no compartment");
-        assert!(!comp.resource_belongs_only_to_patient("Practitioner", &json!({"id": "a"}), "a"), "outside the compartment");
-        assert!(comp.resource_belongs_only_to_patient("Patient", &json!({"id": "a"}), "a"));
     }
     use serde_json::json;
 
