@@ -72,7 +72,10 @@ async fn start(yaml: &str) -> (String, TempDir) {
         ws_registry: Arc::new(sazare_server::websocket::WsRegistry::new()),
         webhook: Arc::new(sazare_server::webhook::WebhookManager::new(Default::default())),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
-        seen_jti: Default::default(),
+        // Started long enough ago that no assertion could be from before.
+        seen_jti: sazare_server::smart::SeenAssertions::started_at(
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() - 3600,
+        ),
         authorization: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
@@ -523,3 +526,511 @@ async fn discovery_and_the_routes_follow_the_switch() {
     let (status, body) = token(&off, &code_fields("x")).await;
     assert_eq!((status, &body["error"]), (400, &json!("unsupported_grant_type")), "{body}");
 }
+
+// ---- the rows of ci/smart_requirements.tsv that milestone A2 answers --------
+//
+// Each test says which rows it holds (`requirement:`), and the table's check
+// reads that and the test run's results (ci/smart_requirements.py).
+
+const RS384_PEM: &str = include_str!("fixtures/smart_client_rs384.pem");
+const RS384_JWK: &str = r#"{"kty":"RSA","alg":"RS384","use":"sig","kid":"rs384-1","n":"2vD05j6ZZjXPw-Z8lc_6xFwfpFGKOjt3d6I-bGNCccA-yQGGe902YMY-1ZAwuKfxr6Ya_TdDHCTY3h0PGDuAYYyzkyiqllcqaRmS58xhanlUaDIDwQhXX7yr3eC-tOQSqdiYvsrkMxtIIGYXpXee-wfgZYJ9BHQRY_rLPfgUV_6GM7gg3Zl7SxZwpAXBF9Lcp2HCXyCiLDfZ33m15MkSKAqw0lwc6YpL6GJ9wBmcPzaWBzcYos1iU82X34bnVNPvryWNNNHHmc4-XmUj4npsNmqeXEuLetqyTDZsVA1V6CLTT0MhEPymW7FQin2qpglu96xTi3z94AjFrSPAtyzNvQ","e":"AQAB"}"#;
+
+/// As `settings(true)`, with an app that may have any `patient/` or `user/`
+/// scope that reads, and a backend client registered for US Core's
+/// `system/` scopes, one by one (a backend client's list is compared as
+/// whole strings).
+fn wide_settings() -> String {
+    let system: Vec<String> = us_core_types().into_iter().map(|(_, t)| format!("system/{t}.rs")).collect();
+    settings(true).replace("\"user/Practitioner.rs\", \"openid\"", "\"user/*.rs\"")
+        + &format!(
+            "    backend_clients:\n      - client_id: backend\n        jwks: {{\"keys\": [{RS384_JWK}]}}\n        allowed_scopes: {}\n",
+            json!(system)
+        )
+}
+
+/// A standalone launch up to the app's `redirect_uri`: the user logs in,
+/// ticks `ticked` (all that is offered, for `None`) and picks `patient`.
+/// The answer that sends the browser back.
+async fn launch(base: &str, user: (&str, &str), scope: &str, ticked: Option<&[&str]>, patient: Option<&str>) -> Answer {
+    let mut browser = Browser::new(base);
+    let login = browser.get(&authorize_query(scope, &[])).await;
+    assert_eq!(login.status, 200, "{}", login.body);
+    let consent = browser.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", user.0), ("password", user.1)]).await;
+    assert_eq!(consent.status, 200, "{}", consent.body);
+    let offered: Vec<String> = consent.body.match_indices("name=\"scope\" value=\"").map(|(i, m)| consent.body[i + m.len()..].split('"').next().unwrap().to_string()).collect();
+    let (form_token, request) = (consent.field("form_token"), consent.field("request"));
+    let mut fields: Vec<(&str, &str)> = vec![("form_token", &form_token), ("request", &request), ("decision", "allow")];
+    match ticked {
+        Some(ticked) => fields.extend(ticked.iter().map(|s| ("scope", *s))),
+        None => fields.extend(offered.iter().map(|s| ("scope", s.as_str()))),
+    }
+    if let Some(patient) = patient {
+        fields.push(("patient", patient));
+    }
+    browser.post("/authorize/consent", &fields).await
+}
+
+/// The token endpoint's answer whole: status, headers, body as text.
+async fn exchange(base: &str, fields: &[(&str, &str)]) -> (u16, reqwest::header::HeaderMap, String) {
+    let resp = reqwest::Client::new().post(format!("{base}/token")).form(fields).send().await.unwrap();
+    (resp.status().as_u16(), resp.headers().clone(), resp.text().await.unwrap())
+}
+
+/// A launch through to the token response's JSON.
+async fn token_of(base: &str, user: (&str, &str), scope: &str, ticked: Option<&[&str]>, patient: Option<&str>) -> Value {
+    let back = launch(base, user, scope, ticked, patient).await;
+    let code = value(&back.sent_to().1, "code").unwrap_or_else(|| panic!("no code: {:?}", back.location));
+    let (status, _, body) = exchange(base, &code_fields(&code)).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+const SMITH: (&str, &str) = ("drsmith", "smith-pw");
+const AMY: (&str, &str) = ("amy", "amy-pw");
+
+async fn well_known(base: &str) -> Value {
+    reqwest::get(format!("{base}/.well-known/smart-configuration")).await.unwrap().json().await.unwrap()
+}
+
+fn listed(document: &Value, key: &str) -> Vec<String> {
+    document[key].as_array().unwrap_or_else(|| panic!("{key}: {document}")).iter().map(|v| v.as_str().unwrap().to_string()).collect()
+}
+
+/// PKCE: S256 and never plain, said in discovery and held at the request;
+/// and the verifier is there and right when the code is exchanged.
+///
+/// requirement: app-launch-14, app-launch-15, app-launch-31, conformance-394
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pkce_is_s256_and_the_verifier_is_checked_at_the_exchange() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    assert_eq!(listed(&well_known(&base).await, "code_challenge_methods_supported"), ["S256"]);
+    let mut browser = Browser::new(&base);
+    // S256 is taken; plain, or a challenge with no method (plain by RFC 7636's default), is not.
+    assert_eq!(browser.get(&authorize_query("patient/Observation.rs", &[])).await.status, 200);
+    for (what, changes) in [
+        ("plain", vec![("code_challenge_method", Some("plain"))]),
+        ("no method", vec![("code_challenge_method", None)]),
+        ("plain, the challenge being the verifier", vec![("code_challenge_method", Some("plain")), ("code_challenge", Some(VERIFIER))]),
+        ("no challenge at all", vec![("code_challenge", None), ("code_challenge_method", None)]),
+    ] {
+        let refused = browser.get(&authorize_query("patient/Observation.rs", &changes)).await;
+        assert_eq!(value(&refused.sent_to().1, "error").as_deref(), Some("invalid_request"), "{what}");
+        assert_eq!(value(&refused.sent_to().1, "code"), None, "{what}");
+    }
+    // At the exchange: no verifier, an empty one, another one, the challenge itself.
+    for (what, verifier) in [("none", None), ("empty", Some("")), ("another", Some("x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x-x")), ("the challenge", Some(CHALLENGE))] {
+        let back = launch(&base, AMY, "patient/Observation.rs", None, Some("a")).await;
+        let code = value(&back.sent_to().1, "code").unwrap();
+        let mut fields = code_fields(&code);
+        fields.retain(|(n, _)| *n != "code_verifier");
+        if let Some(verifier) = verifier {
+            fields.push(("code_verifier", verifier));
+        }
+        let (status, _, body) = exchange(&base, &fields).await;
+        assert_eq!(status, 400, "{what}: {body}");
+        assert!(!body.contains("access_token"), "{what}: {body}");
+    }
+    // Control: the verifier the challenge was made from.
+    assert!(token_of(&base, AMY, "patient/Observation.rs", None, Some("a")).await["access_token"].is_string());
+}
+
+/// A page of any origin reads discovery, and reaches the token endpoint and
+/// the FHIR API: a browser-based app's origin is among them (sazare keeps
+/// no list of origins; README, Authorization, says what that rests on).
+///
+/// requirement: app-launch-16, app-launch-17
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_browser_based_app_reads_discovery_and_reaches_the_token_endpoint_and_the_api() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    let c = reqwest::Client::new();
+    let origin = "https://app.example";
+    let allowed = |r: &reqwest::Response| r.headers().get("access-control-allow-origin").map(|v| v.to_str().unwrap().to_string());
+    for path in ["/.well-known/smart-configuration", "/metadata"] {
+        let resp = c.get(format!("{base}{path}")).header("origin", origin).send().await.unwrap();
+        assert_eq!((resp.status().as_u16(), allowed(&resp).as_deref()), (200, Some("*")), "{path}");
+        // Any other origin too.
+        let resp = c.get(format!("{base}{path}")).header("origin", "https://elsewhere.example").send().await.unwrap();
+        assert_eq!(allowed(&resp).as_deref(), Some("*"), "{path}");
+    }
+    // The preflight a browser sends before a token request or an API call
+    // with a bearer token, and the answers themselves.
+    for (path, method, headers) in [("/token", "POST", "content-type"), ("/Observation", "GET", "authorization")] {
+        let pre = c.request(reqwest::Method::OPTIONS, format!("{base}{path}")).header("origin", origin)
+            .header("access-control-request-method", method).header("access-control-request-headers", headers).send().await.unwrap();
+        assert!(pre.status().is_success(), "{path}: {}", pre.status());
+        assert_eq!(allowed(&pre).as_deref(), Some("*"), "{path}");
+        let methods = pre.headers()["access-control-allow-methods"].to_str().unwrap().to_string();
+        assert!(methods.contains(method), "{path}: {methods}");
+        let wanted = pre.headers()["access-control-allow-headers"].to_str().unwrap().to_lowercase();
+        assert!(wanted == "*" || wanted.contains(headers), "{path}: {wanted}");
+    }
+    let back = launch(&base, AMY, "patient/Observation.rs", None, Some("a")).await;
+    let code = value(&back.sent_to().1, "code").unwrap();
+    let resp = c.post(format!("{base}/token")).header("origin", origin).form(&code_fields(&code)).send().await.unwrap();
+    assert_eq!((resp.status().as_u16(), allowed(&resp).as_deref()), (200, Some("*")));
+    let token: Value = resp.json().await.unwrap();
+    let resp = c.get(format!("{base}/Observation")).header("origin", origin).bearer_auth(token["access_token"].as_str().unwrap()).send().await.unwrap();
+    assert_eq!((resp.status().as_u16(), allowed(&resp).as_deref()), (200, Some("*")));
+}
+
+/// An app is registered with the authorization server before it asks: its
+/// `client_id`, and the complete address it may be sent back to. One that
+/// isn't registered, or an address that isn't the registered one whole, is
+/// refused; and a registration without a `client_id` or an address is not
+/// taken.
+///
+/// requirement: app-launch-18, app-launch-24
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_is_registered_with_its_client_id_and_its_complete_address() {
+    let (base, _dir) = start(&wide_settings()).await;
+    let mut browser = Browser::new(&base);
+    assert_eq!(browser.get(&authorize_query("patient/Observation.rs", &[])).await.status, 200, "control: the registered app and address");
+    for (what, changes) in [
+        ("an app that isn't registered", vec![("client_id", Some("stranger"))]),
+        ("the registered address with a path added", vec![("redirect_uri", Some("https://app.example/callback/x"))]),
+        ("the registered address with a query added", vec![("redirect_uri", Some("https://app.example/callback?a=b"))]),
+        ("the registered host with another path", vec![("redirect_uri", Some("https://app.example/other"))]),
+        ("the registered address over http", vec![("redirect_uri", Some("http://app.example/callback"))]),
+    ] {
+        let refused = browser.get(&authorize_query("patient/Observation.rs", &changes)).await;
+        assert_eq!((refused.status, refused.location), (400, None), "{what}");
+    }
+    // The registration itself, as the server loads it.
+    let registered = |app: &str| {
+        let yaml = settings(true).replace("        - client_id: growth-chart\n          name: \"Growth Chart\"\n          redirect_uris: [\"https://app.example/callback\"]\n", app);
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("config.yaml");
+        // The cheap hashes of these tests are Argon2 hashes as any other.
+        std::fs::write(&file, yaml).unwrap();
+        ServerConfig::load(Some(file.to_str().unwrap())).map(|_| ()).map_err(|e| e.to_string())
+    };
+    let app = |id: &str, uris: &str| format!("        - {id}name: \"Growth Chart\"\n          redirect_uris: {uris}\n");
+    assert_eq!(registered(&app("client_id: growth-chart\n          ", "[\"https://app.example/callback\"]")), Ok(()), "control");
+    assert!(registered(&app("", "[\"https://app.example/callback\"]")).unwrap_err().contains("client_id"));
+    assert!(registered(&app("client_id: \"\"\n          ", "[\"https://app.example/callback\"]")).unwrap_err().contains("client_id"));
+    assert!(registered(&app("client_id: growth-chart\n          ", "[]")).unwrap_err().contains("redirect_uri"));
+    assert!(registered(&app("client_id: growth-chart\n          ", "[\"/callback\"]")).unwrap_err().contains("not an absolute URL"));
+}
+
+/// The authorization endpoint takes a GET and a POST; the decision goes to
+/// the app by the browser being sent to its `redirect_uri`: with a `code`
+/// when access is granted, with an error when it is denied.
+///
+/// requirement: app-launch-48, app-launch-49, app-launch-53, app-launch-54, app-launch-56, app-launch-57
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_decision_reaches_the_app_at_its_redirect_uri() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    // GET, and POST with the same parameters as a form: the login page.
+    let mut browser = Browser::new(&base);
+    let by_get = browser.get(&authorize_query("patient/Observation.rs", &[])).await;
+    let query = authorize_query("patient/Observation.rs", &[]);
+    let params: Vec<(String, String)> = serde_urlencoded::from_str(query.split_once('?').unwrap().1).unwrap();
+    let request = browser.http.post(format!("{base}/authorize")).form(&params);
+    let by_post = browser.send(request).await;
+    for (how, answer) in [("GET", &by_get), ("POST", &by_post)] {
+        assert!(answer.status == 200 && answer.body.contains("<h1>Sign in</h1>"), "{how}: {} {}", answer.status, answer.body);
+    }
+    // And a POST goes on to a code as a GET does.
+    let consent = browser.post("/authorize/login", &[("form_token", &by_post.field("form_token")), ("request", &by_post.field("request")), ("username", "amy"), ("password", "amy-pw")]).await;
+    let granted = browser.post("/authorize/consent", &[("form_token", &consent.field("form_token")), ("request", &consent.field("request")),
+        ("scope", "patient/Observation.rs"), ("patient", "a"), ("decision", "allow")]).await;
+    // Granted: the browser is sent (a redirect) to the registered address, with the code.
+    assert_eq!(granted.status, 303);
+    let (address, query) = granted.sent_to();
+    assert_eq!(address, CALLBACK);
+    let code = value(&query, "code").expect("a code");
+    assert!(code.len() >= 43 && value(&query, "error").is_none(), "{query:?}");
+    // The code is the one the server made: it is exchanged.
+    assert_eq!(exchange(&base, &code_fields(&code)).await.0, 200);
+    // Denied: sent to the same address, with an error and no code.
+    let again = browser.get(&authorize_query("patient/Observation.rs", &[])).await;
+    let denied = browser.post("/authorize/consent", &[("form_token", &again.field("form_token")), ("request", &again.field("request")),
+        ("scope", "patient/Observation.rs"), ("patient", "a"), ("decision", "deny")]).await;
+    assert_eq!(denied.status, 303);
+    let (address, query) = denied.sent_to();
+    assert_eq!((address.as_str(), value(&query, "error").as_deref(), value(&query, "code")), (CALLBACK, Some("access_denied"), None));
+}
+
+/// The `state` comes back exact; and what the capabilities listed say is
+/// so: a standalone launch, by POST too, of a public app that authenticates
+/// with nothing, with the patient asked for by `launch/patient` given in
+/// the token response; and the document names the authorization endpoint.
+///
+/// requirement: app-launch-59, conformance-353, conformance-354, conformance-355, conformance-363, conformance-383
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_the_capabilities_say_is_so() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    let document = well_known(&base).await;
+    let capabilities = listed(&document, "capabilities");
+    for capability in ["launch-standalone", "authorize-post", "client-public", "context-standalone-patient"] {
+        assert!(capabilities.contains(&capability.to_string()), "{capability}: {capabilities:?}");
+    }
+    // launch-standalone: the document names where a launch begins, and one
+    // begun there, with no EHR and no `launch` parameter, ends in a token.
+    assert_eq!(document["authorization_endpoint"], format!("{ISSUER}/authorize"));
+    // The state, exact, with what a URL could mangle.
+    for state in ["st/ate 1&x", "a+b%20c=d#e", "日本語 ✓", "x".repeat(300).as_str()] {
+        let mut browser = Browser::new(&base);
+        let login = browser.get(&authorize_query("launch/patient patient/Observation.rs", &[("state", Some(state))])).await;
+        let consent = browser.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", "amy"), ("password", "amy-pw")]).await;
+        let back = browser.post("/authorize/consent", &[("form_token", &consent.field("form_token")), ("request", &consent.field("request")),
+            ("scope", "launch/patient"), ("scope", "patient/Observation.rs"), ("patient", "a"), ("decision", "allow")]).await;
+        assert_eq!(value(&back.sent_to().1, "state").as_deref(), Some(state));
+    }
+    // client-public: the exchange carries nothing that authenticates the
+    // app (no secret, no assertion, no Authorization header): its client_id
+    // and the verifier. context-standalone-patient: `launch/patient` asked,
+    // `patient` in the token response.
+    let body = token_of(&base, SMITH, "launch/patient user/Observation.rs", None, Some("b")).await;
+    assert_eq!(body["patient"], "b", "{body}");
+    assert_eq!(body["scope"], "launch/patient user/Observation.rs");
+    // authorize-post: the request by POST (the test above takes it to a code).
+    let mut browser = Browser::new(&base);
+    let query = authorize_query("patient/Observation.rs", &[]);
+    let params: Vec<(String, String)> = serde_urlencoded::from_str(query.split_once('?').unwrap().1).unwrap();
+    let request = browser.http.post(format!("{base}/authorize")).form(&params);
+    assert_eq!(browser.send(request).await.status, 200);
+}
+
+/// The token response: a JSON object in the entity body with the access
+/// token, `Bearer`, and the scope authorized, which may be less than was
+/// asked; or, refused, a JSON object that says so. The token is a string a
+/// bearer token may be.
+///
+/// requirement: app-launch-73, app-launch-74, app-launch-75, app-launch-78, app-launch-84, app-launch-85
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_token_response_is_a_json_object_with_the_token_its_type_and_its_scope() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    // Asked for more than is granted: a scope the app may not have, and one
+    // the user leaves unticked.
+    let asked = "launch/patient patient/Observation.rs patient/Condition.rs system/*.cruds";
+    let back = launch(&base, AMY, asked, Some(&["launch/patient", "patient/Observation.rs"]), Some("a")).await;
+    let code = value(&back.sent_to().1, "code").unwrap();
+    let (status, headers, text) = exchange(&base, &code_fields(&code)).await;
+    assert_eq!(status, 200, "{text}");
+    assert!(headers["content-type"].to_str().unwrap().starts_with("application/json"), "{headers:?}");
+    let body: Value = serde_json::from_str(&text).expect("JSON in the entity body");
+    assert!(body.is_object());
+    let token = body["access_token"].as_str().expect("access_token, a string");
+    assert_eq!(body["token_type"], "Bearer");
+    assert_eq!(body["scope"], "launch/patient patient/Observation.rs", "the scope authorized, not the scope asked");
+    // RFC 6750 §2.1: b64token.
+    assert!(!token.is_empty() && token.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b)), "{token}");
+    // And it is the token: the API takes it.
+    assert_eq!(api(&base, token, "/Observation/of-a").await.0, 200);
+    assert_eq!(api(&base, token, "/Condition").await.0, 403, "a scope asked and not granted");
+    // Refused: a JSON object that says so, and no token.
+    let (status, headers, text) = exchange(&base, &code_fields(&code)).await;
+    assert_eq!(status, 400);
+    assert!(headers["content-type"].to_str().unwrap().starts_with("application/json"));
+    let body: Value = serde_json::from_str(&text).expect("JSON");
+    assert!(body["error"].is_string() && body["error_description"].is_string() && body.get("access_token").is_none(), "{body}");
+}
+
+/// The token response is not to be stored; it says how long the token
+/// lives, and holds no refresh token (none is issued yet); a user gives a
+/// part of what is asked by unticking; and a request whose `aud` isn't this
+/// server's FHIR base gets no code.
+///
+/// requirement: app-launch-86, app-launch-87, app-launch-88, app-launch-89, app-launch-96, us-core-scopes-171
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_token_response_is_not_stored_and_says_how_long_the_token_lives() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    let back = launch(&base, SMITH, "launch/patient patient/Observation.rs user/Practitioner.rs", Some(&["launch/patient", "patient/Observation.rs"]), Some("a")).await;
+    let code = value(&back.sent_to().1, "code").unwrap();
+    let (status, headers, text) = exchange(&base, &code_fields(&code)).await;
+    assert_eq!(status, 200, "{text}");
+    assert_eq!((headers["cache-control"].to_str().unwrap(), headers["pragma"].to_str().unwrap()), ("no-store", "no-cache"));
+    let body: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(body["expires_in"], 300);
+    // The token's own `exp` is that far from now.
+    let payload = body["access_token"].as_str().unwrap().split('.').nth(1).unwrap();
+    use base64::Engine;
+    let claims: Value = serde_json::from_slice(&base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap();
+    assert_eq!(claims["exp"].as_u64().unwrap() - claims["iat"].as_u64().unwrap(), 300);
+    // The decision on a refresh token: none (the design's A3 makes them).
+    assert!(body.get("refresh_token").is_none(), "{body}");
+    // The subset the user ticked is what was granted.
+    assert_eq!(body["scope"], "launch/patient patient/Observation.rs");
+    assert_eq!(api(&base, body["access_token"].as_str().unwrap(), "/Practitioner/smith").await.0, 403, "offered, unticked");
+    // The refusal isn't to be stored either.
+    let (_, headers, _) = exchange(&base, &code_fields(&code)).await;
+    assert_eq!(headers["cache-control"].to_str().unwrap(), "no-store");
+
+    // `aud`: this server's FHIR base, with or without its trailing slash;
+    // anything else, or none, and the app gets an error and no code.
+    let mut browser = Browser::new(&base);
+    for aud in [AUDIENCE.to_string(), format!("{AUDIENCE}/")] {
+        assert_eq!(browser.get(&authorize_query("patient/Observation.rs", &[("aud", Some(&aud))])).await.status, 200, "{aud}");
+    }
+    for aud in [Some("https://other.example/fhir"), Some("http://localhost:18080/other"), Some("http://localhost:18081"), Some(""), None] {
+        let refused = browser.get(&authorize_query("patient/Observation.rs", &[("aud", aud)])).await;
+        let query = refused.sent_to().1;
+        assert_eq!((value(&query, "error").as_deref(), value(&query, "code")), (Some("invalid_request"), None), "{aud:?}");
+    }
+}
+
+/// Launch context: `launch/patient` asked, a patient in the token response,
+/// a JSON string beside the access token; a `patient/` scope is never
+/// granted without a patient in context; and the token's patient-level
+/// scopes are that patient's.
+///
+/// requirement: scopes-and-launch-context-149, scopes-and-launch-context-164, scopes-and-launch-context-168, scopes-and-launch-context-169, scopes-and-launch-context-170
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_patient_in_context_comes_with_the_token_and_scopes_the_patient_scopes() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    // `launch/patient` and a `patient/` scope: the patient picked, a string.
+    let body = token_of(&base, SMITH, "launch/patient patient/Observation.rs", None, Some("b")).await;
+    assert_eq!(body["patient"], json!("b"), "{body}");
+    let token = body["access_token"].as_str().unwrap();
+    assert_eq!(api(&base, token, "/Observation/of-b").await.0, 200, "the patient in context");
+    assert_eq!(api(&base, token, "/Observation/of-a").await.0, 404, "another patient");
+    let (_, found) = api(&base, token, "/Observation").await;
+    assert_eq!(found["total"], 1, "{found}");
+    // A `patient/` scope alone (no `launch/patient` asked): a patient is in
+    // context all the same, and the response says which.
+    let body = token_of(&base, AMY, "patient/Observation.rs", None, Some("a")).await;
+    assert_eq!(body["patient"], "a");
+    // And it can't be granted without one: the consent page comes again.
+    let mut browser = Browser::new(&base);
+    let login = browser.get(&authorize_query("patient/Observation.rs", &[])).await;
+    let consent = browser.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", "drsmith"), ("password", "smith-pw")]).await;
+    let again = browser.post("/authorize/consent", &[("form_token", &consent.field("form_token")), ("request", &consent.field("request")),
+        ("scope", "patient/Observation.rs"), ("decision", "allow")]).await;
+    assert_eq!((again.status, again.location.clone()), (200, None), "no patient picked: no code");
+    assert!(again.body.contains("Choose the patient this is for."), "{}", again.body);
+    // No patient-level scope and no `launch/patient`: no patient in the
+    // response (nothing asked for one), though one was picked.
+    let body = token_of(&base, SMITH, "user/Observation.rs", None, Some("a")).await;
+    assert!(body.get("patient").is_none(), "{body}");
+    assert_eq!(api(&base, body["access_token"].as_str().unwrap(), "/Observation").await.1["total"], 2, "a user scope: every patient's");
+}
+
+/// The two standalone capability sets, each capability of them listed; the
+/// document conveys the authorization endpoint and the capabilities, and
+/// holds every field SMART requires of it.
+///
+/// requirement: conformance-348, conformance-350, conformance-373, app-launch-30
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn discovery_lists_the_standalone_capability_sets() {
+    let (base, _dir) = start(&wide_settings()).await;
+    let resp = reqwest::get(format!("{base}/.well-known/smart-configuration")).await.unwrap();
+    assert!(resp.status() == 200 && resp.headers()["content-type"].to_str().unwrap().starts_with("application/json"));
+    let document: Value = resp.json().await.unwrap();
+    let capabilities = listed(&document, "capabilities");
+    let has = |c: &str| capabilities.contains(&c.to_string());
+    // Patient Access for Standalone Apps.
+    assert!(has("launch-standalone") && has("client-public") && has("context-standalone-patient") && has("permission-patient"), "{capabilities:?}");
+    // Clinician Access for Standalone.
+    assert!(has("launch-standalone") && has("client-public") && has("permission-user") && has("permission-patient"), "{capabilities:?}");
+    // The document as conformance.html describes it: what is required, and
+    // what is required of a server with these capabilities.
+    for url in ["authorization_endpoint", "token_endpoint"] {
+        let value = document[url].as_str().unwrap_or_else(|| panic!("{url}: {document}"));
+        assert!(reqwest::Url::parse(value).is_ok_and(|u| matches!(u.scheme(), "http" | "https")), "{url}: {value}");
+    }
+    assert_eq!(listed(&document, "grant_types_supported"), ["authorization_code", "client_credentials"]);
+    assert_eq!(listed(&document, "code_challenge_methods_supported"), ["S256"]);
+    assert!(!capabilities.is_empty());
+    // And nothing of what isn't built: `issuer` and `jwks_uri` are required
+    // with `sso-openid-connect`, which isn't listed.
+    for not_yet in ["sso-openid-connect", "launch-ehr", "permission-offline", "permission-online", "client-confidential-symmetric", "context-ehr-patient"] {
+        assert!(!has(not_yet), "{not_yet}");
+    }
+    assert!(document.get("issuer").is_none() && document.get("jwks_uri").is_none(), "{document}");
+}
+
+/// US Core's required scopes, read from the table's own rows (133 to 155:
+/// one a resource type): `<patient|user|system>/Type.rs`.
+fn us_core_types() -> Vec<(String, String)> {
+    let table = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../ci/smart_requirements.tsv")).unwrap();
+    let mut types = Vec::new();
+    for line in table.lines() {
+        let columns: Vec<&str> = line.split('\t').collect();
+        let Some(rest) = columns.get(4).and_then(|text| text.split("[For] ").nth(1)) else { continue };
+        // The rows of a type alone: the granular ones (`.rs?category=…`) are G1's.
+        if !columns[4].contains("<patient|user|system>/") || columns[4].contains(".rs?") {
+            continue;
+        }
+        let resource_type = rest.split(' ').next().unwrap().to_string();
+        assert!(columns[4].contains(&format!("<patient|user|system>/{resource_type}.rs")), "{line}");
+        types.push((columns[0].to_string(), resource_type));
+    }
+    assert_eq!(types.len(), 23, "{types:?}");
+    types
+}
+
+/// For each of these rows' types: `patient/Type.rs` and `user/Type.rs` are
+/// granted to an app by a launch and `system/Type.rs` to a backend client,
+/// and with each the type is read and searched.
+async fn us_core_scopes_are_supported(rows: &[&str]) {
+    let types: Vec<String> = us_core_types().into_iter().filter(|(row, _)| rows.is_empty() || rows.contains(&row.as_str())).map(|(_, t)| t).collect();
+    assert_eq!(types.len(), if rows.is_empty() { 23 } else { rows.len() }, "{rows:?}");
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    let scopes = |context: &str| types.iter().map(|t| format!("{context}/{t}.rs")).collect::<Vec<_>>().join(" ");
+    // By a launch: every one asked is offered, granted, and in the token.
+    let by_patient = token_of(&base, AMY, &scopes("patient"), None, Some("a")).await;
+    assert_eq!(by_patient["scope"], scopes("patient"));
+    let by_user = token_of(&base, SMITH, &scopes("user"), None, None).await;
+    assert_eq!(by_user["scope"], scopes("user"));
+    // By Backend Services.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let claims = json!({"iss": "backend", "sub": "backend", "aud": format!("{ISSUER}/token"), "exp": now + 120, "jti": format!("us-core-{now}-{}", rows.first().unwrap_or(&"all"))});
+    let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS384);
+    header.kid = Some("rs384-1".into());
+    let assertion = jsonwebtoken::encode(&header, &claims, &jsonwebtoken::EncodingKey::from_rsa_pem(RS384_PEM.as_bytes()).unwrap()).unwrap();
+    let (status, by_system) = token(&base, &[("grant_type", "client_credentials"), ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
+        ("client_assertion", &assertion), ("scope", &scopes("system"))]).await;
+    assert_eq!((status, &by_system["scope"]), (200, &json!(scopes("system"))), "{by_system}");
+    // Each token searches each of its types (`s`), and reads one (`r`:
+    // nothing is stored of most, and a read of nothing is a 404, not a 403).
+    for (context, body) in [("patient", &by_patient), ("user", &by_user), ("system", &by_system)] {
+        let access = body["access_token"].as_str().unwrap();
+        for t in &types {
+            let (status, found) = api(&base, access, &format!("/{t}")).await;
+            assert_eq!((status, &found["type"]), (200, &json!("searchset")), "{context}/{t}.rs: search: {found}");
+            let read = api(&base, access, &format!("/{t}/no-such-id")).await.0;
+            assert_eq!(read, 404, "{context}/{t}.rs: read");
+        }
+        // Control: a type this token has no scope for.
+        let other = us_core_types().into_iter().map(|(_, t)| t).find(|t| !types.contains(t)).unwrap_or_else(|| "Appointment".to_string());
+        assert_eq!(api(&base, access, &format!("/{other}")).await.0, 403, "{context}: {other} wasn't granted");
+    }
+}
+
+/// requirement: us-core-scopes-133, us-core-scopes-134, us-core-scopes-135, us-core-scopes-136, us-core-scopes-137, us-core-scopes-138
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn us_core_scopes_care_plan_to_diagnostic_report() {
+    us_core_scopes_are_supported(&["us-core-scopes-133", "us-core-scopes-134", "us-core-scopes-135", "us-core-scopes-136", "us-core-scopes-137", "us-core-scopes-138"]).await;
+}
+
+/// requirement: us-core-scopes-139, us-core-scopes-140, us-core-scopes-141, us-core-scopes-142, us-core-scopes-143, us-core-scopes-144
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn us_core_scopes_document_reference_to_medication_request() {
+    us_core_scopes_are_supported(&["us-core-scopes-139", "us-core-scopes-140", "us-core-scopes-141", "us-core-scopes-142", "us-core-scopes-143", "us-core-scopes-144"]).await;
+}
+
+/// requirement: us-core-scopes-145, us-core-scopes-146, us-core-scopes-147, us-core-scopes-148, us-core-scopes-149, us-core-scopes-150
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn us_core_scopes_observation_to_procedure() {
+    us_core_scopes_are_supported(&["us-core-scopes-145", "us-core-scopes-146", "us-core-scopes-147", "us-core-scopes-148", "us-core-scopes-149", "us-core-scopes-150"]).await;
+}
+
+/// The last five types, and with them the whole list at system level.
+///
+/// requirement: us-core-scopes-151, us-core-scopes-152, us-core-scopes-153, us-core-scopes-154, us-core-scopes-155, us-core-scopes-130
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn us_core_scopes_provenance_to_specimen() {
+    us_core_scopes_are_supported(&["us-core-scopes-151", "us-core-scopes-152", "us-core-scopes-153", "us-core-scopes-154", "us-core-scopes-155"]).await;
+    // Row 130: the required scopes at system level, all of them in one token.
+    us_core_scopes_are_supported(&[]).await;
+}
+
