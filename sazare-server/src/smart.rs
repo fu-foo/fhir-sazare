@@ -59,7 +59,11 @@ pub async fn token(
     }
     let grant_type = |wanted: &str| fields.iter().any(|(name, value)| name == "grant_type" && value == wanted);
     let (code_grant, refresh) = (grant_type("authorization_code"), grant_type("refresh_token"));
-    let response = match (code_grant || refresh).then(|| crate::authorization::token_for_code(&state, &fields, refresh && !code_grant)).flatten() {
+    let for_an_app = match code_grant || refresh {
+        true => crate::authorization::token_for_code(&state, &fields, refresh && !code_grant).await,
+        false => None,
+    };
+    let response = match for_an_app {
         Some(response) => response,
         // As it always was: the fields read as a client-credentials request.
         None => match serde_urlencoded::to_string(&fields).ok().and_then(|text| serde_urlencoded::from_str::<TokenRequest>(&text).ok()) {

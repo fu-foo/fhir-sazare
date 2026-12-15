@@ -1287,3 +1287,138 @@ async fn a_refresh_token_is_used_once_and_the_grants_outlive_a_restart() {
     assert_eq!(refresh(&restored, text(&amy_s, "refresh_token"), &[]).await.0, 200);
     assert_eq!(refresh(&restored, text(&reused, "refresh_token"), &[]).await.0, 400, "revoked before the backup, revoked in it");
 }
+
+/// An assertion signed with the test's RS384 key, as an app that signs its
+/// token requests sends it.
+fn assertion_of(client_id: &str, jti: &str, changes: &[(&str, Value)]) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let mut claims = json!({"iss": client_id, "sub": client_id, "aud": format!("{ISSUER}/token"), "exp": now + 120, "jti": jti});
+    for (name, value) in changes {
+        claims[*name] = value.clone();
+    }
+    let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS384);
+    header.kid = Some("rs384-1".into());
+    jsonwebtoken::encode(&header, &claims, &jsonwebtoken::EncodingKey::from_rsa_pem(RS384_PEM.as_bytes()).unwrap()).unwrap()
+}
+
+const JWT_BEARER: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+
+/// An app registered as `auth: asymmetric` gets its tokens by a signed
+/// assertion and by nothing less: its `client_id` alone, which anyone can
+/// read from its pages, exchanges no code and refreshes nothing. PKCE is
+/// required of it as of any app. A grant made for it is not one for an app
+/// that only names itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_asymmetric_app_authenticates_with_a_signed_assertion_at_the_token_endpoint() {
+    let signed_app = format!(
+        "        - client_id: signed-app\n          name: \"Signed\"\n          auth: asymmetric\n          jwks: {{\"keys\": [{RS384_JWK}]}}\n          \
+         redirect_uris: [\"{CALLBACK}\"]\n          allowed_scopes: [\"launch/patient\", \"patient/*.rs\", \"offline_access\"]\n      users:\n"
+    );
+    let dir = TempDir::new().unwrap();
+    let yaml = wide_settings().replacen("      users:\n", &signed_app, 1);
+    let base = start_in(&yaml, dir.path(), true).await;
+    seed(&base).await;
+    let scope = "launch/patient patient/Observation.rs offline_access";
+    // A launch by the signed app, up to its code.
+    let code_for = |client: &'static str| {
+        let base = base.clone();
+        async move {
+            let mut browser = Browser::new(&base);
+            let login = browser.get(&authorize_query(scope, &[("client_id", Some(client))])).await;
+            assert_eq!(login.status, 200, "{}", login.body);
+            let consent = browser.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", "drsmith"), ("password", "smith-pw")]).await;
+            let back = browser.post("/authorize/consent", &[("form_token", &consent.field("form_token")), ("request", &consent.field("request")),
+                ("scope", "launch/patient"), ("scope", "patient/Observation.rs"), ("scope", "offline_access"), ("patient", "a"), ("decision", "allow")]).await;
+            value(&back.sent_to().1, "code").unwrap_or_else(|| panic!("no code: {:?}", back.location))
+        }
+    };
+    let with_code = |code: &str| vec![("grant_type", "authorization_code".to_string()), ("code", code.to_string()), ("redirect_uri", CALLBACK.to_string()), ("code_verifier", VERIFIER.to_string())];
+    let send = |fields: Vec<(&'static str, String)>| {
+        let base = base.clone();
+        async move {
+            let fields: Vec<(&str, &str)> = fields.iter().map(|(n, v)| (*n, v.as_str())).collect();
+            let (status, _, body) = exchange(&base, &fields).await;
+            (status, serde_json::from_str::<Value>(&body).unwrap_or_else(|_| panic!("not JSON: {body}")))
+        }
+    };
+    let signed = |jti: &str, changes: &[(&str, Value)]| vec![("client_assertion_type", JWT_BEARER.to_string()), ("client_assertion", assertion_of("signed-app", jti, changes))];
+
+    // What gets nothing, each with a code of its own (a code is used up by
+    // a showing): the name alone; an assertion of another client, of this
+    // server's backend client, for another server, expired, unsigned by the
+    // app's key; a `client_id` that isn't the assertion's.
+    let other_key = {
+        let header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        jsonwebtoken::encode(&header, &json!({"iss": "signed-app", "sub": "signed-app", "aud": format!("{ISSUER}/token"), "exp": now + 120, "jti": "hs"}),
+            &jsonwebtoken::EncodingKey::from_secret(SECRET.as_bytes())).unwrap()
+    };
+    let refusals: Vec<(&str, Vec<(&'static str, String)>, u16)> = vec![
+        ("its client_id alone", vec![("client_id", "signed-app".to_string())], 401),
+        ("nothing at all", vec![], 400),
+        ("another client's assertion", vec![("client_assertion_type", JWT_BEARER.to_string()), ("client_assertion", assertion_of("backend", "r1", &[]))], 400),
+        ("an assertion for another server", signed("r2", &[("aud", json!("https://elsewhere.example/token"))]), 400),
+        ("an expired assertion", signed("r3", &[("exp", json!(1_700_000_000))]), 400),
+        ("an assertion with another sub", signed("r4", &[("sub", json!("growth-chart"))]), 400),
+        ("an assertion signed with another key", vec![("client_assertion_type", JWT_BEARER.to_string()), ("client_assertion", other_key)], 400),
+        ("an assertion and no type", vec![("client_assertion", assertion_of("signed-app", "r5", &[]))], 400),
+        ("a client_id that isn't the assertion's", [signed("r6", &[]), vec![("client_id", "growth-chart".to_string())]].concat(), 400),
+    ];
+    for (what, more, status) in refusals {
+        let code = code_for("signed-app").await;
+        let (got, body) = send([with_code(&code), more].concat()).await;
+        assert_eq!((got, body["error"].as_str()), (status, Some(if what == "nothing at all" { "invalid_request" } else { "invalid_client" })), "{what}: {body}");
+        assert!(body.get("access_token").is_none(), "{what}: {body}");
+    }
+    // A public app can't stand in for it by naming it in an assertion's
+    // place, nor it for a public app's code.
+    let code = code_for("growth-chart").await;
+    let (status, body) = send([with_code(&code), signed("r7", &[])].concat()).await;
+    assert_eq!((status, body["error"].as_str()), (400, Some("invalid_grant")), "a public app's code, the signed app authenticated: {body}");
+
+    // Two assertions in one request, where one could be checked and the
+    // other believed: refused before either is read.
+    let code = code_for("signed-app").await;
+    let (status, body) = send([with_code(&code), signed("r8", &[]), vec![("client_assertion", assertion_of("backend", "r9", &[]))]].concat()).await;
+    assert_eq!((status, body["error"].as_str()), (400, Some("invalid_request")), "{body}");
+
+    // With its assertion: the token, and a refresh token.
+    let code = code_for("signed-app").await;
+    let (status, first) = send([with_code(&code), signed("ok-1", &[])].concat()).await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!((first["scope"].as_str(), first["patient"].as_str()), (Some(scope), Some("a")));
+    assert_eq!(api(&base, text(&first, "access_token"), "/Observation/of-a").await.0, 200);
+    // PKCE is required of it too: the right assertion, a wrong verifier.
+    let code = code_for("signed-app").await;
+    let mut wrong = with_code(&code);
+    wrong[3].1 = "x".repeat(43);
+    let (status, body) = send([wrong, signed("ok-2", &[])].concat()).await;
+    assert_eq!((status, body["error"].as_str()), (400, Some("invalid_grant")), "{body}");
+    // An assertion is taken once: the one that got the token gets no other.
+    let code = code_for("signed-app").await;
+    let (status, body) = send([with_code(&code), signed("ok-1", &[])].concat()).await;
+    assert_eq!((status, body["error"].as_str()), (400, Some("invalid_client")), "a replayed assertion: {body}");
+
+    // The refresh: by the name alone, nothing, and the token not used up;
+    // by a public app naming itself, nothing; with an assertion, the next.
+    let refresh_fields = |token: &str| vec![("grant_type", "refresh_token".to_string()), ("refresh_token", token.to_string())];
+    let token = text(&first, "refresh_token");
+    let (status, body) = send([refresh_fields(token), vec![("client_id", "signed-app".to_string())]].concat()).await;
+    assert_eq!((status, body["error"].as_str()), (401, Some("invalid_client")), "{body}");
+    let (status, body) = send([refresh_fields(token), vec![("client_id", "growth-chart".to_string())]].concat()).await;
+    assert_eq!((status, body["error"].as_str()), (400, Some("invalid_grant")), "{body}");
+    let (status, next) = send([refresh_fields(token), signed("ok-3", &[])].concat()).await;
+    assert_eq!(status, 200, "{next}");
+    assert_eq!(next["scope"], first["scope"]);
+    assert_eq!(api(&base, text(&next, "access_token"), "/Observation/of-a").await.0, 200);
+
+    // Registered as a public app since (the keys taken out): at the next
+    // start the grant made for the signed app is ended, and its name alone
+    // refreshes nothing.
+    let as_public = yaml.replace(&format!("          auth: asymmetric\n          jwks: {{\"keys\": [{RS384_JWK}]}}\n"), "");
+    assert_ne!(as_public, yaml);
+    let restarted = start_in(&as_public, dir.path(), true).await;
+    let fields = [("grant_type", "refresh_token"), ("refresh_token", text(&next, "refresh_token")), ("client_id", "signed-app")];
+    let (status, _, raw) = exchange(&restarted, &fields).await;
+    assert!(status == 400 && raw.contains("invalid_grant"), "{raw}");
+}

@@ -143,8 +143,8 @@ Know these before you rely on sazare:
   a SMART app with a bearer token. Another way may be added.
 - **Auth:** API keys, Basic, JWT (HS256/RS256/JWKS) with SMART v1 and v2 scopes, SMART
   Backend Services. A built-in authorization server for user login is being built
-  (Authorization, below): today a standalone launch by a public app, with refresh
-  tokens, and no `id_token` or EHR launch yet; for more, use an external IdP. SMART v2 granular scopes (`?category=...`) narrow what is read and found
+  (Authorization, below): today a standalone launch by a public app or one that signs
+  its token requests, with refresh tokens, and no `id_token` or EHR launch yet; for more, use an external IdP. SMART v2 granular scopes (`?category=...`) narrow what is read and found
   (US Core's, for Condition and Observation); they don't write.
 
 ---
@@ -641,8 +641,9 @@ operations, the dashboard, paths written otherwise and the audit entries
 app sends the user to `<issuer>/authorize`, the user logs in and says what the app may
 do, and the app exchanges the code it gets back for an access token at `/token`. Off by
 default, and without that line no route of it exists (404). **What is built today is a
-standalone launch by a public app, with refresh tokens**: no `id_token` (`openid`,
-`fhirUser`), no EHR launch (`launch`), no confidential app. An app that asks for those scopes gets its other scopes; a scope listed for an app
+standalone launch, by a public app or one that signs its token requests, with refresh
+tokens**: no `id_token` (`openid`, `fhirUser`), no EHR launch (`launch`), no app with a
+client secret. An app that asks for those scopes gets its other scopes; a scope listed for an app
 and not granted yet is said at start. The requirements this is built to are
 `ci/smart_requirements.tsv`, most of them still planned; the README makes no claim of
 SMART App Launch conformance until they are met.
@@ -672,9 +673,18 @@ auth:
       refresh_token_days: 30            # how long an offline_access grant lives (the default)
 ```
 
-- **Apps** are public: they authenticate by PKCE (`S256`, required of every request;
-  there is no setting to turn it off) and by their `redirect_uri`, compared with a
-  registered one as a whole string. A `redirect_uri` is `https`, or `http` on a loopback
+- **Apps** are public unless said otherwise: they authenticate by PKCE (`S256`,
+  required of every request; there is no setting to turn it off) and by their
+  `redirect_uri`, compared with a registered one as a whole string. An app that can
+  keep a private key is registered with `auth: asymmetric` and its public keys
+  (`jwks_url`, or `jwks` inline; one of the two), and then gets nothing at `/token`
+  without an assertion signed with one of them (`client_assertion_type` and
+  `client_assertion`, checked as a backend client's is: SMART's
+  client-confidential-asymmetric), for a code and for a refresh alike; PKCE is required
+  of it too. Its `client_id` alone, which anyone can read, exchanges and refreshes
+  nothing. A grant belongs to the way its app authenticated when it was given: an app
+  changed from `asymmetric` to public (or back) loses its grants at the next start.
+  There is no client secret (`symmetric`). A `redirect_uri` is `https`, or `http` on a loopback
   address. An app's `allowed_scopes` cover narrower scopes: listed `patient/*.rs`, it
   may be granted `patient/Observation.rs`, or that with a query; never a scope of another
   context, another type, or with a permission the listed one lacks.

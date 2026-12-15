@@ -47,6 +47,10 @@ auth:
   #         # offline_access (or online_access): the app may be given a
   #         # refresh token.
   #         allowed_scopes: ["launch/patient", "patient/*.rs", "offline_access"]
+  #         # An app that can keep a private key signs its token requests:
+  #         # auth: asymmetric, and its public keys (jwks_url, or jwks inline).
+  #         # auth: asymmetric
+  #         # jwks_url: "https://apps.example/growth/jwks.json"
   #     users:
   #       # The hash: sazare-server auth hash-password <username>
   #       - username: "drsmith"

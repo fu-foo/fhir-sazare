@@ -37,7 +37,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   pages at `<issuer>/authorize` and exchanges the code at `/token`
   (`grant_type=authorization_code`). Off by default: without that line no route of it
   exists, and nothing changes for a server that doesn't set it. Apps and users are in
-  the configuration file; apps are public (PKCE with S256, required); a patient user
+  the configuration file; apps are public (PKCE with S256, required), or sign their
+  token requests (`auth: asymmetric` with `jwks_url` or `jwks`); a patient user
   grants `patient/` scopes that read their own record, a practitioner user `patient/`
   scopes for a patient picked at consent and `user/` scopes. With `offline_access` or
   `online_access` granted, the app gets a refresh token (`grant_type=refresh_token`;
@@ -45,7 +46,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   grant; never more than what was granted; `offline_access` for `refresh_token_days`
   after the consent (30), `online_access` for the login session. The grants are in a
   new file of the data directory, `authz.sqlite`, which `backup` copies. **Not built
-  yet**: `id_token` (`openid`, `fhirUser`), EHR launch, confidential apps, a way for a
+  yet**: `id_token` (`openid`, `fhirUser`), EHR launch, apps with a client secret, a way for a
   user or an app to end one grant; and not a promise of STABILITY.md yet. `apps.dir` together with it is refused at start
   (a page under `/apps/` would share the login page's origin). The pages hold no
   script; the flow is tested with the user played by HTTP requests, and walked through
