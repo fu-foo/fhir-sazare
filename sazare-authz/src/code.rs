@@ -2,15 +2,16 @@
 //! (design/smart-authorization.md, §5.4): a code is 256 random bits, kept
 //! as its hash for a minute, for one use, bound to the app, its
 //! `redirect_uri`, the PKCE challenge, the user, the scopes consented to and
-//! the patient. `POST /token` with `authorization_code` gives a public app
-//! its access token, and a refresh token when the consent had
+//! the patient. `POST /token` with `authorization_code` gives an app, once
+//! it is known who it is (`CodeExchange::app`: a public app by its name, an
+//! asymmetric one by a signed assertion), its access token, and a refresh token when the consent had
 //! `offline_access` or `online_access`; with `refresh_token` it gives the
 //! next access token and the next refresh token (`grants`).
 
 use crate::authorize::pkce_matches;
 use crate::grants::{Grants, Kind, Refresh, Why};
 use crate::session::{random_id, same};
-use crate::token::oauth_error;
+use crate::token::{oauth_error, Assertions};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Json, Response};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -130,6 +131,31 @@ impl Codes {
     }
 }
 
+/// How an app authenticates at the token endpoint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppAuth {
+    /// By nothing but its `client_id` (and PKCE, for a code).
+    Public,
+    /// By an assertion signed with a key registered for it.
+    Asymmetric,
+}
+
+impl AppAuth {
+    pub fn name(self) -> &'static str {
+        match self {
+            AppAuth::Public => "public",
+            AppAuth::Asymmetric => "asymmetric",
+        }
+    }
+}
+
+/// The app at the token endpoint, once it is known who it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppClient {
+    pub client_id: String,
+    pub auth: AppAuth,
+}
+
 /// The form of `POST /token` for `grant_type=refresh_token`.
 #[derive(Debug, Default, Deserialize)]
 pub struct RefreshRequest {
@@ -137,8 +163,6 @@ pub struct RefreshRequest {
     pub refresh_token: Option<String>,
     #[serde(default)]
     pub scope: Option<String>,
-    #[serde(default)]
-    pub client_id: Option<String>,
 }
 
 /// The form of `POST /token` for `grant_type=authorization_code`.
@@ -150,8 +174,6 @@ pub struct CodeRequest {
     pub redirect_uri: Option<String>,
     #[serde(default)]
     pub code_verifier: Option<String>,
-    #[serde(default)]
-    pub client_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -180,6 +202,9 @@ pub struct CodeExchange<'a> {
     /// The `client_id`s of the public apps: the ones that authenticate with
     /// PKCE alone, by naming themselves.
     pub public_apps: &'a [&'a str],
+    /// The apps that sign their requests, with their keys, and what an
+    /// assertion is checked with.
+    pub asymmetric_apps: Assertions<'a>,
     /// `auth.jwt.secret`: what an access token is signed with.
     pub secret: &'a str,
     /// `auth.jwt.issuer`: an access token's `iss`.
@@ -234,23 +259,48 @@ struct Access<'a> {
 }
 
 impl CodeExchange<'_> {
-    /// `POST /token`, `grant_type=authorization_code`, for a public app.
-    pub fn token(&self, req: &CodeRequest, now: u64) -> (Response, Exchanged) {
+    /// Who the app at the token endpoint is, for a code or a refresh. An
+    /// app registered as asymmetric is known by its assertion and by
+    /// nothing less: its `client_id` alone gets nothing. A public app is
+    /// the one it names. A `client_id` beside an assertion must be the
+    /// assertion's.
+    // The refusal is the answer to send, whole: made once a request.
+    #[allow(clippy::result_large_err)]
+    pub async fn app(&self, client_id: Option<&str>, assertion_type: Option<&str>, assertion: Option<&str>) -> Result<AppClient, Response> {
+        let refused = |status, description: &str| Err(no_store(oauth_error(status, "invalid_client", description)));
+        let client_id = client_id.filter(|v| !v.is_empty());
+        if assertion_type.is_some() || assertion.is_some() {
+            let client = self.asymmetric_apps.authenticate(assertion_type, assertion).await.map_err(no_store)?;
+            if client_id.is_some_and(|named| named != client.client_id) {
+                return refused(StatusCode::BAD_REQUEST, "client_id is not the client the assertion is of");
+            }
+            return Ok(AppClient { client_id: client.client_id.to_string(), auth: AppAuth::Asymmetric });
+        }
+        let Some(client_id) = client_id else {
+            return Err(no_store(oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "client_id is required of a public app")));
+        };
+        if self.public_apps.contains(&client_id) {
+            return Ok(AppClient { client_id: client_id.to_string(), auth: AppAuth::Public });
+        }
+        if self.asymmetric_apps.clients.iter().any(|c| c.client_id == client_id) {
+            return refused(StatusCode::UNAUTHORIZED, "this app authenticates with a signed assertion (client_assertion)");
+        }
+        refused(StatusCode::UNAUTHORIZED, "not an app registered with this server")
+    }
+
+    /// `POST /token`, `grant_type=authorization_code`, for the app `app`.
+    pub fn token(&self, req: &CodeRequest, app: &AppClient, now: u64) -> (Response, Exchanged) {
         let refused = |status, error: &str, description: &str| (no_store(oauth_error(status, error, description)), Exchanged::Refused);
         let field = |value: &Option<String>| value.as_deref().filter(|v| !v.is_empty()).map(str::to_string);
         let (Some(code), Some(redirect_uri), Some(code_verifier)) = (field(&req.code), field(&req.redirect_uri), field(&req.code_verifier))
         else {
             return refused(StatusCode::BAD_REQUEST, "invalid_request", "code, redirect_uri and code_verifier are required");
         };
-        // A public app names itself; nothing else of it can be checked here,
-        // and the code's binding to the verifier is what stands in for it.
-        let Some(client_id) = field(&req.client_id) else {
-            return refused(StatusCode::BAD_REQUEST, "invalid_request", "client_id is required of a public app");
-        };
-        if !self.public_apps.contains(&client_id.as_str()) {
-            return refused(StatusCode::UNAUTHORIZED, "invalid_client", "not a public app registered with this server");
-        }
-        let grant = match self.codes.redeem(&code, &client_id, &redirect_uri, &code_verifier, now) {
+        // A public app has only named itself: the code's binding to the
+        // verifier is what stands in for the rest. PKCE is required of an
+        // app that signs its requests too.
+        let client_id = &app.client_id;
+        let grant = match self.codes.redeem(&code, client_id, &redirect_uri, &code_verifier, now) {
             Ok(grant) => grant,
             Err(Refused::Reused { grant_id }) => {
                 // The grant, if it was kept: whoever holds its refresh token
@@ -277,7 +327,7 @@ impl CodeExchange<'_> {
                     // No session to end with: nothing to keep it for.
                     (Kind::Online, None) => return refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the grant has no session"),
                 };
-                match self.grants.keep(&grant, kind, session, expires, now) {
+                match self.grants.keep(&grant, kind, session, expires, app.auth.name(), now) {
                     Ok(token) => Some(token),
                     Err(_) => return refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the grant could not be kept"),
                 }
@@ -297,23 +347,17 @@ impl CodeExchange<'_> {
         }
     }
 
-    /// `POST /token`, `grant_type=refresh_token`, for a public app: the next
+    /// `POST /token`, `grant_type=refresh_token`, for the app `app`: the next
     /// access token, for the grant's scopes or the fewer asked for, and the
     /// refresh token that replaces the one shown.
-    pub fn refresh(&self, req: &RefreshRequest, now: u64) -> (Response, Refreshed) {
+    pub fn refresh(&self, req: &RefreshRequest, app: &AppClient, now: u64) -> (Response, Refreshed) {
         let refused = |status, error: &str, description: &str| (no_store(oauth_error(status, error, description)), Refreshed::Refused);
         let field = |value: &Option<String>| value.as_deref().filter(|v| !v.is_empty()).map(str::to_string);
         let Some(token) = field(&req.refresh_token) else {
             return refused(StatusCode::BAD_REQUEST, "invalid_request", "refresh_token is required");
         };
-        let Some(client_id) = field(&req.client_id) else {
-            return refused(StatusCode::BAD_REQUEST, "invalid_request", "client_id is required of a public app");
-        };
-        if !self.public_apps.contains(&client_id.as_str()) {
-            return refused(StatusCode::UNAUTHORIZED, "invalid_client", "not a public app registered with this server");
-        }
         let not_valid = || oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "the refresh token is not valid");
-        let (grant, scopes, refresh_token) = match self.grants.refresh(&token, &client_id, req.scope.as_deref(), now) {
+        let (grant, scopes, refresh_token) = match self.grants.refresh(&token, &app.client_id, app.auth.name(), req.scope.as_deref(), now) {
             Ok(Refresh::Rotated { grant, scopes, refresh_token }) => (grant, scopes, refresh_token),
             // One answer for a token unknown, ended, or another app's.
             Ok(Refresh::Unknown | Refresh::NotThisApp) => return (no_store(not_valid()), Refreshed::Refused),

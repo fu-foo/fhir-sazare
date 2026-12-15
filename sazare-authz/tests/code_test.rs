@@ -2,7 +2,9 @@
 //! (design/smart-authorization.md, §5.4), asked with no server around it.
 
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
-use sazare_authz::code::{CodeExchange, CodeRequest, Codes, Exchanged, Grant, RefreshRequest, Refreshed};
+use sazare_authz::code::{self, CodeExchange, Codes, Exchanged, Grant, Refreshed};
+use sazare_authz::token::{Assertions, SeenAssertions};
+use sazare_authz::Urls;
 use sazare_authz::grants::{session_mark, Grants};
 use serde_json::Value;
 
@@ -37,9 +39,50 @@ fn grant_with(scope: &str) -> Grant {
 
 const OFFLINE_SECS: u64 = 30 * 86_400;
 
+/// A token request as a public app sends it: the form, and the `client_id`
+/// it names itself by.
+struct CodeRequest {
+    code: Option<String>,
+    redirect_uri: Option<String>,
+    code_verifier: Option<String>,
+    client_id: Option<String>,
+}
+
+struct RefreshRequest {
+    refresh_token: Option<String>,
+    scope: Option<String>,
+    client_id: Option<String>,
+}
+
+/// The exchange as the token endpoint does it: who the app is, then the code.
+async fn exchanged(exchange: &CodeExchange<'_>, req: &CodeRequest, now: u64) -> (axum::response::Response, Exchanged) {
+    match exchange.app(req.client_id.as_deref(), None, None).await {
+        Ok(app) => {
+            let form = code::CodeRequest { code: req.code.clone(), redirect_uri: req.redirect_uri.clone(), code_verifier: req.code_verifier.clone() };
+            exchange.token(&form, &app, now)
+        }
+        Err(refusal) => (refusal, Exchanged::Refused),
+    }
+}
+
+async fn refreshed(exchange: &CodeExchange<'_>, req: &RefreshRequest, now: u64) -> (axum::response::Response, Refreshed) {
+    match exchange.app(req.client_id.as_deref(), None, None).await {
+        Ok(app) => exchange.refresh(&code::RefreshRequest { refresh_token: req.refresh_token.clone(), scope: req.scope.clone() }, &app, now),
+        Err(refusal) => (refusal, Refreshed::Refused),
+    }
+}
+
+/// No app here signs its requests: nothing an assertion could be of.
+fn no_asymmetric_apps() -> Assertions<'static> {
+    let seen: &'static SeenAssertions = Box::leak(Box::new(SeenAssertions::started_at(0)));
+    let http: &'static reqwest::Client = Box::leak(Box::new(reqwest::Client::new()));
+    Assertions { clients: &[], urls: Urls { token_endpoint: None, issuer: Some(ISSUER) }, seen, http }
+}
+
 fn exchange_with<'a>(codes: &'a Codes, grants: &'a Grants, ttl: Option<u64>) -> CodeExchange<'a> {
     CodeExchange {
         public_apps: &["app", "other"],
+        asymmetric_apps: no_asymmetric_apps(),
         secret: SECRET,
         issuer: ISSUER,
         audience: AUDIENCE,
@@ -85,7 +128,7 @@ async fn a_code_is_exchanged_for_a_token_that_says_what_was_granted() {
     let codes = Codes::new();
     let now = 1_800_000_000;
     let code = codes.issue(grant(Some("p1")), now);
-    let (response, outcome) = exchange(&codes, None).token(&request(&code), now + 5);
+    let (response, outcome) = exchanged(&exchange(&codes, None), &request(&code), now + 5).await;
     assert_eq!(outcome, Exchanged::Issued(grant(Some("p1"))));
     let (status, body, cache, pragma) = read(response).await;
     assert_eq!((status, cache.as_str(), pragma.as_str()), (200, "no-store", "no-cache"), "{body}");
@@ -118,7 +161,7 @@ async fn a_code_is_exchanged_for_a_token_that_says_what_was_granted() {
     // token's life is the setting's, an hour at most.
     for (ttl, want) in [(Some(60), 60), (Some(3600), 3600), (Some(86_400), 3600)] {
         let code = codes.issue(grant(None), now);
-        let (response, _) = exchange(&codes, ttl).token(&request(&code), now);
+        let (response, _) = exchanged(&exchange(&codes, ttl), &request(&code), now).await;
         let (status, body, ..) = read(response).await;
         assert_eq!((status, &body["expires_in"]), (200, &serde_json::json!(want)), "{body}");
         assert!(body.get("patient").is_none(), "{body}");
@@ -155,7 +198,7 @@ async fn a_code_not_this_app_s_or_shown_twice_gets_no_token() {
     ];
     for (what, status, error, change) in &cases {
         let code = codes.issue(grant(Some("p1")), now);
-        let (response, outcome) = exchange(&codes, None).token(&with(&code, change), now);
+        let (response, outcome) = exchanged(&exchange(&codes, None), &with(&code, change), now).await;
         assert_eq!(outcome, Exchanged::Refused, "{what}");
         let (got, body, cache, _) = read(response).await;
         assert_eq!((got, body["error"].as_str(), cache.as_str()), (*status, Some(*error), "no-store"), "{what}: {body}");
@@ -163,13 +206,13 @@ async fn a_code_not_this_app_s_or_shown_twice_gets_no_token() {
     }
     // Too late.
     let code = codes.issue(grant(Some("p1")), now);
-    let (response, outcome) = exchange(&codes, None).token(&request(&code), now + 60);
+    let (response, outcome) = exchanged(&exchange(&codes, None), &request(&code), now + 60).await;
     assert_eq!(outcome, Exchanged::Refused);
     assert_eq!(read(response).await.1["error"], "invalid_grant");
     // Twice: the second gets nothing, and the server learns which grant.
     let code = codes.issue(grant(Some("p1")), now);
-    assert!(matches!(exchange(&codes, None).token(&request(&code), now).1, Exchanged::Issued(_)));
-    let (response, outcome) = exchange(&codes, None).token(&request(&code), now + 1);
+    assert!(matches!(exchanged(&exchange(&codes, None), &request(&code), now).await.1, Exchanged::Issued(_)));
+    let (response, outcome) = exchanged(&exchange(&codes, None), &request(&code), now + 1).await;
     assert_eq!(outcome, Exchanged::Reused { grant_id: "grant-1".into(), revoked: false }, "no refresh token: nothing kept to revoke");
     let (status, body, ..) = read(response).await;
     assert_eq!((status, body["error"].as_str()), (400, Some("invalid_grant")), "{body}");
@@ -178,8 +221,8 @@ async fn a_code_not_this_app_s_or_shown_twice_gets_no_token() {
     // the same to the app.
     let description = |b: &Value| b["error_description"].as_str().unwrap().to_string();
     let code = codes.issue(grant(None), now);
-    let (unknown, _) = exchange(&codes, None).token(&request("nonsense"), now);
-    let (not_bound, _) = exchange(&codes, None).token(&with(&code, &|r| r.client_id = Some("other".into())), now);
+    let (unknown, _) = exchanged(&exchange(&codes, None), &request("nonsense"), now).await;
+    let (not_bound, _) = exchanged(&exchange(&codes, None), &with(&code, &|r| r.client_id = Some("other".into())), now).await;
     assert_eq!(description(&read(unknown).await.1), description(&body));
     assert_eq!(description(&read(not_bound).await.1), description(&body));
 }
@@ -204,19 +247,19 @@ async fn a_refresh_token_comes_with_its_scope_and_gets_the_next_tokens() {
     let exchange = exchange_with(&codes, &grants, None);
     // Without the scope: no refresh token, and nothing kept.
     let code = codes.issue(grant(Some("p1")), now);
-    let (_, body, ..) = read(exchange.token(&request(&code), now).0).await;
+    let (_, body, ..) = read(exchanged(&exchange, &request(&code), now).await.0).await;
     assert!(body.get("refresh_token").is_none(), "{body}");
     assert!(!grants.is_live("grant-1", now).unwrap());
 
     let code = codes.issue(grant_with("offline_access"), now);
-    let (status, first, ..) = read(exchange.token(&request(&code), now).0).await;
+    let (status, first, ..) = read(exchanged(&exchange, &request(&code), now).await.0).await;
     assert_eq!(status, 200, "{first}");
     let token = first["refresh_token"].as_str().expect("a refresh token").to_string();
     assert_eq!(token.len(), 43, "256 bits");
     assert!(!first["access_token"].as_str().unwrap().contains(&token));
     assert!(grants.is_live("grant-1", now).unwrap());
 
-    let (response, outcome) = exchange.refresh(&refresh(&token), now + 1000);
+    let (response, outcome) = refreshed(&exchange, &refresh(&token), now + 1000).await;
     assert_eq!(outcome, Refreshed::Issued { grant_id: "grant-1".into(), user: "drsmith".into(), client_id: "app".into() });
     let (status, body, cache, pragma) = read(response).await;
     assert_eq!((status, cache.as_str(), pragma.as_str()), (200, "no-store", "no-cache"), "{body}");
@@ -234,15 +277,15 @@ async fn a_refresh_token_comes_with_its_scope_and_gets_the_next_tokens() {
     // Fewer scopes asked: that access token has them, and the answer says so.
     let mut fewer = refresh(next);
     fewer.scope = Some("patient/Observation.rs".into());
-    let (status, body, ..) = read(exchange.refresh(&fewer, now + 2000).0).await;
+    let (status, body, ..) = read(refreshed(&exchange, &fewer, now + 2000).await.0).await;
     assert_eq!((status, body["scope"].as_str()), (200, Some("patient/Observation.rs")), "{body}");
     assert_eq!(claims_of(&body)["scope"], "patient/Observation.rs");
     // The one after, asking nothing, has the grant's again.
-    let (_, body, ..) = read(exchange.refresh(&refresh(body["refresh_token"].as_str().unwrap()), now + 3000).0).await;
+    let (_, body, ..) = read(refreshed(&exchange, &refresh(body["refresh_token"].as_str().unwrap()), now + 3000).await.0).await;
     assert_eq!(body["scope"], first["scope"]);
     // Thirty days after the consent, and not after the last refresh, it ends.
     let last = body["refresh_token"].as_str().unwrap();
-    let (response, outcome) = exchange.refresh(&refresh(last), now + OFFLINE_SECS);
+    let (response, outcome) = refreshed(&exchange, &refresh(last), now + OFFLINE_SECS).await;
     assert_eq!(outcome, Refreshed::Refused);
     assert_eq!(read(response).await.1["error"], "invalid_grant");
 }
@@ -254,13 +297,12 @@ async fn a_refresh_token_not_this_app_s_widened_or_shown_twice_gets_nothing() {
     let (codes, grants) = (Codes::new(), Grants::in_memory());
     let now = 1_800_000_000;
     let exchange = exchange_with(&codes, &grants, None);
-    let launch = |id: &str| {
+    let issue = |id: &str| {
         let mut grant = grant_with("offline_access");
         grant.id = id.to_string();
-        let code = codes.issue(grant, now);
-        (code.clone(), exchange.token(&request(&code), now).0)
+        codes.issue(grant, now)
     };
-    let (_, response) = launch("g1");
+    let (response, _) = exchanged(&exchange, &request(&issue("g1")), now).await;
     let token = read(response).await.1["refresh_token"].as_str().unwrap().to_string();
     type Change = Box<dyn Fn(&mut RefreshRequest)>;
     let cases: Vec<(&str, u16, &str, Change)> = vec![
@@ -275,33 +317,34 @@ async fn a_refresh_token_not_this_app_s_widened_or_shown_twice_gets_nothing() {
     for (what, status, error, change) in &cases {
         let mut req = refresh(&token);
         change(&mut req);
-        let (response, outcome) = exchange.refresh(&req, now + 10);
+        let (response, outcome) = refreshed(&exchange, &req, now + 10).await;
         assert_eq!(outcome, Refreshed::Refused, "{what}");
         let (got, body, cache, _) = read(response).await;
         assert_eq!((got, body["error"].as_str(), cache.as_str()), (*status, Some(*error), "no-store"), "{what}: {body}");
         assert!(body.get("access_token").is_none() && body.get("refresh_token").is_none(), "{what}: {body}");
     }
     // None of those used the token up.
-    let (_, body, ..) = read(exchange.refresh(&refresh(&token), now + 20).0).await;
+    let (_, body, ..) = read(refreshed(&exchange, &refresh(&token), now + 20).await.0).await;
     let next = body["refresh_token"].as_str().expect("still good").to_string();
     // Shown a second time: nothing, the grant ended, and the next token with it.
-    let (response, outcome) = exchange.refresh(&refresh(&token), now + 30);
+    let (response, outcome) = refreshed(&exchange, &refresh(&token), now + 30).await;
     assert_eq!(outcome, Refreshed::Reused { grant_id: "g1".into() });
     let (status, body, ..) = read(response).await;
     assert_eq!((status, body["error"].as_str()), (400, Some("invalid_grant")), "{body}");
-    let (response, outcome) = exchange.refresh(&refresh(&next), now + 40);
+    let (response, outcome) = refreshed(&exchange, &refresh(&next), now + 40).await;
     assert_eq!(outcome, Refreshed::Refused);
     // Unknown, ended and shown twice read the same to the app.
     assert_eq!(read(response).await.1, body);
-    assert_eq!(read(exchange.refresh(&refresh("nonsense"), now + 40).0).await.1, body);
+    assert_eq!(read(refreshed(&exchange, &refresh("nonsense"), now + 40).await.0).await.1, body);
 
     // A code shown twice ends the grant it made: the refresh token the
     // first showing got is no good after the second.
-    let (code, response) = launch("g2");
+    let code = issue("g2");
+    let (response, _) = exchanged(&exchange, &request(&code), now).await;
     let token = read(response).await.1["refresh_token"].as_str().unwrap().to_string();
-    let (_, outcome) = exchange.token(&request(&code), now + 1);
+    let (_, outcome) = exchanged(&exchange, &request(&code), now + 1).await;
     assert_eq!(outcome, Exchanged::Reused { grant_id: "g2".into(), revoked: true });
-    assert_eq!(exchange.refresh(&refresh(&token), now + 2).1, Refreshed::Refused);
+    assert_eq!(refreshed(&exchange, &refresh(&token), now + 2).await.1, Refreshed::Refused);
     assert_eq!(grants.ended_why("g2").unwrap().as_deref(), Some("code-reused"));
 }
 
@@ -313,25 +356,25 @@ async fn an_online_refresh_token_ends_with_the_session() {
     let now = 1_800_000_000;
     let exchange = exchange_with(&codes, &grants, None);
     let code = codes.issue(grant_with("online_access"), now);
-    let (_, body, ..) = read(exchange.token(&request(&code), now).0).await;
+    let (_, body, ..) = read(exchanged(&exchange, &request(&code), now).await.0).await;
     let token = body["refresh_token"].as_str().expect("a refresh token").to_string();
     let session_ends = now + 8 * 3600;
-    let (_, body, ..) = read(exchange.refresh(&refresh(&token), session_ends - 1).0).await;
+    let (_, body, ..) = read(refreshed(&exchange, &refresh(&token), session_ends - 1).await.0).await;
     let next = body["refresh_token"].as_str().expect("within the session").to_string();
-    assert_eq!(exchange.refresh(&refresh(&next), session_ends).1, Refreshed::Refused);
+    assert_eq!(refreshed(&exchange, &refresh(&next), session_ends).await.1, Refreshed::Refused);
     // And at a logout.
     let mut grant = grant_with("online_access");
     grant.id = "g2".into();
     let code = codes.issue(grant, now);
-    let (_, body, ..) = read(exchange.token(&request(&code), now).0).await;
+    let (_, body, ..) = read(exchanged(&exchange, &request(&code), now).await.0).await;
     // (The first grant is of the same session, and is live at this moment.)
     assert_eq!(grants.end_session(session_mark("session-1"), now + 60).unwrap(), ["grant-1", "g2"]);
-    assert_eq!(exchange.refresh(&refresh(body["refresh_token"].as_str().unwrap()), now + 61).1, Refreshed::Refused);
+    assert_eq!(refreshed(&exchange, &refresh(body["refresh_token"].as_str().unwrap()), now + 61).await.1, Refreshed::Refused);
     // A grant with both scopes is the longer one's.
     let mut grant = grant_with("online_access");
     grant.scopes.push("offline_access".into());
     grant.id = "g3".into();
     let code = codes.issue(grant, now);
-    let (_, body, ..) = read(exchange.token(&request(&code), now).0).await;
-    assert!(matches!(exchange.refresh(&refresh(body["refresh_token"].as_str().unwrap()), session_ends + 1).1, Refreshed::Issued { .. }));
+    let (_, body, ..) = read(exchanged(&exchange, &request(&code), now).await.0).await;
+    assert!(matches!(refreshed(&exchange, &refresh(body["refresh_token"].as_str().unwrap()), session_ends + 1).await.1, Refreshed::Issued { .. }));
 }

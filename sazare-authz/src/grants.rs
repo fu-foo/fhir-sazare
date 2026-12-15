@@ -9,8 +9,11 @@
 //!   of the two that hold it isn't the app.
 //! - **Never more than the grant.** A refresh may ask for fewer scopes, for
 //!   the access token it gets; the grant stays what was consented to.
-//! - **Bound to its app.** Another app's `client_id` with it is refused, and
-//!   the token is not used up by that (the app that owns it has done nothing).
+//! - **Bound to its app, and to how the app authenticates.** Another app's
+//!   `client_id` with it is refused, and the token is not used up by that
+//!   (the app that owns it has done nothing). A grant made for an app that
+//!   signs its requests is not one for an app that only names itself: an app
+//!   registered another way since ends its grants at the next start.
 //! - **An end.** An `offline_access` grant ends a set time after the consent.
 //!   An `online_access` grant ends with the login session it was made in: at
 //!   the session's last moment, at its logout, and at a start of the server
@@ -77,7 +80,7 @@ pub enum Why {
     CodeReused,
     /// Its user is no longer configured, or is someone else in FHIR.
     UserGone,
-    /// Its app is no longer configured.
+    /// Its app is no longer configured, or authenticates another way.
     AppGone,
     /// The login session it was made in ended (logout).
     SessionEnded,
@@ -200,7 +203,7 @@ impl Grants {
                     "BEGIN;
                      CREATE TABLE grants (
                        id TEXT PRIMARY KEY, client_id TEXT NOT NULL, user TEXT NOT NULL, fhir_user TEXT NOT NULL,
-                       scopes TEXT NOT NULL, patient TEXT, kind TEXT NOT NULL, session BLOB,
+                       scopes TEXT NOT NULL, patient TEXT, kind TEXT NOT NULL, session BLOB, app_auth TEXT NOT NULL,
                        created INTEGER NOT NULL, expires INTEGER NOT NULL, ended INTEGER, why TEXT);
                      CREATE TABLE refresh_tokens (
                        hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants(id) ON DELETE CASCADE,
@@ -222,8 +225,9 @@ impl Grants {
     /// are gone), a grant whose user or app is no longer configured is
     /// revoked, and one whose user is someone else in FHIR; rows ended long
     /// ago are dropped. `fhir_user_of` is the configuration's answer for a
-    /// user's name, `apps` its `client_id`s.
-    pub fn start(&self, fhir_user_of: &dyn Fn(&str) -> Option<String>, apps: &[&str], now: u64) -> Result<Started, String> {
+    /// user's name, `apps` its apps: each `client_id` with how it
+    /// authenticates (`AppAuth::name`).
+    pub fn start(&self, fhir_user_of: &dyn Fn(&str) -> Option<String>, apps: &[(&str, &str)], now: u64) -> Result<Started, String> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         let mut started = Started::default();
@@ -232,15 +236,15 @@ impl Grants {
         started.online_ended = tx
             .execute("UPDATE grants SET ended = ?1, why = ?2 WHERE kind = 'online' AND ended IS NULL", params![now_i, Why::SessionEnded.name()])
             .map_err(|e| e.to_string())?;
-        let live: Vec<(String, String, String, String)> = {
-            let mut q = tx.prepare("SELECT id, client_id, user, fhir_user FROM grants WHERE ended IS NULL").map_err(|e| e.to_string())?;
-            let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(|e| e.to_string())?;
+        let live: Vec<(String, String, String, String, String)> = {
+            let mut q = tx.prepare("SELECT id, client_id, user, fhir_user, app_auth FROM grants WHERE ended IS NULL").map_err(|e| e.to_string())?;
+            let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).map_err(|e| e.to_string())?;
             rows.collect::<Result<_, _>>().map_err(|e| e.to_string())?
         };
-        for (id, client_id, user, fhir_user) in live {
+        for (id, client_id, user, fhir_user, app_auth) in live {
             let why = if fhir_user_of(&user).as_deref() != Some(fhir_user.as_str()) {
                 Why::UserGone
-            } else if !apps.contains(&client_id.as_str()) {
+            } else if !apps.contains(&(client_id.as_str(), app_auth.as_str())) {
                 Why::AppGone
             } else {
                 continue;
@@ -257,13 +261,14 @@ impl Grants {
 
     /// Keep a grant and give its first refresh token. `expires` is the
     /// grant's last moment; `session` the login session an `online_access`
-    /// grant was made in.
-    pub fn keep(&self, grant: &Grant, kind: Kind, session: Option<[u8; 32]>, expires: u64, now: u64) -> Result<String, String> {
+    /// grant was made in; `app_auth` how the app authenticated when it got
+    /// it (`AppAuth::name`).
+    pub fn keep(&self, grant: &Grant, kind: Kind, session: Option<[u8; 32]>, expires: u64, app_auth: &str, now: u64) -> Result<String, String> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         tx.execute(
-            "INSERT INTO grants (id, client_id, user, fhir_user, scopes, patient, kind, session, created, expires)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            "INSERT INTO grants (id, client_id, user, fhir_user, scopes, patient, kind, session, created, expires, app_auth)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 grant.id,
                 grant.client_id,
@@ -274,7 +279,8 @@ impl Grants {
                 kind.name(),
                 session.map(|s| s.to_vec()),
                 now as i64,
-                expires as i64
+                expires as i64,
+                app_auth
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -286,9 +292,9 @@ impl Grants {
     }
 
     /// `POST /token` with `refresh_token`: the app is the one the server has
-    /// authenticated (or, for a public app, the one named). `scope` is what
-    /// the request asks for, none meaning the grant's.
-    pub fn refresh(&self, token: &str, client_id: &str, scope: Option<&str>, now: u64) -> Result<Refresh, String> {
+    /// authenticated (or, for a public app, the one named), `app_auth` how.
+    /// `scope` is what the request asks for, none meaning the grant's.
+    pub fn refresh(&self, token: &str, client_id: &str, app_auth: &str, scope: Option<&str>, now: u64) -> Result<Refresh, String> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         let found: Option<(String, Option<i64>)> = tx
@@ -296,12 +302,13 @@ impl Grants {
             .optional()
             .map_err(|e| e.to_string())?;
         let Some((grant_id, used)) = found else { return Ok(Refresh::Unknown) };
-        let (grant, ended): (Kept, Option<i64>) = tx
-            .query_row(&format!("SELECT {COLUMNS}, ended FROM grants WHERE id = ?1"), params![grant_id], |r| Ok((row(r)?, r.get(9)?)))
+        let (grant, ended, made_for): (Kept, Option<i64>, String) = tx
+            .query_row(&format!("SELECT {COLUMNS}, ended, app_auth FROM grants WHERE id = ?1"), params![grant_id], |r| Ok((row(r)?, r.get(9)?, r.get(10)?)))
             .map_err(|e| e.to_string())?;
         // Whose token it is comes first: another app learns nothing of it,
-        // and changes nothing.
-        if grant.client_id != client_id {
+        // and changes nothing. Nor does the app itself authenticated another
+        // way than when it was given the grant.
+        if grant.client_id != client_id || made_for != app_auth {
             return Ok(Refresh::NotThisApp);
         }
         if used.is_some() {
@@ -439,28 +446,28 @@ mod tests {
     #[test]
     fn a_refresh_rotates_the_token_and_an_old_one_shown_again_revokes_the_grant() {
         let grants = Grants::in_memory();
-        let first = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, 100).unwrap();
+        let first = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, "public", 100).unwrap();
         assert_eq!(first.len(), 43, "256 bits, base64url");
-        let (kept, scopes, second) = rotated(grants.refresh(&first, "app", None, 200).unwrap());
+        let (kept, scopes, second) = rotated(grants.refresh(&first, "app", "public", None, 200).unwrap());
         assert_eq!((kept.id.as_str(), kept.patient.as_deref(), kept.fhir_user.as_str()), ("g1", Some("a"), "Practitioner/smith"));
         assert_eq!(scopes, kept.scopes, "no scope asked: the grant's");
         assert_ne!(second, first);
-        let (_, _, third) = rotated(grants.refresh(&second, "app", None, 300).unwrap());
+        let (_, _, third) = rotated(grants.refresh(&second, "app", "public", None, 300).unwrap());
         assert!(grants.is_live("g1", 300).unwrap());
         // The first, used at 200, comes again: a copy is out.
-        assert_eq!(grants.refresh(&first, "app", None, 400).unwrap(), Refresh::Reused { grant_id: "g1".to_string() });
+        assert_eq!(grants.refresh(&first, "app", "public", None, 400).unwrap(), Refresh::Reused { grant_id: "g1".to_string() });
         assert!(!grants.is_live("g1", 400).unwrap());
         assert_eq!(grants.ended_why("g1").unwrap().as_deref(), Some("token-reused"));
         // The newest token, never used, is no good either now.
-        assert_eq!(grants.refresh(&third, "app", None, 500).unwrap(), Refresh::Unknown);
+        assert_eq!(grants.refresh(&third, "app", "public", None, 500).unwrap(), Refresh::Unknown);
         // And the old one says the same thing again, changing nothing.
-        assert_eq!(grants.refresh(&first, "app", None, 600).unwrap(), Refresh::Reused { grant_id: "g1".to_string() });
+        assert_eq!(grants.refresh(&first, "app", "public", None, 600).unwrap(), Refresh::Reused { grant_id: "g1".to_string() });
     }
 
     #[test]
     fn a_token_is_kept_as_its_hash_alone() {
         let grants = Grants::in_memory();
-        let token = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, 100).unwrap();
+        let token = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, "public", 100).unwrap();
         let conn = grants.conn.lock().unwrap();
         let kept: Vec<u8> = conn.query_row("SELECT hash FROM refresh_tokens", [], |r| r.get(0)).unwrap();
         assert_eq!(kept, hash(&token).to_vec());
@@ -473,39 +480,56 @@ mod tests {
     #[test]
     fn a_refresh_never_gets_more_than_the_grant() {
         let grants = Grants::in_memory();
-        let token = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, 100).unwrap();
+        let token = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, "public", 100).unwrap();
         for more in ["patient/Observation.rs patient/Patient.rs", "user/*.rs", "patient/*.rs", "patient/Observation.cruds", " "] {
-            assert_eq!(grants.refresh(&token, "app", Some(more), 200).unwrap(), Refresh::ScopeNotGranted, "{more:?}");
+            assert_eq!(grants.refresh(&token, "app", "public", Some(more), 200).unwrap(), Refresh::ScopeNotGranted, "{more:?}");
         }
         // Refused so, the token is not used up.
-        let (kept, scopes, next) = rotated(grants.refresh(&token, "app", Some("patient/Observation.rs launch/patient"), 200).unwrap());
+        let (kept, scopes, next) = rotated(grants.refresh(&token, "app", "public", Some("patient/Observation.rs launch/patient"), 200).unwrap());
         assert_eq!(scopes, ["patient/Observation.rs", "launch/patient"]);
         // Fewer for one access token; the grant is what was consented to.
         assert_eq!(kept.scopes.len(), 4);
-        let (_, scopes, _) = rotated(grants.refresh(&next, "app", None, 300).unwrap());
+        let (_, scopes, _) = rotated(grants.refresh(&next, "app", "public", None, 300).unwrap());
         assert_eq!(scopes.len(), 4);
     }
 
     #[test]
     fn a_token_is_its_app_s_alone() {
         let grants = Grants::in_memory();
-        let token = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, 100).unwrap();
-        assert_eq!(grants.refresh(&token, "other", None, 200).unwrap(), Refresh::NotThisApp);
+        let token = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, "public", 100).unwrap();
+        assert_eq!(grants.refresh(&token, "other", "public", None, 200).unwrap(), Refresh::NotThisApp);
         assert_eq!(grants.revoke_by_token(&token, "other", 200).unwrap(), None);
         // Neither used the token up nor ended the grant.
-        let (_, _, next) = rotated(grants.refresh(&token, "app", None, 300).unwrap());
+        let (_, _, next) = rotated(grants.refresh(&token, "app", "public", None, 300).unwrap());
         // A used token in another app's hands doesn't revoke either.
-        assert_eq!(grants.refresh(&token, "other", None, 400).unwrap(), Refresh::NotThisApp);
+        assert_eq!(grants.refresh(&token, "other", "public", None, 400).unwrap(), Refresh::NotThisApp);
         assert!(grants.is_live("g1", 400).unwrap());
-        rotated(grants.refresh(&next, "app", None, 500).unwrap());
+        rotated(grants.refresh(&next, "app", "public", None, 500).unwrap());
+    }
+
+    #[test]
+    fn a_grant_is_for_the_way_its_app_authenticated() {
+        let grants = Grants::in_memory();
+        let signed = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, "asymmetric", 100).unwrap();
+        // The app's client_id alone, with nothing signed: not this grant's app.
+        assert_eq!(grants.refresh(&signed, "app", "public", None, 200).unwrap(), Refresh::NotThisApp);
+        let (_, _, next) = rotated(grants.refresh(&signed, "app", "asymmetric", None, 300).unwrap());
+        // Registered as a public app since: the grant ends at the start.
+        let known = |user: &str| Some(format!("Practitioner/{user}"));
+        let started = grants.start(&known, &[("app", "public")], 400).unwrap();
+        assert_eq!(started.app_gone, ["g1"]);
+        // Neither way of authenticating gets anything of it now.
+        assert_eq!(grants.refresh(&next, "app", "public", None, 500).unwrap(), Refresh::NotThisApp);
+        assert_eq!(grants.refresh(&next, "app", "asymmetric", None, 500).unwrap(), Refresh::Unknown);
+        assert!(!grants.is_live("g1", 500).unwrap());
     }
 
     #[test]
     fn a_grant_ends_at_its_time() {
         let grants = Grants::in_memory();
-        let token = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 1_000, 100).unwrap();
-        let (_, _, next) = rotated(grants.refresh(&token, "app", None, 999).unwrap());
-        assert_eq!(grants.refresh(&next, "app", None, 1_000).unwrap(), Refresh::Unknown);
+        let token = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 1_000, "public", 100).unwrap();
+        let (_, _, next) = rotated(grants.refresh(&token, "app", "public", None, 999).unwrap());
+        assert_eq!(grants.refresh(&next, "app", "public", None, 1_000).unwrap(), Refresh::Unknown);
         assert!(!grants.is_live("g1", 1_000).unwrap());
         assert!(grants.of_user("smith", 1_000).unwrap().is_empty());
     }
@@ -513,21 +537,21 @@ mod tests {
     #[test]
     fn revoking_ends_a_grant_for_every_token_of_it() {
         let grants = Grants::in_memory();
-        let a = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, 100).unwrap();
-        let b = grants.keep(&grant("g2", "app", "smith"), Kind::Offline, None, 10_000, 101).unwrap();
+        let a = grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, "public", 100).unwrap();
+        let b = grants.keep(&grant("g2", "app", "smith"), Kind::Offline, None, 10_000, "public", 101).unwrap();
         assert_eq!(grants.of_user("smith", 150).unwrap().iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["g2", "g1"]);
         // The user ends one.
         assert!(grants.revoke("g1", Why::User, 200).unwrap());
         assert!(!grants.revoke("g1", Why::User, 201).unwrap(), "once");
         assert!(!grants.revoke("none", Why::User, 201).unwrap());
-        assert_eq!(grants.refresh(&a, "app", None, 300).unwrap(), Refresh::Unknown);
+        assert_eq!(grants.refresh(&a, "app", "public", None, 300).unwrap(), Refresh::Unknown);
         assert_eq!(grants.ended_why("g1").unwrap().as_deref(), Some("user"));
         // The app gives the other up, by a token it has used already.
-        let (_, _, b2) = rotated(grants.refresh(&b, "app", None, 300).unwrap());
+        let (_, _, b2) = rotated(grants.refresh(&b, "app", "public", None, 300).unwrap());
         assert_eq!(grants.revoke_by_token(&b, "app", 400).unwrap().as_deref(), Some("g2"));
         assert_eq!(grants.revoke_by_token(&b, "app", 401).unwrap(), None, "ended already");
         assert_eq!(grants.revoke_by_token("no-such-token", "app", 401).unwrap(), None);
-        assert_eq!(grants.refresh(&b2, "app", None, 500).unwrap(), Refresh::Unknown);
+        assert_eq!(grants.refresh(&b2, "app", "public", None, 500).unwrap(), Refresh::Unknown);
         assert!(grants.of_user("smith", 500).unwrap().is_empty());
     }
 
@@ -535,48 +559,48 @@ mod tests {
     fn an_online_grant_ends_with_its_session_and_at_a_start() {
         let grants = Grants::in_memory();
         let s1 = session_mark("session-1");
-        let on1 = grants.keep(&grant("on1", "app", "smith"), Kind::Online, Some(s1), 10_000, 100).unwrap();
-        let on2 = grants.keep(&grant("on2", "app", "smith"), Kind::Online, Some(session_mark("session-2")), 10_000, 100).unwrap();
-        let off = grants.keep(&grant("off", "app", "smith"), Kind::Offline, None, 10_000, 100).unwrap();
+        let on1 = grants.keep(&grant("on1", "app", "smith"), Kind::Online, Some(s1), 10_000, "public", 100).unwrap();
+        let on2 = grants.keep(&grant("on2", "app", "smith"), Kind::Online, Some(session_mark("session-2")), 10_000, "public", 100).unwrap();
+        let off = grants.keep(&grant("off", "app", "smith"), Kind::Offline, None, 10_000, "public", 100).unwrap();
         assert_eq!(grants.end_session(s1, 200).unwrap(), ["on1"]);
         assert_eq!(grants.end_session(s1, 201).unwrap(), Vec::<String>::new());
-        assert_eq!(grants.refresh(&on1, "app", None, 300).unwrap(), Refresh::Unknown);
-        let (_, _, on2) = rotated(grants.refresh(&on2, "app", None, 300).unwrap());
+        assert_eq!(grants.refresh(&on1, "app", "public", None, 300).unwrap(), Refresh::Unknown);
+        let (_, _, on2) = rotated(grants.refresh(&on2, "app", "public", None, 300).unwrap());
         // A start: the sessions are gone, and the online grants with them.
         let known = |user: &str| (user == "smith").then(|| "Practitioner/smith".to_string());
-        let started = grants.start(&known, &["app"], 400).unwrap();
+        let started = grants.start(&known, &[("app", "public")], 400).unwrap();
         assert_eq!(started, Started { online_ended: 1, user_gone: vec![], app_gone: vec![] });
-        assert_eq!(grants.refresh(&on2, "app", None, 500).unwrap(), Refresh::Unknown);
-        rotated(grants.refresh(&off, "app", None, 500).unwrap());
+        assert_eq!(grants.refresh(&on2, "app", "public", None, 500).unwrap(), Refresh::Unknown);
+        rotated(grants.refresh(&off, "app", "public", None, 500).unwrap());
     }
 
     #[test]
     fn a_start_revokes_what_has_lost_its_user_or_its_app() {
         let grants = Grants::in_memory();
-        let stays = grants.keep(&grant("stays", "app", "smith"), Kind::Offline, None, 10_000_000, 100).unwrap();
-        let user_gone = grants.keep(&grant("user-gone", "app", "jones"), Kind::Offline, None, 10_000_000, 100).unwrap();
-        let user_other = grants.keep(&grant("user-other", "app", "amy"), Kind::Offline, None, 10_000_000, 100).unwrap();
-        let app_gone = grants.keep(&grant("app-gone", "old-app", "smith"), Kind::Offline, None, 10_000_000, 100).unwrap();
+        let stays = grants.keep(&grant("stays", "app", "smith"), Kind::Offline, None, 10_000_000, "public", 100).unwrap();
+        let user_gone = grants.keep(&grant("user-gone", "app", "jones"), Kind::Offline, None, 10_000_000, "public", 100).unwrap();
+        let user_other = grants.keep(&grant("user-other", "app", "amy"), Kind::Offline, None, 10_000_000, "public", 100).unwrap();
+        let app_gone = grants.keep(&grant("app-gone", "old-app", "smith"), Kind::Offline, None, 10_000_000, "public", 100).unwrap();
         // jones is gone; amy is still a user, and is a patient now.
         let known = |user: &str| match user {
             "smith" => Some("Practitioner/smith".to_string()),
             "amy" => Some("Patient/amy".to_string()),
             _ => None,
         };
-        let mut started = grants.start(&known, &["app"], 200).unwrap();
+        let mut started = grants.start(&known, &[("app", "public")], 200).unwrap();
         started.user_gone.sort();
         assert_eq!(started, Started { online_ended: 0, user_gone: vec!["user-gone".to_string(), "user-other".to_string()], app_gone: vec!["app-gone".to_string()] });
-        rotated(grants.refresh(&stays, "app", None, 300).unwrap());
+        rotated(grants.refresh(&stays, "app", "public", None, 300).unwrap());
         for (token, app) in [(&user_gone, "app"), (&user_other, "app"), (&app_gone, "old-app")] {
-            assert_eq!(grants.refresh(token, app, None, 300).unwrap(), Refresh::Unknown);
+            assert_eq!(grants.refresh(token, app, "public", None, 300).unwrap(), Refresh::Unknown);
         }
         // Back in the configuration, a revoked grant stays revoked.
         let all = |user: &str| Some(format!("Practitioner/{user}"));
-        assert_eq!(grants.start(&all, &["app", "old-app"], 400).unwrap(), Started::default());
-        assert_eq!(grants.refresh(&app_gone, "old-app", None, 500).unwrap(), Refresh::Unknown);
+        assert_eq!(grants.start(&all, &[("app", "public"), ("old-app", "public")], 400).unwrap(), Started::default());
+        assert_eq!(grants.refresh(&app_gone, "old-app", "public", None, 500).unwrap(), Refresh::Unknown);
         // Rows ended long ago are dropped, their tokens with them; the live one stays.
         assert_eq!((grants.count("grants"), grants.count("refresh_tokens")), (4, 5));
-        grants.start(&known, &["app"], 200 + KEPT_AFTER_END_SECS).unwrap();
+        grants.start(&known, &[("app", "public")], 200 + KEPT_AFTER_END_SECS).unwrap();
         assert_eq!((grants.count("grants"), grants.count("refresh_tokens")), (1, 2));
     }
 
@@ -587,7 +611,7 @@ mod tests {
         let path = dir.join(FILE);
         let token = {
             let grants = Grants::open(&path).unwrap();
-            grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, 100).unwrap()
+            grants.keep(&grant("g1", "app", "smith"), Kind::Offline, None, 10_000, "public", 100).unwrap()
         };
         #[cfg(unix)]
         {
@@ -595,7 +619,7 @@ mod tests {
             assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         }
         let grants = Grants::open(&path).unwrap();
-        rotated(grants.refresh(&token, "app", None, 200).unwrap());
+        rotated(grants.refresh(&token, "app", "public", None, 200).unwrap());
         drop(grants);
         // A file of another schema is not read as this one.
         Connection::open(&path).unwrap().execute_batch("PRAGMA user_version = 99;").unwrap();

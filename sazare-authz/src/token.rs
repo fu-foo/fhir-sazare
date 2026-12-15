@@ -281,6 +281,193 @@ pub struct Client<'a> {
     pub allowed_scopes: &'a [String],
 }
 
+/// What a client's signed assertion is checked with (SMART,
+/// client-confidential-asymmetric): the clients registered with their
+/// keys, the token endpoint the assertion must be for, and the memory of
+/// the assertions taken. A backend client's and an app's are checked the
+/// same.
+pub struct Assertions<'a> {
+    pub clients: &'a [Client<'a>],
+    pub urls: Urls<'a>,
+    pub seen: &'a SeenAssertions,
+    pub http: &'a reqwest::Client,
+}
+
+impl<'a> Assertions<'a> {
+    /// The client an assertion authenticates, or the refusal: its
+    /// signature by a key registered for the client it names, for this
+    /// token endpoint, in its time, and not taken before.
+    // The refusal is the answer to send, whole: made once a request.
+    #[allow(clippy::result_large_err)]
+    pub async fn authenticate(&self, assertion_type: Option<&str>, assertion: Option<&str>) -> Result<&'a Client<'a>, Response> {
+        if assertion_type != Some(JWT_BEARER) {
+            return Err(oauth_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_client",
+                "client_assertion_type must be jwt-bearer",
+            ));
+        }
+        let Some(assertion) = assertion else {
+            return Err(oauth_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_client",
+                "client_assertion is required",
+            ));
+        };
+
+        // Identify the client from the (unverified) assertion `iss`.
+        let Some(payload) = unverified_payload(assertion) else {
+            return Err(oauth_error(StatusCode::BAD_REQUEST, "invalid_client", "Malformed assertion"));
+        };
+        let client_id = payload.get("iss").and_then(|v| v.as_str()).unwrap_or("");
+        let Some(client) = self.clients.iter().find(|c| c.client_id == client_id) else {
+            return Err(oauth_error(StatusCode::BAD_REQUEST, "invalid_client", "Unknown client"));
+        };
+
+        // The key to verify with, as SMART resolves it (client-confidential-
+        // asymmetric, signature verification). Steps 1 and 2, which keys: a
+        // `jku` must be the JWKS URL registered for this client, and then the
+        // keys are that URL's; without one, the keys registered.
+        let header = match jsonwebtoken::decode_header(assertion) {
+            Ok(h) => h,
+            Err(_) => {
+                return Err(oauth_error(StatusCode::BAD_REQUEST, "invalid_client", "Bad assertion header"))
+            }
+        };
+        let from_url = match header.jku.as_deref() {
+            None => false,
+            Some(jku) if client.jwks_url == Some(jku) => true,
+            Some(_) => {
+                return Err(oauth_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_client",
+                    "The assertion's `jku` is not the JWKS URL registered for this client",
+                ))
+            }
+        };
+        let jwks = match client_jwks(client, from_url, self.http).await {
+            Ok(j) => j,
+            Err(e) => return Err(oauth_error(StatusCode::BAD_REQUEST, "invalid_client", &e)),
+        };
+        // Step 3, which of them.
+        let jwk = match candidate_key(&jwks, &header) {
+            Ok(k) => k,
+            Err(why) => return Err(oauth_error(StatusCode::BAD_REQUEST, "invalid_client", why)),
+        };
+        let decoding_key = match DecodingKey::from_jwk(jwk) {
+            Ok(k) => k,
+            Err(e) => {
+                return Err(oauth_error(StatusCode::BAD_REQUEST, "invalid_client", &format!("Bad JWK: {e}")))
+            }
+        };
+
+        // Verify the assertion: signature, audience (= token endpoint), and expiry.
+        // The accepted algorithm is pinned to the JWK's key type — NOT taken from the
+        // attacker-supplied `header.alg` — to prevent algorithm-confusion bypass.
+        let algs = allowed_algorithms(jwk);
+        if algs.is_empty() {
+            return Err(oauth_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_client",
+                "Unsupported client key type for assertion verification",
+            ));
+        }
+        if !algs.contains(&header.alg) {
+            return Err(oauth_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_client",
+                "Assertion algorithm does not match the registered client key",
+            ));
+        }
+        let mut validation = Validation::new(algs[0]);
+        validation.algorithms = algs;
+        // The assertion's `aud` must be this token endpoint, in its normal
+        // form (the one discovery shows); without a known endpoint an
+        // assertion made for any other server would be accepted, so refuse
+        // instead of skipping the check.
+        let Some(audience) = token_endpoint(self.urls) else {
+            return Err(oauth_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server_error",
+                "Token endpoint URL unknown: set auth.smart.token_endpoint or auth.jwt.issuer",
+            ));
+        };
+        validation.set_audience(&[audience]);
+        // Required, not only compared when there: an assertion without `aud`
+        // (made for no server in particular) was accepted.
+        validation.set_required_spec_claims(&["exp", "aud"]);
+        validation.validate_nbf = true;
+        validation.leeway = ASSERTION_LEEWAY_SECS;
+        let assertion_claims = match jsonwebtoken::decode::<Value>(assertion, &decoding_key, &validation) {
+            Ok(data) => data.claims,
+            Err(e) => {
+                return Err(oauth_error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_client",
+                    &format!("Assertion verification failed: {e}"),
+                ))
+            }
+        };
+
+        // SMART Backend Services: `sub` and `iss` must both equal the client_id.
+        if assertion_claims.get("sub").and_then(|v| v.as_str()) != Some(client_id) {
+            return Err(oauth_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_client",
+                "Assertion 'sub' must equal the client_id",
+            ));
+        }
+
+        // Bound the assertion lifetime to limit the replay window.
+        let now = unix_now();
+        let exp = assertion_claims.get("exp").and_then(|v| v.as_u64()).unwrap_or(0);
+        if exp > now + ASSERTION_MAX_LIFETIME_SECS {
+            return Err(oauth_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_client",
+                "Assertion expiry is too far in the future",
+            ));
+        }
+
+        // One it could have taken before it started (it doesn't remember): refused,
+        // with when to come back. See `SeenAssertions`.
+        let from_before = self.seen.could_be_from_before();
+        if exp <= from_before {
+            let wait = from_before - exp + 1;
+            let mut response = oauth_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_client",
+                &format!(
+                    "This server started less than {ASSERTION_MAX_LIFETIME_SECS} s before this assertion expires, and can't tell \
+                     whether it took it before starting: send one that expires later (in {wait} s one made as this was will do)"
+                ),
+            );
+            if let Ok(value) = axum::http::HeaderValue::from_str(&wait.to_string()) {
+                response.headers_mut().insert(axum::http::header::RETRY_AFTER, value);
+            }
+            return Err(response);
+        }
+
+        // One-time use: reject a replayed `jti` and record this one until it expires.
+        let Some(jti) = assertion_claims.get("jti").and_then(|v| v.as_str()) else {
+            return Err(oauth_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_client",
+                "Assertion is missing the required 'jti' claim",
+            ));
+        };
+        if !self.seen.take(jti, exp, now) {
+            return Err(oauth_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_client",
+                "Assertion 'jti' has already been used (replay)",
+            ));
+        }
+
+        Ok(client)
+    }
+}
+
 /// What the token endpoint works with: the server's settings for it, its
 /// memory of assertions taken and the HTTP client key sets are fetched with.
 pub struct BackendServices<'a> {
@@ -321,169 +508,12 @@ impl BackendServices<'_> {
                 "Only client_credentials is supported",
             );
         }
-        if req.client_assertion_type.as_deref() != Some(JWT_BEARER) {
-            return oauth_error(
-                StatusCode::BAD_REQUEST,
-                "invalid_client",
-                "client_assertion_type must be jwt-bearer",
-            );
-        }
-        let Some(assertion) = req.client_assertion.as_deref() else {
-            return oauth_error(
-                StatusCode::BAD_REQUEST,
-                "invalid_client",
-                "client_assertion is required",
-            );
+        let assertions = Assertions { clients: &self.clients, urls: self.urls, seen: self.seen, http: self.http };
+        let client = match assertions.authenticate(req.client_assertion_type.as_deref(), req.client_assertion.as_deref()).await {
+            Ok(client) => client,
+            Err(refusal) => return refusal,
         };
-
-        // Identify the client from the (unverified) assertion `iss`.
-        let Some(payload) = unverified_payload(assertion) else {
-            return oauth_error(StatusCode::BAD_REQUEST, "invalid_client", "Malformed assertion");
-        };
-        let client_id = payload.get("iss").and_then(|v| v.as_str()).unwrap_or("");
-        let Some(client) = self.clients.iter().find(|c| c.client_id == client_id) else {
-            return oauth_error(StatusCode::BAD_REQUEST, "invalid_client", "Unknown client");
-        };
-
-        // The key to verify with, as SMART resolves it (client-confidential-
-        // asymmetric, signature verification). Steps 1 and 2, which keys: a
-        // `jku` must be the JWKS URL registered for this client, and then the
-        // keys are that URL's; without one, the keys registered.
-        let header = match jsonwebtoken::decode_header(assertion) {
-            Ok(h) => h,
-            Err(_) => {
-                return oauth_error(StatusCode::BAD_REQUEST, "invalid_client", "Bad assertion header")
-            }
-        };
-        let from_url = match header.jku.as_deref() {
-            None => false,
-            Some(jku) if client.jwks_url == Some(jku) => true,
-            Some(_) => {
-                return oauth_error(
-                    StatusCode::BAD_REQUEST,
-                    "invalid_client",
-                    "The assertion's `jku` is not the JWKS URL registered for this client",
-                )
-            }
-        };
-        let jwks = match client_jwks(client, from_url, self.http).await {
-            Ok(j) => j,
-            Err(e) => return oauth_error(StatusCode::BAD_REQUEST, "invalid_client", &e),
-        };
-        // Step 3, which of them.
-        let jwk = match candidate_key(&jwks, &header) {
-            Ok(k) => k,
-            Err(why) => return oauth_error(StatusCode::BAD_REQUEST, "invalid_client", why),
-        };
-        let decoding_key = match DecodingKey::from_jwk(jwk) {
-            Ok(k) => k,
-            Err(e) => {
-                return oauth_error(StatusCode::BAD_REQUEST, "invalid_client", &format!("Bad JWK: {e}"))
-            }
-        };
-
-        // Verify the assertion: signature, audience (= token endpoint), and expiry.
-        // The accepted algorithm is pinned to the JWK's key type — NOT taken from the
-        // attacker-supplied `header.alg` — to prevent algorithm-confusion bypass.
-        let algs = allowed_algorithms(jwk);
-        if algs.is_empty() {
-            return oauth_error(
-                StatusCode::BAD_REQUEST,
-                "invalid_client",
-                "Unsupported client key type for assertion verification",
-            );
-        }
-        if !algs.contains(&header.alg) {
-            return oauth_error(
-                StatusCode::BAD_REQUEST,
-                "invalid_client",
-                "Assertion algorithm does not match the registered client key",
-            );
-        }
-        let mut validation = Validation::new(algs[0]);
-        validation.algorithms = algs;
-        // The assertion's `aud` must be this token endpoint, in its normal
-        // form (the one discovery shows); without a known endpoint an
-        // assertion made for any other server would be accepted, so refuse
-        // instead of skipping the check.
-        let Some(audience) = token_endpoint(self.urls) else {
-            return oauth_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "server_error",
-                "Token endpoint URL unknown: set auth.smart.token_endpoint or auth.jwt.issuer",
-            );
-        };
-        validation.set_audience(&[audience]);
-        // Required, not only compared when there: an assertion without `aud`
-        // (made for no server in particular) was accepted.
-        validation.set_required_spec_claims(&["exp", "aud"]);
-        validation.validate_nbf = true;
-        validation.leeway = ASSERTION_LEEWAY_SECS;
-        let assertion_claims = match jsonwebtoken::decode::<Value>(assertion, &decoding_key, &validation) {
-            Ok(data) => data.claims,
-            Err(e) => {
-                return oauth_error(
-                    StatusCode::BAD_REQUEST,
-                    "invalid_client",
-                    &format!("Assertion verification failed: {e}"),
-                )
-            }
-        };
-
-        // SMART Backend Services: `sub` and `iss` must both equal the client_id.
-        if assertion_claims.get("sub").and_then(|v| v.as_str()) != Some(client_id) {
-            return oauth_error(
-                StatusCode::BAD_REQUEST,
-                "invalid_client",
-                "Assertion 'sub' must equal the client_id",
-            );
-        }
-
-        // Bound the assertion lifetime to limit the replay window.
-        let now = unix_now();
-        let exp = assertion_claims.get("exp").and_then(|v| v.as_u64()).unwrap_or(0);
-        if exp > now + ASSERTION_MAX_LIFETIME_SECS {
-            return oauth_error(
-                StatusCode::BAD_REQUEST,
-                "invalid_client",
-                "Assertion expiry is too far in the future",
-            );
-        }
-
-        // One it could have taken before it started (it doesn't remember): refused,
-        // with when to come back. See `SeenAssertions`.
-        let from_before = self.seen.could_be_from_before();
-        if exp <= from_before {
-            let wait = from_before - exp + 1;
-            let mut response = oauth_error(
-                StatusCode::BAD_REQUEST,
-                "invalid_client",
-                &format!(
-                    "This server started less than {ASSERTION_MAX_LIFETIME_SECS} s before this assertion expires, and can't tell \
-                     whether it took it before starting: send one that expires later (in {wait} s one made as this was will do)"
-                ),
-            );
-            if let Ok(value) = axum::http::HeaderValue::from_str(&wait.to_string()) {
-                response.headers_mut().insert(axum::http::header::RETRY_AFTER, value);
-            }
-            return response;
-        }
-
-        // One-time use: reject a replayed `jti` and record this one until it expires.
-        let Some(jti) = assertion_claims.get("jti").and_then(|v| v.as_str()) else {
-            return oauth_error(
-                StatusCode::BAD_REQUEST,
-                "invalid_client",
-                "Assertion is missing the required 'jti' claim",
-            );
-        };
-        if !self.seen.take(jti, exp, now) {
-            return oauth_error(
-                StatusCode::BAD_REQUEST,
-                "invalid_client",
-                "Assertion 'jti' has already been used (replay)",
-            );
-        }
+        let client_id = client.client_id;
 
         // Issue the access token.
         let requested_scope = req.scope.as_deref().unwrap_or("system/*.read");

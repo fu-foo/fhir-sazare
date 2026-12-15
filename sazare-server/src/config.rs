@@ -159,11 +159,42 @@ pub struct AuthorizationSettings {
     pub refresh_token_days: Option<u64>,
 }
 
-/// A public app (it authenticates by PKCE alone).
+/// How an app authenticates at the token endpoint.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppAuthentication {
+    /// By nothing but its `client_id`, and PKCE.
+    #[default]
+    Public,
+    /// By an assertion signed with a key of `jwks` or `jwks_url`, and PKCE.
+    Asymmetric,
+}
+
+impl AppAuthentication {
+    fn is_public(&self) -> bool {
+        *self == AppAuthentication::Public
+    }
+}
+
+/// An app: public (it authenticates by PKCE alone) unless `auth` says
+/// `asymmetric`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthorizationApp {
     pub client_id: String,
+    /// `public` (the default) or `asymmetric`.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "AppAuthentication::is_public")]
+    pub auth: AppAuthentication,
+    /// For an asymmetric app: the URL serving its public JWKS.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jwks_url: Option<String>,
+    /// For an asymmetric app: its public JWKS inline, as an alternative to
+    /// `jwks_url`.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jwks: Option<serde_json::Value>,
     /// The name shown at consent.
     pub name: String,
     /// Where the app may be sent back to: each compared with a request's
@@ -896,6 +927,35 @@ fn authorization_problem(config: &mut ServerConfig) -> Option<String> {
                 return Some(format!("{here} (`{}`): redirect_uri `{uri}` {why}", app.client_id));
             }
         }
+        // The keys of an app that signs its requests: one source of them,
+        // and none for an app that doesn't (they would never be asked for).
+        match (app.auth, &app.jwks_url, &app.jwks) {
+            (AppAuthentication::Public, None, None) => {}
+            (AppAuthentication::Public, ..) => {
+                return Some(format!(
+                    "{here} (`{}`) has jwks or jwks_url and is a public app: write `auth: asymmetric` for an app that signs its \
+                     token requests, or take the keys out",
+                    app.client_id
+                ));
+            }
+            (AppAuthentication::Asymmetric, None, None) => {
+                return Some(format!("{here} (`{}`) is `auth: asymmetric` and has no keys: give it jwks_url or jwks", app.client_id));
+            }
+            (AppAuthentication::Asymmetric, Some(_), Some(_)) => {
+                return Some(format!("{here} (`{}`) has both jwks_url and jwks: one says where its keys are", app.client_id));
+            }
+            (AppAuthentication::Asymmetric, Some(url), None) => {
+                if let Some(why) = redirect_uri_problem(url) {
+                    return Some(format!("{here} (`{}`): jwks_url `{url}` {why}", app.client_id));
+                }
+            }
+            (AppAuthentication::Asymmetric, None, Some(jwks)) => {
+                let keys = serde_json::from_value::<jsonwebtoken::jwk::JwkSet>(jwks.clone()).map(|set| set.keys.len());
+                if !matches!(keys, Ok(n) if n > 0) {
+                    return Some(format!("{here} (`{}`): jwks is not a JWK Set with a key in it ({{\"keys\": [...]}})", app.client_id));
+                }
+            }
+        }
         for scope in &app.allowed_scopes {
             let known_later = ["openid", "fhirUser", "launch", "launch/encounter", "profile"];
             if sazare_authz::scopes::parse(scope).is_some() || sazare_authz::scopes::OTHER_SCOPES.contains(&scope.as_str()) {
@@ -1463,6 +1523,32 @@ mod jwt_key_tests {
             assert!(c.notes.iter().any(|n| n.contains(&format!("`{scope}`")) && n.contains("doesn't grant yet")), "{scope}: {:?}", c.notes);
         }
         assert_eq!(c.notes.len(), 3, "{:?}", c.notes);
+        // An app that signs its token requests: one source of keys, and
+        // none for an app that doesn't.
+        let jwk = r#"{"kty":"RSA","alg":"RS384","kid":"k","n":"2vD05j6ZZjXPw-Z8lc_6xFwfpFGKOjt3d6I-bGNCccA","e":"AQAB"}"#;
+        let with = |more: &str| load(config("", jwt, on, &format!("{good_app}{more}"), &good_user));
+        let app_of = |c: ServerConfig| c.auth.smart.unwrap().authorization.unwrap().apps.remove(0);
+        assert_eq!(app_of(with("").unwrap()).auth, super::AppAuthentication::Public);
+        assert_eq!(app_of(with("          auth: public\n").unwrap()).auth, super::AppAuthentication::Public);
+        let inline = with(&format!("          auth: asymmetric\n          jwks: {{\"keys\": [{jwk}]}}\n")).unwrap();
+        assert_eq!(app_of(inline).auth, super::AppAuthentication::Asymmetric);
+        assert!(with("          auth: asymmetric\n          jwks_url: \"https://app.example/jwks.json\"\n").is_ok());
+        assert!(with("          auth: asymmetric\n          jwks_url: \"http://localhost:4567/jwks.json\"\n").is_ok());
+        for (what, more, said) in [
+            ("asymmetric with no keys", "          auth: asymmetric\n".to_string(), "has no keys"),
+            ("both sources", format!("          auth: asymmetric\n          jwks_url: \"https://a.example/j\"\n          jwks: {{\"keys\": [{jwk}]}}\n"), "both jwks_url and jwks"),
+            ("keys on a public app", "          jwks_url: \"https://a.example/j\"\n".to_string(), "is a public app"),
+            ("inline keys on a public app", format!("          auth: public\n          jwks: {{\"keys\": [{jwk}]}}\n"), "is a public app"),
+            ("an empty key set", "          auth: asymmetric\n          jwks: {\"keys\": []}\n".to_string(), "not a JWK Set with a key"),
+            ("not a key set", "          auth: asymmetric\n          jwks: \"keys\"\n".to_string(), "not a JWK Set with a key"),
+            ("keys over plain http", "          auth: asymmetric\n          jwks_url: \"http://app.example/j\"\n".to_string(), "https is required"),
+            ("keys at no URL", "          auth: asymmetric\n          jwks_url: \"jwks.json\"\n".to_string(), "not an absolute URL"),
+        ] {
+            let e = with(&more).unwrap_err();
+            assert!(e.contains(said) && e.contains("`growth`"), "{what}: {e}");
+        }
+        // Another word for `auth` is no setting (a secret is not built).
+        assert!(with("          auth: symmetric\n").is_err());
         // How long an offline_access grant lives: 1 to 365 days.
         let days = |n: &str| load(config("", jwt, on, &good_app, &format!("{good_user}      refresh_token_days: {n}\n")));
         for bad in ["0", "366", "100000"] {

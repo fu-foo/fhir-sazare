@@ -866,7 +866,23 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    session's eighth hour or a restart and never sooner (part 4 gives the user a
    page, and the way to end one).
 3. Asymmetric apps (`auth: asymmetric`, `jwks` or `jwks_url`) at `/token`, for a code
-   and for a refresh.
+   and for a refresh. **Done.** The check of a client's assertion is one method now
+   (`token::Assertions`), which Backend Services and the apps both call, with the one
+   memory of assertions taken: nothing of it was written twice. An app registered as
+   asymmetric is known by its assertion and nothing less (its `client_id` alone:
+   401); a `client_id` beside an assertion must be the assertion's; two assertions in
+   a request are refused before either is read; PKCE is required of it as of any
+   app. **A grant is bound to how its app authenticated** (§5.4: "and the app's
+   authentication"): the store keeps it, a refresh compares it, and a start ends the
+   grants of an app registered another way since, so a key taken out of the
+   configuration doesn't leave a refresh token that the name alone can use. At
+   start: asymmetric with no keys, with both sources, with a key set that has no
+   key, or a `jwks_url` that isn't https (or http on a loopback address) is refused,
+   and so are keys on a public app (they would never be asked for). `symmetric` is
+   not a value (§12.4). A flow test takes a signed app through nine refusals, the
+   exchange, a replayed assertion, the refresh, and a restart as a public app; ten
+   breaks, each failing a test. No row of the table is A3's for this part: the
+   capability was listed for Backend Services already, and its rows were met there.
 4. Revoking: `POST /revoke` and the user's page of grants.
 5. Inferno: `offline_access` asked for in the launches, the refresh tests no longer
    skipped.

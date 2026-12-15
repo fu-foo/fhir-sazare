@@ -201,12 +201,12 @@ fn nothing_private_is_written_under_apps_dir() {
     };
     let token = {
         let grants = sazare_authz::grants::Grants::open(&dir.path().join("data/authz.sqlite")).unwrap();
-        grants.keep(&kept, sazare_authz::grants::Kind::Offline, None, 2_000_000_000, 1_800_000_000).unwrap()
+        grants.keep(&kept, sazare_authz::grants::Kind::Offline, None, 2_000_000_000, "public", 1_800_000_000).unwrap()
     };
     let (code, err) = run(&["backup", dir.path().join("bk2").to_str().unwrap()], None);
     assert_eq!(code, Some(0), "{err}");
     let copy = sazare_authz::grants::Grants::open(&dir.path().join("bk2/authz.sqlite")).unwrap();
-    assert!(matches!(copy.refresh(&token, "app", None, 1_800_000_001).unwrap(), sazare_authz::grants::Refresh::Rotated { .. }));
+    assert!(matches!(copy.refresh(&token, "app", "public", None, 1_800_000_001).unwrap(), sazare_authz::grants::Refresh::Rotated { .. }));
 
     // apps.dir set but missing: refused, nothing written (it can't be
     // compared by identity, and the backup could create it).

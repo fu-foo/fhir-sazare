@@ -17,7 +17,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use sazare_authz::authorize::{self, App, Refusal};
-use sazare_authz::code::{code_location, CodeExchange, CodeRequest, Codes, Exchanged, Grant, RefreshRequest, Refreshed};
+use sazare_authz::code::{code_location, AppAuth, CodeExchange, CodeRequest, Codes, Exchanged, Grant, RefreshRequest, Refreshed};
 use sazare_authz::grants::{self, Grants};
 use sazare_authz::consent::{self, Decision, Offer, PatientChoice};
 use sazare_authz::login::{Logins, Outcome, User};
@@ -25,7 +25,7 @@ use sazare_authz::scopes::FhirUser;
 use sazare_authz::session::{self, Sessions};
 use sazare_authz::{oauth_error, pages};
 
-use crate::config::{AuthorizationSettings, ServerConfig};
+use crate::config::{AppAuthentication, AuthorizationSettings, ServerConfig};
 use crate::AppState;
 
 /// What the authorization server remembers. Sessions, the lockout and codes
@@ -59,7 +59,7 @@ impl Authorization {
         let Some(settings) = settings(config) else { return Ok(Self::default()) };
         let grants = Grants::open(&config.authz_db_path())?;
         let fhir_user_of = |name: &str| settings.users.iter().find(|u| u.username == name).map(|u| u.fhir_user.clone());
-        let apps: Vec<&str> = settings.apps.iter().map(|a| a.client_id.as_str()).collect();
+        let apps: Vec<(&str, &str)> = settings.apps.iter().map(|a| (a.client_id.as_str(), app_auth(a.auth).name())).collect();
         let started = grants.start(&fhir_user_of, &apps, now())?;
         if started.online_ended > 0 {
             tracing::info!("{} online_access grant(s) ended with the sessions they were made in (a start ends every session)", started.online_ended);
@@ -68,9 +68,16 @@ impl Authorization {
             tracing::warn!(grant = %id, "Audit: grant revoked at start: its user is no longer configured, or is someone else in FHIR");
         }
         for id in &started.app_gone {
-            tracing::warn!(grant = %id, "Audit: grant revoked at start: its app is no longer configured");
+            tracing::warn!(grant = %id, "Audit: grant revoked at start: its app is no longer configured, or authenticates another way");
         }
         Ok(Self { grants, ..Self::default() })
+    }
+}
+
+fn app_auth(setting: AppAuthentication) -> AppAuth {
+    match setting {
+        AppAuthentication::Public => AppAuth::Public,
+        AppAuthentication::Asymmetric => AppAuth::Asymmetric,
     }
 }
 
@@ -465,7 +472,7 @@ pub async fn style(State(state): State<Arc<AppState>>) -> Response {
 /// `POST /token` with `grant_type=authorization_code` or `refresh_token`
 /// (`refresh`): `None` when the authorization server is off (the token
 /// endpoint then answers as it always did).
-pub fn token_for_code(state: &AppState, fields: &[(String, String)], refresh: bool) -> Option<Response> {
+pub async fn token_for_code(state: &AppState, fields: &[(String, String)], refresh: bool) -> Option<Response> {
     let config = &state.config;
     let settings = settings(config)?;
     let jwt = config.auth.jwt.as_ref()?;
@@ -474,7 +481,7 @@ pub fn token_for_code(state: &AppState, fields: &[(String, String)], refresh: bo
     };
     // A parameter twice is refused, as at /authorize (RFC 6749 §3.1).
     let field = |name: &str| fields.iter().filter(|(n, _)| n == name).map(|(_, v)| v.clone()).collect::<Vec<_>>();
-    for name in ["code", "redirect_uri", "code_verifier", "client_id", "grant_type", "refresh_token", "scope"] {
+    for name in ["code", "redirect_uri", "code_verifier", "client_id", "grant_type", "refresh_token", "scope", "client_assertion", "client_assertion_type"] {
         if field(name).len() > 1 {
             return Some(oauth_error(StatusCode::BAD_REQUEST, "invalid_request", &format!("{name} is there more than once")));
         }
@@ -484,12 +491,21 @@ pub fn token_for_code(state: &AppState, fields: &[(String, String)], refresh: bo
         code: field("code").pop(),
         redirect_uri: field("redirect_uri").pop(),
         code_verifier: field("code_verifier").pop(),
-        client_id: field("client_id").pop(),
     };
-    let public_apps: Vec<&str> = settings.apps.iter().map(|a| a.client_id.as_str()).collect();
+    let public_apps: Vec<&str> = settings.apps.iter().filter(|a| a.auth == AppAuthentication::Public).map(|a| a.client_id.as_str()).collect();
+    // The apps that sign their requests, with their keys: checked as a
+    // backend client's assertion is, with the same memory of those taken.
+    let asymmetric: Vec<sazare_authz::Client<'_>> = settings
+        .apps
+        .iter()
+        .filter(|a| a.auth == AppAuthentication::Asymmetric)
+        .map(|a| sazare_authz::Client { client_id: &a.client_id, jwks_url: a.jwks_url.as_deref(), jwks: a.jwks.as_ref(), allowed_scopes: &a.allowed_scopes })
+        .collect();
     let smart = config.auth.smart.as_ref()?;
+    let urls = sazare_authz::Urls { token_endpoint: smart.token_endpoint.as_deref(), issuer: Some(issuer) };
     let exchange = CodeExchange {
         public_apps: &public_apps,
+        asymmetric_apps: sazare_authz::token::Assertions { clients: &asymmetric, urls, seen: &state.seen_jti, http: crate::http_client() },
         secret,
         issuer,
         audience,
@@ -498,9 +514,13 @@ pub fn token_for_code(state: &AppState, fields: &[(String, String)], refresh: bo
         grants: &state.authorization.grants,
         offline_secs,
     };
+    let app = match exchange.app(field("client_id").pop().as_deref(), field("client_assertion_type").pop().as_deref(), field("client_assertion").pop().as_deref()).await {
+        Ok(app) => app,
+        Err(refusal) => return Some(refusal),
+    };
     if refresh {
-        let request = RefreshRequest { refresh_token: field("refresh_token").pop(), scope: field("scope").pop(), client_id: field("client_id").pop() };
-        let (response, outcome) = exchange.refresh(&request, now());
+        let request = RefreshRequest { refresh_token: field("refresh_token").pop(), scope: field("scope").pop() };
+        let (response, outcome) = exchange.refresh(&request, &app, now());
         match outcome {
             Refreshed::Issued { grant_id, user, client_id } => {
                 tracing::info!(user = %user, client_id = %client_id, grant = %grant_id, "Audit: access token issued for a refresh token");
@@ -512,7 +532,7 @@ pub fn token_for_code(state: &AppState, fields: &[(String, String)], refresh: bo
         }
         return Some(response);
     }
-    let (response, outcome) = exchange.token(&request, now());
+    let (response, outcome) = exchange.token(&request, &app, now());
     match outcome {
         Exchanged::Issued(grant) => {
             tracing::info!(user = %grant.user, client_id = %grant.client_id, grant = %grant.id, "Audit: access token issued for an authorization code");
