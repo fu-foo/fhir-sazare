@@ -389,7 +389,7 @@ pub fn insufficient_scope(user: &AuthUser, resource_type: &str, perm: char) -> S
     if !granular.is_empty() {
         msg.push_str(&format!(
             "; {} narrow{} access with a query (a SMART v2 granular scope), which sazare evaluates for reading \
-             and searching only (not for a write, an instance's history or an operation): here such a scope \
+             and searching only (not for a write or an operation): here such a scope \
              grants nothing",
             granular.join(", "),
             if granular.len() == 1 { "s" } else { "" }
@@ -560,12 +560,13 @@ pub fn through_refusal(user: &AuthUser, registry: &SearchParamRegistry, query: &
 }
 
 /// Whether a request is one a scope's query is evaluated for, by its type
-/// and permission: a read of a resource or of one version of it
-/// (`GET /Type/id`, `GET /Type/id/_history/v`) or a search of a type
-/// (`GET /Type`, `POST /Type/_search`). The middleware and the handlers go by
+/// and permission: a read of a resource, of one version of it or of its
+/// history (`GET /Type/id`, `GET /Type/id/_history/v`,
+/// `GET /Type/id/_history`) or a search of a type (`GET /Type`,
+/// `POST /Type/_search`). The middleware and the handlers go by
 /// [`AuthUser::reach`] there; every other request is let in by
 /// [`AuthUser::grant`], where a scope with a query grants nothing (a write,
-/// an instance's history, `$everything` of a Patient), and what such a
+/// `$everything` of a Patient), and what such a
 /// request finds or brings of other resources is again held to `reach`
 /// (a conditional interaction's match, what comes with a search).
 pub fn evaluates_queries(method: &Method, path: &str) -> bool {
@@ -577,6 +578,8 @@ pub fn evaluates_queries(method: &Method, path: &str) -> bool {
         (&Method::GET | &Method::HEAD, [t, id]) => resource_type(t) && !id.starts_with(['$', '_']),
         // A version of a resource: judged by itself, as the read of one.
         (&Method::GET | &Method::HEAD, [t, id, "_history", _version]) => resource_type(t) && !id.starts_with(['$', '_']),
+        // Its history: each version judged so, the ones outside left out.
+        (&Method::GET | &Method::HEAD, [t, id, "_history"]) => resource_type(t) && !id.starts_with(['$', '_']),
         _ => false,
     }
 }

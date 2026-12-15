@@ -4,6 +4,27 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Behavior changes
+- **An instance's history shows the versions the token reaches, and leaves the others
+  out.** For a token with `patient/` scopes, `GET /Type/id/_history` of a resource that
+  was ever another patient's (moved from one patient to another, or naming two) was
+  refused whole, a 404, also where the current version and most of the others were the
+  token's patient's. Now each version is judged by itself, as `GET
+  /Type/id/_history/v` already judges it: the versions that were the patient's are the
+  entries and the `total`, and a history with none is the 404 of an id that isn't there.
+  What an entry says (created or updated) is read from all the versions, so a version
+  shown after one left out is still an update. Nothing is shown that a read of each
+  version didn't give. API keys, Basic users and tokens with `user/` or `system/`
+  scopes see every version, as before.
+
+### Added
+- **SMART v2 granular scopes, for an instance's history.** A scope with a query
+  (`patient/Observation.rs?category=…|laboratory`) granted nothing there (403); it now
+  reads the history, of the versions its query matched. With this, a scope with a
+  query is evaluated wherever a resource is read or found; it still doesn't write.
+
 ## 0.33.0 — 2026-12-15
 
 ### Security

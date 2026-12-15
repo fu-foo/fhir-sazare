@@ -571,9 +571,9 @@ query may hold token parameters of the type, each with one plain value (`code`,
 Condition and Observation are of this kind. A query with anything else (a modifier,
 several values, a date or a reference, a chain, a result parameter) and a wildcard type
 with a query grant nothing, and the 403 names the scope and why. A scope with a query
-doesn't write (a create, update, patch or delete takes one without), and grants nothing
-for an instance's history yet. A version is judged by itself: one that matched is read
-though the current one doesn't. A chained or `_has` parameter searches the type it goes through
+doesn't write (a create, update, patch or delete takes one without). A version is
+judged by itself: one that matched is read though the current one doesn't, and an
+instance's history shows the versions that matched and leaves the others out. A chained or `_has` parameter searches the type it goes through
 (`Observation?subject:Patient.name=…` searches Patient,
 `Practitioner?_has:Observation:performer:code=…` searches Observation): it needs that
 type's `s` too (403 without, naming the type), and goes only through what the token

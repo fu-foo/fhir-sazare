@@ -256,10 +256,12 @@ fn expected(tok: &Token, case: &Case) -> Option<u16> {
     if scopes.is_empty() {
         return None;
     }
-    // A read of a resource or of one version of it (not a history or an
+    // A read of a resource, of one version of it or of its history (not an
     // operation).
     let segments: Vec<&str> = case.path.trim_start_matches('/').split('/').collect();
-    let read = case.method == reqwest::Method::GET && case.perm == 'r' && matches!(segments.as_slice(), [_, _] | [_, _, "_history", _]);
+    let read = case.method == reqwest::Method::GET
+        && case.perm == 'r'
+        && matches!(segments.as_slice(), [_, _] | [_, _, "_history", _] | [_, _, "_history"]);
     let Some(r) = reach_for(scopes, case.rt, case.perm, read) else { return Some(403) };
     // A patch reads what it changes (and answers with it): `r` as well as `u`.
     if case.method == reqwest::Method::PATCH && reach_for(scopes, case.rt, 'r', true).is_none() {

@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 
 use crate::auth::AuthUser;
-use crate::compartment_check::check_compartment_access;
+use crate::compartment_check::within_reach;
 use crate::AppState;
 use super::{base_url_from_headers, response_with_etag};
 
@@ -49,22 +49,38 @@ pub async fn history(
         if let Ok(Some((data, deleted, method))) = state.store.history_entry(&resource_type, &id, &ver)
             && let Ok(resource) = serde_json::from_slice::<Value>(&data)
         {
-            // Every version (a delete records the content it deleted) is held
-            // to the same compartment rule as a read: a version outside the
-            // caller's compartment denies the whole history (a resource's
-            // subject can change between versions).
-            check_compartment_access(auth_user.as_ref(), &state.compartment_def, &resource_type, &resource)?;
-            loaded.push((ver, deleted, resource, method));
+            // Each version is judged by itself, as a read of it is (vread):
+            // by what it was and whose it was (a delete records the content
+            // it deleted). A resource's subject or category can change
+            // between versions; the ones outside what the caller reaches are
+            // left out, and what is said of the others (a create or an
+            // update, the time each was current) is still read from them all.
+            let shown = within_reach(&state, auth_user.as_ref(), &resource_type, &resource, 'r');
+            loaded.push((ver, deleted, resource, method, shown));
         }
+    }
+    // No version within reach: as a resource that isn't there, refused and
+    // noted for the audit log as a read of its newest version is.
+    if !loaded.iter().any(|l| l.4) {
+        if let Some((_, _, newest, _, _)) = loaded.first() {
+            crate::compartment_check::check_read(&state, auth_user.as_ref(), &resource_type, newest)?;
+        }
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(json!(OperationOutcome::not_found(&resource_type, &id))),
+        ));
     }
     // When each version was made (newest first): a version is current from
     // its own instant to the next one's.
     let made: Vec<Option<i64>> = loaded
         .iter()
-        .map(|(_, _, r, _)| r.get("meta").and_then(|m| m.get("lastUpdated")).and_then(|v| v.as_str()).and_then(made_at))
+        .map(|(_, _, r, _, _)| r.get("meta").and_then(|m| m.get("lastUpdated")).and_then(|v| v.as_str()).and_then(made_at))
         .collect();
     let mut entries = Vec::new();
-    for (i, (ver, deleted, resource, method)) in loaded.iter().enumerate() {
+    for (i, (ver, deleted, resource, method, shown)) in loaded.iter().enumerate() {
+        if !shown {
+            continue;
+        }
         let from = made[i].unwrap_or(i64::MIN);
         let until = if i == 0 { i64::MAX } else { made[i - 1].unwrap_or(i64::MAX) };
         // _since: "versions that were created at or after the given instant";
@@ -89,7 +105,7 @@ pub async fn history(
             }));
             continue;
         }
-        let created = loaded.get(i + 1).is_none_or(|(_, before_deleted, _, _)| *before_deleted);
+        let created = loaded.get(i + 1).is_none_or(|(_, before_deleted, _, _, _)| *before_deleted);
         // The method recorded with the version (since store v5); before
         // that, inferred: a create was a POST.
         let method = method.clone().unwrap_or_else(|| if created { "POST".into() } else { "PUT".into() });
