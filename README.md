@@ -551,7 +551,8 @@ past the leeway, `iss` or `aud` wrong or missing
 Scopes are SMART v1 (`read`, `write`, `*`) or v2 (`c`, `r`, `u`, `d`, `s` in that order:
 `rs`, `cruds`…), on a type or `*`. A PUT that creates (nothing stored under the id, or a
 conditional update matching nothing) is a create: it needs `c` as well as `u`, both from
-`user/` or `system/` scopes. A
+`user/` or `system/` scopes. A PATCH reads what it changes (its operations depend on the
+stored content, and it answers with the whole resource): it needs `r` as well as `u`. A
 conditional interaction (create with `If-None-Exist` or `ifNoneExist`, update, patch, delete, a
 conditional reference) matches by searching, so it needs `s` too: without it, nothing
 would be found and a duplicate made. A scope with a query (`patient/Observation.rs?category=…`,
