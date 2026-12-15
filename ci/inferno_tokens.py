@@ -6,6 +6,8 @@ without a browser (design/smart-authorization.md, milestone 0).
   ci/inferno_tokens.py check RESULTS_JSON SUITE
   ci/inferno_tokens.py prepare-backend URL CLIENT_ID SCOPE OUT_DIR      -> OUT_DIR/backend.yaml
   ci/inferno_tokens.py check-backend RESULTS_JSON
+  ci/inferno_tokens.py prepare-standalone URL CLIENT_ID SCOPE USER PATIENT OUT_DIR  -> OUT_DIR/standalone.yaml
+  ci/inferno_tokens.py check-standalone RESULTS_JSON
 
 The other Inferno job (inferno.yml) runs the US Core FHIR API group against a
 server with auth off, over plain HTTP. This one runs, in one Inferno session
@@ -54,6 +56,16 @@ what A1 is compared with when the token endpoint moves into its crate. (The
 kit's "invalid JWT" test sends another assertion type, as the test before it
 does, and no invalid JWT: sazare's own test sends thirteen,
 smart_requirements_test.rs.)
+
+`prepare-standalone` and `check-standalone` (milestone A2): the same suite's
+Standalone Launch group, Inferno as a public app registered in sazare's
+configuration. Inferno makes the authorization request and waits for the
+browser to come back; the script's step for that state runs
+ci/inferno_launch.py, which is the user (the pages hold no script, so HTTP
+requests are enough), and Inferno then exchanges the code. The group runs
+whole (the kit has it so): discovery, the launch, and the OpenID Connect and
+token refresh groups, whose tests are listed with what each ends as until the
+milestones that make an id_token (A4) and a refresh token (A3).
 """
 import base64
 import collections
@@ -89,9 +101,9 @@ BACKEND_SUITE = "smart_stu2_2"
 BACKEND = {
     # Discovery.
     "well_known_endpoint": "pass",
-    # No authorization endpoint, no PKCE: sazare issues tokens to backend
-    # clients only (README, SMART). Until milestone A2.
-    "well_known_capabilities_stu2": r"Well-known configuration does not include `authorization_endpoint`",
+    # With the authorization server on (milestone A2): the authorization
+    # endpoint and PKCE's method are in the document.
+    "well_known_capabilities_stu2": "pass",
     "smart_cors_well_known_endpoint": "pass",
     "smart_cors_metadata_request": "pass",
     # Authorization.
@@ -103,10 +115,12 @@ BACKEND = {
     "smart_backend_services_auth_response_body": "pass",
 }
 # The tests that make no request of their own: the TLS test connects by
-# itself and says what it found in its messages, and the last reads the
-# response the one before it got. Every other test that passes has asked the
-# server something, or it passed on nothing.
-BACKEND_NO_REQUEST = {"smart_backend_services_token_tls_version", "smart_backend_services_auth_response_body"}
+# itself and says what it found in its messages, and two read what the test
+# before them got (the well-known document, the token response), which is
+# their input. Every other test that passes has asked the server something,
+# or it passed on nothing.
+BACKEND_NO_REQUEST = {"smart_backend_services_token_tls_version", "smart_backend_services_auth_response_body",
+                      "well_known_capabilities_stu2"}
 
 
 def b64(data):
@@ -234,6 +248,127 @@ def check_backend(path):
     print("Each as expected.")
 
 
+def prepare_standalone(url, client_id, scope, user, patient, out):
+    # Group 1 of the suite is Standalone Launch, run as one group. While
+    # Inferno waits for the browser (in the redirect test, 1.2.02, which is
+    # what the runner then names as last completed), the command plays the
+    # user.
+    launch = (f'python3 "{sys.path[0]}/inferno_launch.py" "{{wait_outputs.authorization_url}}" '
+              f'"{user}" "{patient}"')
+    script = {
+        "sessions": [{"suite": BACKEND_SUITE}],
+        "steps": [
+            {"status": "created", "start_run": {"runnable": "1", "inputs": {
+                "url": url,
+                "standalone_smart_auth_info": {
+                    "auth_type": "public", "use_discovery": "true", "client_id": client_id,
+                    "requested_scopes": scope, "pkce_support": "enabled", "pkce_code_challenge_method": "S256"}}},
+             "timeout": 600},
+            {"status": "waiting", "last_completed": "1.2.02", "command": launch, "timeout": 600},
+            {"status": "done", "last_completed": "1", "action": "END_SCRIPT"},
+        ],
+    }
+    with open(f"{out}/standalone.yaml", "w") as f:
+        json.dump(script, f, indent=1)
+
+
+# What each test of the Standalone Launch group must end as, by its id after
+# the suite and the group: "pass", or ("skip", a pattern its message matches).
+# The launch itself passes whole. The OpenID Connect tests are skipped for
+# want of an id_token (milestone A4) and the refresh tests for want of a
+# refresh token (A3): each by the input or the request it didn't get, so one
+# that starts to run, or to fail, is seen here.
+STANDALONE_GROUP = "smart_full_standalone_launch"
+NO_REFRESH = r"Request `token_refresh` was not made in a previous test as expected\."
+STANDALONE = {
+    "smart_discovery_stu2_2-well_known_endpoint": "pass",
+    "smart_discovery_stu2_2-well_known_capabilities_stu2": "pass",
+    "smart_discovery_stu2_2-smart_cors_well_known_endpoint": "pass",
+    "smart_discovery_stu2_2-smart_cors_metadata_request": "pass",
+    "smart_standalone_launch_stu2_2-standalone_auth_tls": "pass",
+    "smart_standalone_launch_stu2_2-smart_app_redirect_stu2": "pass",
+    "smart_standalone_launch_stu2_2-smart_code_received": "pass",
+    "smart_standalone_launch_stu2_2-standalone_token_tls": "pass",
+    "smart_standalone_launch_stu2_2-smart_token_exchange_stu2_2": "pass",
+    "smart_standalone_launch_stu2_2-smart_token_response_body_stu2_2": "pass",
+    "smart_standalone_launch_stu2_2-smart_token_response_headers": "pass",
+    "smart_standalone_launch_stu2_2-smart_cors_token_exchange": "pass",
+    "smart_openid_connect_stu2_2-smart_openid_decode_id_token": ("skip", r"Input 'standalone_id_token' is nil, skipping test\."),
+    "smart_openid_connect_stu2_2-smart_openid_retrieve_configuration": ("skip", r"Input 'id_token_payload_json' is nil, skipping test\."),
+    "smart_openid_connect_stu2_2-smart_openid_required_configuration_fields": ("skip", r"Input 'openid_configuration_json' is nil, skipping test\."),
+    "smart_openid_connect_stu2_2-smart_openid_retrieve_jwks": ("skip", r"Input 'openid_jwks_uri' is nil, skipping test\."),
+    "smart_openid_connect_stu2_2-smart_openid_token_header": ("skip", r"Input 'id_token_header_json' is nil, skipping test\."),
+    "smart_openid_connect_stu2_2-smart_openid_token_payload": ("skip", r"Input 'standalone_id_token' is nil, skipping test\."),
+    "smart_openid_connect_stu2_2-smart_openid_fhir_user_claim": ("skip", r"Input 'id_token_payload_json' is nil, skipping test\."),
+    "smart_openid_connect_stu2_2-smart_cors_openid_fhir_user_claim": ("skip", r"Input 'id_token_fhir_user' is nil, skipping test\."),
+    # The refresh test itself gives no message when it has no refresh token.
+    "smart_standalone_refresh_without_scopes-smart_token_refresh_stu2": ("skip", r""),
+    "smart_standalone_refresh_without_scopes-smart_token_refresh_body": ("skip", NO_REFRESH),
+    "smart_standalone_refresh_without_scopes-smart_token_response_headers": ("skip", NO_REFRESH),
+    "smart_standalone_refresh_with_scopes-smart_token_refresh_stu2": ("skip", r""),
+    "smart_standalone_refresh_with_scopes-smart_token_refresh_body": ("skip", NO_REFRESH),
+    "smart_standalone_refresh_with_scopes-smart_token_response_headers": ("skip", NO_REFRESH),
+}
+# The passing tests that make and receive no request of their own: the two
+# TLS tests connect by themselves and say what they found in their messages,
+# one reads the document the test before it fetched (its input), and the
+# redirect test builds the address and waits (its message is the wait's).
+# Every other test that passes has asked the server something, or was asked
+# by the browser coming back, or it passed on nothing.
+STANDALONE_NO_REQUEST = {
+    "smart_discovery_stu2_2-well_known_capabilities_stu2",
+    "smart_standalone_launch_stu2_2-standalone_auth_tls",
+    "smart_standalone_launch_stu2_2-standalone_token_tls",
+    "smart_standalone_launch_stu2_2-smart_app_redirect_stu2",
+}
+
+
+def check_standalone(path):
+    tests = [r for r in json.load(open(path)) if r.get("test_id")]
+    wrong, errors_only, seen = [], True, collections.Counter()
+    prefix = f"{BACKEND_SUITE}-{STANDALONE_GROUP}-"
+    for t in tests:
+        name = t["test_id"][len(prefix):] if t["test_id"].startswith(prefix) else None
+        said = (t.get("result_message") or "").replace("\n", " ").strip()
+        expected = STANDALONE.get(name)
+        seen[name] += 1
+        if expected is None:
+            wrong.append(f"{t['result']} {t['test_id']}: not a test of the Standalone Launch group listed in STANDALONE")
+            errors_only = False
+        elif expected == "pass":
+            if t["result"] != "pass":
+                wrong.append(f"{t['result']} {name}: {said[:300]}")
+                errors_only &= t["result"] == "error"
+                continue
+            requests = t.get("requests") or []
+            if isinstance(requests, str):
+                requests = json.loads(requests)
+            asked = len(requests) if name not in STANDALONE_NO_REQUEST else len(t.get("messages") or t.get("inputs") or [])
+            if not asked:
+                wrong.append(f"pass {name}: it asked the server nothing")
+                errors_only = False
+        elif t["result"] != expected[0]:
+            wrong.append(f"{t['result']} {name} (listed as {expected[0]}: a stale entry, or an error): {said[:200]}")
+            errors_only &= t["result"] == "error"
+        elif not re.fullmatch(expected[1], said):
+            wrong.append(f"{t['result']} {name}: {said[:300]} (not the reason listed)")
+            errors_only = False
+    for name in STANDALONE:
+        if seen[name] != 1:
+            wrong.append(f"{name}: {seen[name]} tests of this id in the results, not one")
+            errors_only = False
+    counts = collections.Counter(t["result"] for t in tests)
+    skipped = sum(1 for v in STANDALONE.values() if v != "pass")
+    print(f"SMART STU2.2 Standalone Launch group, Inferno as a public app: {len(tests)} tests, {dict(counts)} "
+          f"({skipped} listed as skipped until an id_token and a refresh token)")
+    for w in wrong:
+        print(w)
+    if wrong:
+        print(f"{len(wrong)} not as expected")
+        sys.exit(2 if errors_only else 1)
+    print("Each as expected.")
+
+
 def check(path, suite):
     if suite not in SUITES:
         sys.exit(f"{suite}: not one of {sorted(SUITES)}")
@@ -313,5 +448,9 @@ if __name__ == "__main__":
         prepare_backend(*sys.argv[2:6])
     elif len(sys.argv) == 3 and sys.argv[1] == "check-backend":
         check_backend(sys.argv[2])
+    elif len(sys.argv) == 8 and sys.argv[1] == "prepare-standalone":
+        prepare_standalone(*sys.argv[2:8])
+    elif len(sys.argv) == 3 and sys.argv[1] == "check-standalone":
+        check_standalone(sys.argv[2])
     else:
         sys.exit(__doc__)
