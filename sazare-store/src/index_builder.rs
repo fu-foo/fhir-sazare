@@ -30,8 +30,16 @@ pub const QUANTITY_SEP: char = '\u{1F}';
 /// missing start as open. 7: dates as written too (`v_wdate`), zones dropped.
 /// 8: a fraction spans its last digit, an instant is a point. 9: strings
 /// case-folded, punctuation and extra whitespace out. 10: a `code` with the
-/// system of its required value set.
-pub const INDEX_FORMAT: u32 = 10;
+/// system of its required value set. 11: `_compartment` for every type of
+/// R4's Patient compartment ([`COMPARTMENT_SINCE_11`]).
+pub const INDEX_FORMAT: u32 = 11;
+
+/// The types whose patient compartments (`_compartment`) an index holds
+/// only from format 11: the six that were outside sazare's compartment, and
+/// SupplyRequest, whose element changed. An index of an older format,
+/// serving while its replacement is built, can't narrow a search of these
+/// to a patient (`SearchIndex::has_compartments`).
+pub const COMPARTMENT_SINCE_11: [&str; 7] = ["Appointment", "AppointmentResponse", "AuditEvent", "ClaimResponse", "Group", "Schedule", "SupplyRequest"];
 
 /// The index parameter holding a resource's patient compartments
 /// (`Patient/<id>`); not a search parameter clients can use.

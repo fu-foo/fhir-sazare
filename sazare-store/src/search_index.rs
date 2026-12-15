@@ -70,11 +70,13 @@ impl SearchIndex {
         matches!(self.engine, Engine::V1(_))
     }
 
-    /// The index holds each resource's patient compartments (`_compartment`,
-    /// format 4): patient-scoped searches can narrow in it. An older index —
-    /// serving while its replacement is built — can't.
-    pub fn has_compartments(&self) -> bool {
-        self.v2_format() >= 4
+    /// The index holds the patient compartments (`_compartment`) of
+    /// `resource_type`'s resources (format 4; 11 for the types that came
+    /// into the compartment then): patient-scoped searches can narrow in it.
+    /// An older index, serving while its replacement is built, can't.
+    pub fn has_compartments(&self, resource_type: &str) -> bool {
+        let since = if crate::index_builder::COMPARTMENT_SINCE_11.contains(&resource_type) { 11 } else { 4 };
+        self.v2_format() >= since
     }
 
     /// The index holds quantities (format 4).

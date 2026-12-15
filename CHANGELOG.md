@@ -66,6 +66,20 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   with `user/*` or `system/*` read scopes for every type are not affected. Found reading
   the search paths for the granular scopes (Added, below).
 
+- **A patient's token read every patient's Appointments, and five more types.** What a
+  `patient/` scope reaches is the patient compartment; a type outside it (Practitioner,
+  Organization) is read whoever's token asks, for following references. Which types are
+  in it was a list written by hand, and six of the 66 that R4's `CompartmentDefinition`
+  names were not on it: **Appointment, AppointmentResponse, AuditEvent, ClaimResponse,
+  Group and Schedule**. So a patient's token with a scope covering one of them
+  (`patient/*.rs`, `patient/Appointment.rs`) read, searched and counted every patient's:
+  another patient's appointments, a Group's members, a claim's adjudication. Now every
+  type R4 names is in the compartment, by construction: a type the list doesn't write
+  gets its elements from R4's definition (`sazare-core/compartment/patient.tsv`,
+  generated), so one can't be left out by not being written down. Affected: servers that
+  accept JWTs (`auth.jwt`) with `patient/` scopes and hold resources of those types,
+  since 0.1.0. Upgrading is recommended for such servers. Found comparing the list with
+  R4's definition, after the two above.
 - **A token with a scope for Subscription was sent resources it couldn't read.** A
   Subscription's criteria name a type (`Observation?status=final`), and each resource
   written that matches is sent to its rest-hook endpoint, whole when it asks for a
@@ -93,6 +107,14 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   entry answered 404 (a PUT) or 204 (a DELETE, deleting nothing) and a transaction 404,
   as if the resource weren't there, while the token can read it. Nothing was changed or
   deleted either way. Found by Gemini's review.
+- **Appointment, AppointmentResponse, AuditEvent, ClaimResponse, Group and Schedule are
+  in the patient compartment** (Security, above). With a `patient/` scope: another
+  patient's is a 404 to read and left out of searches, as an Observation is; the
+  token's own patient's can be created and changed where the scope writes (they were
+  never written by such a token, as types outside the compartment aren't); and
+  `Patient/[id]/$everything` has the patient's, for any caller. SupplyRequest is its
+  `deliverTo`'s (R4's element), where it was its `requester`'s. The search index is
+  rebuilt once for this (UPGRADING).
 - **Writing a Subscription, and binding to one on `/ws`, needs the read and search
   scopes of the type its criteria watch** (Security, above), reaching every resource: a
   `user/` or `system/` scope without a query. A token with `user/Subscription.cruds`

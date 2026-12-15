@@ -609,7 +609,11 @@ A grant from `patient/` scopes reaches the token's patient only:
   when it is not a Patient), a conditional reference left unresolved.
 - **Other types** (Practitioner, Organization, Location, Medication…): read and searched
   when the scope covers them, so a patient app can follow its references; never
-  created, changed or deleted (403).
+  created, changed or deleted (403). Which types are the compartment's is R4's
+  `CompartmentDefinition` for Patient, all 66 of them (and Task): none is an "other type"
+  by being left out of a list. For some types sazare reads fewer elements than R4 does
+  (an Observation is its `subject`'s, not also its `performer`'s): a patient's token
+  reaches the resources about that patient.
 - No Bulk Data, no Subscription changes, no `/ws`.
 - What the token isn't told, the operator is: each refusal of another patient's resource
   (the 404s and the delete of nothing above, in a Bundle too) is an error in the audit

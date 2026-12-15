@@ -280,7 +280,7 @@ pub fn visible_matches(
 /// compartment field that is also a reference search parameter.
 pub fn compartment_members(state: &AppState, index: &SearchIndex, comp_type: &str, patient_id: &str) -> Vec<String> {
     let reference = format!("Patient/{patient_id}");
-    if index.has_compartments() {
+    if index.has_compartments(comp_type) {
         return index.search_reference(comp_type, sazare_store::COMPARTMENT_PARAM, &reference).unwrap_or_default();
     }
     let mut ids = Vec::new();
@@ -309,7 +309,7 @@ pub fn compartment_search(
         // Not a compartment type: the access check lets every match through.
         return executor.search_with_total(resource_type, query);
     }
-    if index.has_compartments() {
+    if index.has_compartments(resource_type) {
         let mut q = query.clone();
         q.parameters.push(sazare_core::SearchParameter {
             name: sazare_store::COMPARTMENT_PARAM.to_string(),
@@ -380,7 +380,7 @@ pub fn through_limits(
             Some(auth::Reach::Terms(terms)) => reach_groups(state, user, t, &terms),
             None => Vec::new(),
         };
-        if !index.has_compartments() && groups.iter().flatten().any(|p| p.name == sazare_store::COMPARTMENT_PARAM) {
+        if !index.has_compartments(t) && groups.iter().flatten().any(|p| p.name == sazare_store::COMPARTMENT_PARAM) {
             // An index from before compartments, while its replacement is built.
             return Err(format!(
                 "{}: a chained or _has parameter through {t} with a patient's token needs it (GET /health shows the progress)",
@@ -423,7 +423,7 @@ pub fn search_within_reach(
         Some(auth::Reach::Terms(terms)) => terms,
     };
     let groups = reach_groups(state, user, resource_type, &terms);
-    if index.has_compartments() || !groups.iter().flatten().any(|p| p.name == sazare_store::COMPARTMENT_PARAM) {
+    if index.has_compartments(resource_type) || !groups.iter().flatten().any(|p| p.name == sazare_store::COMPARTMENT_PARAM) {
         let mut q = query.clone();
         q.any_of = Some(groups);
         return executor.search_with_total(resource_type, &q);

@@ -1336,3 +1336,131 @@ async fn a_subscription_is_held_only_by_who_may_read_all_it_watches() {
         std::iter::once("operator".to_string()).chain((0..allowed.len()).map(|i| format!("allowed-{i}"))).collect();
     assert_eq!(delivered, expected);
 }
+
+/// Every type of R4's Patient compartment is held to the token's patient:
+/// the six that sazare read as outside it (a patient's token read every
+/// patient's Appointments, ClaimResponses, Groups, Schedules, Appointment
+/// responses and AuditEvents), by each way a resource is reached.
+#[tokio::test]
+async fn a_patients_token_reads_only_its_own_of_the_types_that_were_missing() {
+    let (c, _t, _d) = two_patients().await;
+    let p = |id: &str| json!({"reference": format!("Patient/{id}")});
+    // One resource of each type for each patient: (type, the search by the
+    // patient, the body for a patient).
+    type Body = fn(&Value) -> Value;
+    let types: [(&str, &str, Body); 6] = [
+        ("Appointment", "actor", |p| json!({"status": "booked", "participant": [{"actor": {"reference": "Practitioner/x"}, "status": "accepted"}, {"actor": p, "status": "accepted"}]})),
+        ("AppointmentResponse", "actor", |p| json!({"appointment": {"reference": "Appointment/x"}, "actor": p, "participantStatus": "accepted"})),
+        ("AuditEvent", "patient", |p| json!({"type": {"code": "rest"}, "recorded": "2020-01-01T00:00:00Z", "agent": [{"who": {"reference": "Practitioner/x"}, "requestor": true}], "source": {"observer": {"display": "x"}}, "entity": [{"what": p}]})),
+        ("ClaimResponse", "patient", |p| json!({"status": "active", "type": {"text": "x"}, "use": "claim", "patient": p, "created": "2020-01-01", "insurer": {"display": "x"}, "outcome": "complete"})),
+        ("Group", "member", |p| json!({"type": "person", "actual": true, "member": [{"entity": p}]})),
+        ("Schedule", "actor", |p| json!({"actor": [{"reference": "Practitioner/x"}, p]})),
+    ];
+    for (rt, _, body) in &types {
+        for patient in ["p1", "p2"] {
+            let mut b = body(&p(patient));
+            b["resourceType"] = json!(rt);
+            b["id"] = json!(format!("of-{patient}"));
+            assert_eq!(c.put(&format!("/{rt}/of-{patient}"), ADMIN_KEY, b).await, 201, "{rt} of {patient}");
+        }
+    }
+    let p1 = jwt("patient/*.cruds", Some("p1"));
+    for (rt, by_patient, body) in &types {
+        // The control: an operator sees both.
+        let (_, all) = c.get(&format!("/{rt}"), ADMIN_KEY).await;
+        assert_eq!(all["total"], 2, "{rt}: {all}");
+        // A read: its own, and another's is not there.
+        assert_eq!(c.get(&format!("/{rt}/of-p1"), &p1).await.0, 200, "{rt}");
+        assert_eq!(c.get(&format!("/{rt}/of-p2"), &p1).await.0, 404, "{rt}");
+        assert_eq!(c.get(&format!("/{rt}/of-p2/_history/1"), &p1).await.0, 404, "{rt} vread");
+        assert_eq!(c.get(&format!("/{rt}/of-p2/_history"), &p1).await.0, 404, "{rt} history");
+        // A search, however it asks.
+        for query in ["".to_string(), format!("{by_patient}=Patient/p2"), "_id=of-p2".to_string(), "_id=of-p1,of-p2".to_string()] {
+            let (status, b) = c.get(&format!("/{rt}?{query}"), &p1).await;
+            let found = ids_of(&b, rt);
+            let own = if query.contains("p2") && !query.contains("of-p1") { vec![] } else { vec!["of-p1".to_string()] };
+            assert_eq!((status, &found, b["total"].as_u64()), (200, &own, Some(own.len() as u64)), "{rt}?{query}: {b}");
+        }
+        let (_, b) = c.get(&format!("/{rt}?_summary=count"), &p1).await;
+        assert_eq!(b["total"], 1, "{rt} count");
+        // In a batch.
+        let batch = json!({"resourceType": "Bundle", "type": "batch", "entry": [
+            {"request": {"method": "GET", "url": format!("{rt}/of-p2")}}, {"request": {"method": "GET", "url": rt}}]});
+        let (_, b) = c.post("/", &p1, batch, &[]).await;
+        assert!(b["entry"][0]["response"]["status"].as_str().unwrap_or("").starts_with("404"), "{rt}: {b}");
+        assert_eq!(b["entry"][1]["resource"]["total"], 1, "{rt}: {b}");
+        // A write for another patient, or of another's: refused, nothing changed.
+        let mut theirs = body(&p("p2"));
+        theirs["resourceType"] = json!(rt);
+        assert_eq!(c.post(&format!("/{rt}"), &p1, theirs.clone(), &[]).await.0, 403, "{rt} create for p2");
+        theirs["id"] = json!("of-p2");
+        assert_eq!(c.put(&format!("/{rt}/of-p2"), &p1, theirs).await, 403, "{rt} update of p2's, for p2");
+        // With a body of its own patient's: p2's is not there to update.
+        let mut mine = body(&p("p1"));
+        mine["resourceType"] = json!(rt);
+        mine["id"] = json!("of-p2");
+        assert_eq!(c.put(&format!("/{rt}/of-p2"), &p1, mine).await, 404, "{rt} update of p2's, for p1");
+        assert_eq!(c.send(reqwest::Method::DELETE, &format!("/{rt}/of-p2"), &p1, None).await.0, 204, "{rt} delete of p2's");
+        assert_eq!(c.get(&format!("/{rt}/of-p2"), ADMIN_KEY).await.0, 200, "{rt}: p2's is still there");
+        // Through another search: what comes with a match, and a `_has`.
+        let (_, b) = c.get(&format!("/Patient?_id=p1,p2&_revinclude={rt}:{by_patient}"), &jwt(&format!("user/Patient.rs patient/{rt}.rs"), Some("p1"))).await;
+        assert_eq!(ids_of(&b, rt), ["of-p1"], "{rt} _revinclude: {b}");
+        let (_, b) = c.get(&format!("/Patient?_has:{rt}:{by_patient}:_id=of-p2"), &jwt(&format!("user/Patient.rs patient/{rt}.rs"), Some("p1"))).await;
+        assert_eq!(b["total"], 0, "{rt} _has: {b}");
+    }
+    // `$everything` of the token's patient has its own of each, and no other's.
+    let (status, b) = c.get("/Patient/p1/$everything?_count=500", &p1).await;
+    assert_eq!(status, 200);
+    for (rt, _, _) in &types {
+        assert_eq!(ids_of(&b, rt), ["of-p1"], "{rt} in $everything: {b}");
+    }
+    // A resource naming both patients: each reads it, neither writes it.
+    let shared = json!({"resourceType": "Appointment", "id": "shared", "status": "booked", "participant": [{"actor": p("p1"), "status": "accepted"}, {"actor": p("p2"), "status": "accepted"}]});
+    assert_eq!(c.put("/Appointment/shared", ADMIN_KEY, shared.clone()).await, 201);
+    assert_eq!(c.get("/Appointment/shared", &p1).await.0, 200);
+    assert_eq!(c.put("/Appointment/shared", &p1, shared).await, 403);
+}
+
+/// During the upgrade to index format 11 the index serving searches has no
+/// compartments for the types that came into the compartment then: a
+/// patient's search of one must test each match, not find nothing, and not
+/// find everyone's. Through such a type (a `_has`) it can't be held to the
+/// patient yet: 503, not an answer from everyone's.
+#[tokio::test]
+async fn a_patients_search_of_a_type_new_to_the_compartment_on_an_older_index() {
+    let (c, _t, dir) = two_patients().await;
+    for patient in ["p1", "p2"] {
+        let a = json!({"resourceType": "Appointment", "id": format!("of-{patient}"), "status": "booked",
+                       "participant": [{"actor": {"reference": format!("Patient/{patient}")}, "status": "accepted"}]});
+        assert_eq!(c.put(&format!("/Appointment/of-{patient}"), ADMIN_KEY, a).await, 201);
+    }
+    // Make the index look like format 10's: its record, and no compartment
+    // rows for Appointments. Then a server that opens it.
+    let db = rusqlite::Connection::open(dir.path().join("i.sqlite")).unwrap();
+    assert_eq!(db.execute("UPDATE index_meta SET value = '10' WHERE key = 'index_format'", []).unwrap(), 1);
+    let removed = db
+        .execute(
+            "DELETE FROM v_ref WHERE pid IN (SELECT pid FROM param WHERE name = '_compartment' \
+             AND tid = (SELECT tid FROM rtype WHERE name = 'Appointment'))",
+            [],
+        )
+        .unwrap();
+    assert_eq!(removed, 2, "the Appointments' compartment rows were there");
+    drop(db);
+    let (base, _dir) = start_in(secured_config(), dir).await;
+    let c = Client { http: reqwest::Client::new(), base };
+    let p1 = jwt("patient/*.rs", Some("p1"));
+    let (status, b) = c.get("/Appointment", &p1).await;
+    assert_eq!((status, ids_of(&b, "Appointment"), &b["total"]), (200, vec!["of-p1".to_string()], &json!(1)), "{b}");
+    let (_, b) = c.get("/Appointment?_summary=count", &p1).await;
+    assert_eq!(b["total"], 1);
+    let (_, b) = c.get("/Appointment?actor=Patient/p2", &p1).await;
+    assert_eq!(b["total"], 0, "{b}");
+    assert_eq!(c.get("/Appointment/of-p2", &p1).await.0, 404);
+    // A type whose compartments the index has is searched in it, as before.
+    let (_, b) = c.get("/Observation", &p1).await;
+    assert_eq!(ids_of(&b, "Observation"), ["o-p1"], "{b}");
+    // Through Appointments: not while the index can't hold them to the patient.
+    let (status, _) = c.get("/Patient?_has:Appointment:actor:status=booked", &p1).await;
+    assert_eq!(status, 503);
+}

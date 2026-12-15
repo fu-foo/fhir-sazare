@@ -71,6 +71,13 @@ into `data_dir`, delete every `search_index*` file — the index generations
   names the setting). Before upgrading, set it to 3600 or less, or take it out for the
   default, 300. Over 300 starts, with a line at start saying SMART advises 300 or
   less. Tokens already issued keep the life they were given.
+- **The search index is rebuilt once, in the background** (index format 11: the
+  patient compartments of Appointment, AppointmentResponse, AuditEvent, ClaimResponse,
+  Group, Schedule and SupplyRequest). `resources.sqlite` is unchanged. The old index
+  answers until the switch (`GET /health` shows the progress). Until then, for those
+  seven types and a `patient/` scope: a search reads each match to judge it (correct,
+  slower); a chained or `_has` parameter through one of them is a 503; and
+  `$everything` leaves them out. Reads by id are held to the patient from the start.
 - **Look at the Subscriptions stored, if tokens could write them.** Until this version
   a token with a scope for Subscription could write one for a type it had no scope to
   read, and be sent that type's resources (CHANGELOG, Security). The fix refuses such
