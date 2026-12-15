@@ -598,11 +598,16 @@ A grant from `patient/` scopes reaches the token's patient only:
   `_revinclude`, chains, `_has`, totals, `$everything`, conditional interactions and
   Bundle entries leave it out. Sending a body for another patient — a create, or an
   update moving a resource to them — is 403.
-- **A resource that is another patient's too** is the token's to read, not to write. Some
-  types name patients in several places or in a list (Provenance.target, Task.for and
-  .owner, Coverage.beneficiary and .subscriber, Person's links), and such a resource is
-  in each one's compartment. Creating one, changing a resource into one, and changing or
-  deleting one that is stored are 403: the token writes only what is its patient's alone.
+- **A write names no patient but the token's.** Every reference to a Patient in the
+  resource, in any element (not only the ones the compartment is read from:
+  Observation.performer, Communication.recipient, an extension, a Patient's own links)
+  and however written (`Patient/<id>`, an absolute URL ending so, with or without
+  `/_history/<version>`), must be the token's patient. Creating a resource that names
+  another, changing one into such, and changing or deleting a stored one that does (it
+  is another patient's too: the token's to read, not to write) are 403, alone and as a
+  Bundle entry. A reference that is a Patient and can't be told which is refused too: a
+  contained Patient, one by identifier alone (give a reference by identifier its `type`
+  when it is not a Patient), a conditional reference left unresolved.
 - **Other types** (Practitioner, Organization, Location, Medication…): read and searched
   when the scope covers them, so a patient app can follow its references; never
   created, changed or deleted (403). Which types are the compartment's is R4's

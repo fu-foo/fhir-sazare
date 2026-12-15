@@ -293,7 +293,7 @@ impl From<OperationOutcome> for EntryRefusal {
 }
 
 fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEntry], transaction: bool) -> Result<(), EntryRefusal> {
-    use crate::compartment_check::check_compartment_write;
+    use crate::compartment_check::{check_compartment_target, check_compartment_write};
 
     let deny = |i: usize, why: String| {
         OperationOutcome::error(IssueType::Forbidden, format!("entry[{i}]: {why}"))
@@ -371,7 +371,14 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEnt
             // of it deletes nothing (204), a PUT on it 404 — a batch entry, or
             // the whole transaction. A PUT on an id that *was* another
             // patient's (deleted) is refused (403): it would create there.
-            if writes && let Err(refused) = check_compartment_write(Some(user), &state.compartment_def, rt, &existing, perm) {
+            // And one in the caller's patient's compartment and another's
+            // too is there for the caller, to read: changing or deleting it
+            // is refused as alone (403), not answered as if it weren't there.
+            if writes && let Err(refused) = check_compartment_target(Some(user), &state.compartment_def, rt, &existing, perm) {
+                if refused.0 == StatusCode::FORBIDDEN {
+                    let why = refused.1.0["issue"][0]["diagnostics"].as_str().unwrap_or("resource is not in the patient compartment").to_string();
+                    return Err(Refused(deny(i, why)));
+                }
                 if e.method == "DELETE" {
                     e.nothing_to_delete = true;
                 } else if live.is_some() {
