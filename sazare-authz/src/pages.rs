@@ -38,7 +38,7 @@ pub fn headers(form_action: Option<&str>) -> Vec<(&'static str, String)> {
         ("content-type", "text/html; charset=utf-8".to_string()),
         (
             "content-security-policy",
-            format!("default-src 'none'; style-src 'self'; form-action {form_action}; frame-ancestors 'none'; base-uri 'none'"),
+            format!("default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),
         ),
         ("referrer-policy", "no-referrer".to_string()),
         ("cache-control", "no-store".to_string()),
