@@ -3,9 +3,12 @@
 //! as its hash for a minute, for one use, bound to the app, its
 //! `redirect_uri`, the PKCE challenge, the user, the scopes consented to and
 //! the patient. `POST /token` with `authorization_code` gives a public app
-//! its access token. No route uses this yet.
+//! its access token, and a refresh token when the consent had
+//! `offline_access` or `online_access`; with `refresh_token` it gives the
+//! next access token and the next refresh token (`grants`).
 
 use crate::authorize::pkce_matches;
+use crate::grants::{Grants, Kind, Refresh, Why};
 use crate::session::{random_id, same};
 use crate::token::oauth_error;
 use axum::http::{header, StatusCode};
@@ -41,6 +44,10 @@ pub struct Grant {
     pub scopes: Vec<String>,
     /// The patient in context, when the grant names one.
     pub patient: Option<String>,
+    /// The login session the consent was given in: its mark
+    /// (`grants::session_mark`) and its last moment. An `online_access`
+    /// grant ends with it.
+    pub session: Option<([u8; 32], u64)>,
 }
 
 /// Why a code is not exchanged. Each is `invalid_grant` to the app: which
@@ -123,6 +130,17 @@ impl Codes {
     }
 }
 
+/// The form of `POST /token` for `grant_type=refresh_token`.
+#[derive(Debug, Default, Deserialize)]
+pub struct RefreshRequest {
+    #[serde(default)]
+    pub refresh_token: Option<String>,
+    #[serde(default)]
+    pub scope: Option<String>,
+    #[serde(default)]
+    pub client_id: Option<String>,
+}
+
 /// The form of `POST /token` for `grant_type=authorization_code`.
 #[derive(Debug, Default, Deserialize)]
 pub struct CodeRequest {
@@ -149,6 +167,9 @@ struct Claims<'a> {
     patient: Option<&'a str>,
     /// The grant's id.
     grant: &'a str,
+    /// This token's own id: two tokens of one grant made in the same second
+    /// are two tokens.
+    jti: &'a str,
     iat: u64,
     exp: u64,
 }
@@ -168,18 +189,48 @@ pub struct CodeExchange<'a> {
     /// `auth.smart.token_ttl_secs`.
     pub token_ttl_secs: Option<u64>,
     pub codes: &'a Codes,
+    /// Where a grant with a refresh token is kept.
+    pub grants: &'a Grants,
+    /// How long an `offline_access` grant lives after its consent
+    /// (`refresh_token_days`), in seconds.
+    pub offline_secs: u64,
 }
 
 /// What the exchange came to, beside the answer: for the audit log, and to
 /// revoke by.
+// One is made a request and looked at once: the grant is not boxed for it.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, PartialEq, Eq)]
 pub enum Exchanged {
     /// A token was issued for this grant.
     Issued(Grant),
-    /// A code was shown a second time: this grant is to be revoked.
+    /// A code was shown a second time. `revoked`: the grant was kept (it
+    /// had a refresh token) and is ended by this; without, the access token
+    /// made from the code lives to its end and nothing can cut it short.
+    Reused { grant_id: String, revoked: bool },
+    /// Refused otherwise.
+    Refused,
+}
+
+/// What a refresh came to, beside the answer.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refreshed {
+    /// The next tokens were issued for this grant.
+    Issued { grant_id: String, user: String, client_id: String },
+    /// A refresh token was shown a second time: its grant is ended by this.
     Reused { grant_id: String },
     /// Refused otherwise.
     Refused,
+}
+
+/// What an access token says, whichever grant type made it.
+struct Access<'a> {
+    user: &'a str,
+    client_id: &'a str,
+    fhir_user: &'a str,
+    scopes: &'a [String],
+    patient: Option<&'a str>,
+    grant_id: &'a str,
 }
 
 impl CodeExchange<'_> {
@@ -202,35 +253,116 @@ impl CodeExchange<'_> {
         let grant = match self.codes.redeem(&code, &client_id, &redirect_uri, &code_verifier, now) {
             Ok(grant) => grant,
             Err(Refused::Reused { grant_id }) => {
+                // The grant, if it was kept: whoever holds its refresh token
+                // can't go on. A failure to write that is said as one.
+                let revoked = match self.grants.revoke(&grant_id, Why::CodeReused, now) {
+                    Ok(revoked) => revoked,
+                    Err(_) => return refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the grant could not be revoked"),
+                };
                 let answer = oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "the code is not valid");
-                return (no_store(answer), Exchanged::Reused { grant_id });
+                return (no_store(answer), Exchanged::Reused { grant_id, revoked });
             }
             // One answer for a code unknown, expired, or not this app's.
             Err(Refused::Unknown | Refused::NotBound) => return refused(StatusCode::BAD_REQUEST, "invalid_grant", "the code is not valid"),
         };
-        let ttl = self.token_ttl_secs.unwrap_or(crate::token::TOKEN_LIFE_DEFAULT).min(crate::token::TOKEN_LIFE_MAX);
-        let scope = grant.scopes.join(" ");
-        let claims = Claims {
-            iss: self.issuer,
-            sub: &grant.user,
-            aud: self.audience,
-            scope: &scope,
+        // A refresh token, when the consent had the scope for one: the
+        // grant is kept before anything is answered, so a token is never out
+        // for a grant that isn't there to be revoked.
+        let refresh_token = match Kind::of(&grant.scopes) {
+            None => None,
+            Some(kind) => {
+                let (session, expires) = match (kind, grant.session) {
+                    (Kind::Offline, _) => (None, now + self.offline_secs),
+                    (Kind::Online, Some((mark, ends))) => (Some(mark), ends),
+                    // No session to end with: nothing to keep it for.
+                    (Kind::Online, None) => return refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the grant has no session"),
+                };
+                match self.grants.keep(&grant, kind, session, expires, now) {
+                    Ok(token) => Some(token),
+                    Err(_) => return refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the grant could not be kept"),
+                }
+            }
+        };
+        let access = Access {
+            user: &grant.user,
             client_id: &grant.client_id,
             fhir_user: &grant.fhir_user,
+            scopes: &grant.scopes,
             patient: grant.patient.as_deref(),
-            grant: &grant.id,
+            grant_id: &grant.id,
+        };
+        match self.answer(&access, refresh_token.as_deref(), now) {
+            Some(response) => (response, Exchanged::Issued(grant)),
+            None => refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the token could not be signed"),
+        }
+    }
+
+    /// `POST /token`, `grant_type=refresh_token`, for a public app: the next
+    /// access token, for the grant's scopes or the fewer asked for, and the
+    /// refresh token that replaces the one shown.
+    pub fn refresh(&self, req: &RefreshRequest, now: u64) -> (Response, Refreshed) {
+        let refused = |status, error: &str, description: &str| (no_store(oauth_error(status, error, description)), Refreshed::Refused);
+        let field = |value: &Option<String>| value.as_deref().filter(|v| !v.is_empty()).map(str::to_string);
+        let Some(token) = field(&req.refresh_token) else {
+            return refused(StatusCode::BAD_REQUEST, "invalid_request", "refresh_token is required");
+        };
+        let Some(client_id) = field(&req.client_id) else {
+            return refused(StatusCode::BAD_REQUEST, "invalid_request", "client_id is required of a public app");
+        };
+        if !self.public_apps.contains(&client_id.as_str()) {
+            return refused(StatusCode::UNAUTHORIZED, "invalid_client", "not a public app registered with this server");
+        }
+        let not_valid = || oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", "the refresh token is not valid");
+        let (grant, scopes, refresh_token) = match self.grants.refresh(&token, &client_id, req.scope.as_deref(), now) {
+            Ok(Refresh::Rotated { grant, scopes, refresh_token }) => (grant, scopes, refresh_token),
+            // One answer for a token unknown, ended, or another app's.
+            Ok(Refresh::Unknown | Refresh::NotThisApp) => return (no_store(not_valid()), Refreshed::Refused),
+            Ok(Refresh::Reused { grant_id }) => return (no_store(not_valid()), Refreshed::Reused { grant_id }),
+            Ok(Refresh::ScopeNotGranted) => return refused(StatusCode::BAD_REQUEST, "invalid_scope", "a scope asked for is not one this refresh token was granted"),
+            Err(_) => return refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the refresh token could not be looked up"),
+        };
+        let access = Access {
+            user: &grant.user,
+            client_id: &grant.client_id,
+            fhir_user: &grant.fhir_user,
+            scopes: &scopes,
+            patient: grant.patient.as_deref(),
+            grant_id: &grant.id,
+        };
+        match self.answer(&access, Some(&refresh_token), now) {
+            Some(response) => (response, Refreshed::Issued { grant_id: grant.id, user: grant.user, client_id: grant.client_id }),
+            None => refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the token could not be signed"),
+        }
+    }
+
+    /// The token response: an access token signed here, what it carries
+    /// said beside it, and the refresh token when there is one. `None` when
+    /// the token can't be signed.
+    fn answer(&self, access: &Access<'_>, refresh_token: Option<&str>, now: u64) -> Option<Response> {
+        let ttl = self.token_ttl_secs.unwrap_or(crate::token::TOKEN_LIFE_DEFAULT).min(crate::token::TOKEN_LIFE_MAX);
+        let scope = access.scopes.join(" ");
+        let claims = Claims {
+            iss: self.issuer,
+            sub: access.user,
+            aud: self.audience,
+            scope: &scope,
+            client_id: access.client_id,
+            fhir_user: access.fhir_user,
+            patient: access.patient,
+            grant: access.grant_id,
+            jti: &random_id(),
             iat: now,
             exp: now + ttl,
         };
-        let access_token = match jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &EncodingKey::from_secret(self.secret.as_bytes())) {
-            Ok(token) => token,
-            Err(_) => return refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the token could not be signed"),
-        };
+        let access_token = jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &EncodingKey::from_secret(self.secret.as_bytes())).ok()?;
         let mut body = json!({"access_token": access_token, "token_type": "Bearer", "expires_in": ttl, "scope": scope});
-        if let Some(patient) = &grant.patient {
+        if let Some(patient) = access.patient {
             body["patient"] = json!(patient);
         }
-        (no_store(Json(body).into_response()), Exchanged::Issued(grant))
+        if let Some(refresh_token) = refresh_token {
+            body["refresh_token"] = json!(refresh_token);
+        }
+        Some(no_store(Json(body).into_response()))
     }
 }
 
@@ -270,6 +402,7 @@ mod tests {
             fhir_user: "Patient/amy".into(),
             scopes: vec!["launch/patient".into(), "patient/Observation.rs".into()],
             patient: Some("amy".into()),
+            session: None,
         }
     }
 

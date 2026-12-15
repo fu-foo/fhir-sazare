@@ -39,9 +39,14 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   exists, and nothing changes for a server that doesn't set it. Apps and users are in
   the configuration file; apps are public (PKCE with S256, required); a patient user
   grants `patient/` scopes that read their own record, a practitioner user `patient/`
-  scopes for a patient picked at consent and `user/` scopes. **Not built yet**:
-  `id_token` (`openid`, `fhirUser`), refresh tokens, EHR launch, confidential apps; and
-  not a promise of STABILITY.md yet. `apps.dir` together with it is refused at start
+  scopes for a patient picked at consent and `user/` scopes. With `offline_access` or
+  `online_access` granted, the app gets a refresh token (`grant_type=refresh_token`;
+  milestone A3): used once and replaced at each use, an old one shown again ending the
+  grant; never more than what was granted; `offline_access` for `refresh_token_days`
+  after the consent (30), `online_access` for the login session. The grants are in a
+  new file of the data directory, `authz.sqlite`, which `backup` copies. **Not built
+  yet**: `id_token` (`openid`, `fhirUser`), EHR launch, confidential apps, a way for a
+  user or an app to end one grant; and not a promise of STABILITY.md yet. `apps.dir` together with it is refused at start
   (a page under `/apps/` would share the login page's origin). The pages hold no
   script; the flow is tested with the user played by HTTP requests, and walked through
   in Firefox and Chrome by a CI job. See the README, Authorization.

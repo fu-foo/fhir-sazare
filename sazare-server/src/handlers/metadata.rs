@@ -253,16 +253,18 @@ pub async fn smart_configuration(State(state): State<Arc<AppState>>) -> axum::re
     // The authorization server, when it is on: where a user is sent, the
     // grant its codes are exchanged by, PKCE as it is required of every app
     // (S256, never plain), and what a launch can be today: standalone, by a
-    // public app, with a patient chosen at consent. Nothing of an EHR
-    // launch, OpenID Connect or a refresh token until they exist.
+    // public app, with a patient chosen at consent, and a refresh token
+    // (`offline_access`, `online_access`). Nothing of an EHR launch or
+    // OpenID Connect until they exist.
     if let (Some(settings), Some(endpoint)) = (crate::authorization::settings(config), crate::authorization::authorization_endpoint(config)) {
         body["authorization_endpoint"] = json!(endpoint);
-        body["grant_types_supported"] = json!(["authorization_code", "client_credentials"]);
+        body["grant_types_supported"] = json!(["authorization_code", "client_credentials", "refresh_token"]);
         body["code_challenge_methods_supported"] = json!(["S256"]);
         body["token_endpoint_auth_methods_supported"] = json!(["private_key_jwt", "none"]);
         body["capabilities"] = json!([
             "launch-standalone", "client-public", "client-confidential-asymmetric", "context-standalone-patient",
-            "permission-patient", "permission-user", "permission-v1", "permission-v2", "authorize-post"
+            "permission-patient", "permission-user", "permission-offline", "permission-online", "permission-v1", "permission-v2",
+            "authorize-post"
         ]);
         // What an app may be granted: its list as written (a listed scope
         // covers narrower ones), less what isn't granted yet.

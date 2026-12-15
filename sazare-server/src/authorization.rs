@@ -1,6 +1,6 @@
 //! The authorization server's routes (design/smart-authorization.md, §5):
-//! `/authorize`, its login and consent forms, and the code's exchange at
-//! `/token`. What answers is `sazare-authz`; this module hands it the
+//! `/authorize`, its login and consent forms, and at `/token` the code's
+//! exchange and the refresh. What answers is `sazare-authz`; this module hands it the
 //! settings, the session's cookie and the patients of the store, and keeps
 //! the lockout of an address (shared with Basic logins and `/token`).
 //!
@@ -17,7 +17,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use sazare_authz::authorize::{self, App, Refusal};
-use sazare_authz::code::{code_location, CodeExchange, CodeRequest, Codes, Exchanged, Grant};
+use sazare_authz::code::{code_location, CodeExchange, CodeRequest, Codes, Exchanged, Grant, RefreshRequest, Refreshed};
+use sazare_authz::grants::{self, Grants};
 use sazare_authz::consent::{self, Decision, Offer, PatientChoice};
 use sazare_authz::login::{Logins, Outcome, User};
 use sazare_authz::scopes::FhirUser;
@@ -27,13 +28,50 @@ use sazare_authz::{oauth_error, pages};
 use crate::config::{AuthorizationSettings, ServerConfig};
 use crate::AppState;
 
-/// What the authorization server remembers while it runs: all in memory, so
-/// a restart ends every session and every code.
-#[derive(Default)]
+/// What the authorization server remembers. Sessions, the lockout and codes
+/// are in memory, so a restart ends every one; the grants that have a
+/// refresh token are in a file of the data directory (`authz.sqlite`).
 pub struct Authorization {
     sessions: Sessions,
     logins: Logins,
     codes: Codes,
+    grants: Grants,
+}
+
+/// With the grants in memory: for a server with the authorization server
+/// off (nothing is ever kept), and for tests.
+impl Default for Authorization {
+    fn default() -> Self {
+        Self { sessions: Sessions::default(), logins: Logins::default(), codes: Codes::default(), grants: Grants::in_memory() }
+    }
+}
+
+/// How long an `offline_access` grant lives after its consent, by default.
+pub const REFRESH_TOKEN_DAYS_DEFAULT: u64 = 30;
+
+impl Authorization {
+    /// For a server that starts: with the authorization server on, the
+    /// grants' file is opened (made at the first start with it on) and what
+    /// a start ends is ended: every `online_access` grant, and each grant
+    /// whose user or app is no longer in the configuration, or whose user
+    /// is someone else in FHIR now. Off, no file is made or opened.
+    pub fn open(config: &ServerConfig) -> Result<Self, String> {
+        let Some(settings) = settings(config) else { return Ok(Self::default()) };
+        let grants = Grants::open(&config.authz_db_path())?;
+        let fhir_user_of = |name: &str| settings.users.iter().find(|u| u.username == name).map(|u| u.fhir_user.clone());
+        let apps: Vec<&str> = settings.apps.iter().map(|a| a.client_id.as_str()).collect();
+        let started = grants.start(&fhir_user_of, &apps, now())?;
+        if started.online_ended > 0 {
+            tracing::info!("{} online_access grant(s) ended with the sessions they were made in (a start ends every session)", started.online_ended);
+        }
+        for id in &started.user_gone {
+            tracing::warn!(grant = %id, "Audit: grant revoked at start: its user is no longer configured, or is someone else in FHIR");
+        }
+        for id in &started.app_gone {
+            tracing::warn!(grant = %id, "Audit: grant revoked at start: its app is no longer configured");
+        }
+        Ok(Self { grants, ..Self::default() })
+    }
 }
 
 /// The patients a practitioner user is offered at consent, at most.
@@ -401,6 +439,7 @@ pub async fn consent(State(state): State<Arc<AppState>>, headers: HeaderMap, bod
                 fhir_user,
                 scopes,
                 patient,
+                session: Some((grants::session_mark(&id), view.ends)),
             };
             tracing::info!(
                 user = %user, client_id = %grant.client_id, grant = %grant.id, scope = %grant.scopes.join(" "),
@@ -423,10 +462,10 @@ pub async fn style(State(state): State<Arc<AppState>>) -> Response {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], pages::STYLE).into_response()
 }
 
-/// `POST /token` with `grant_type=authorization_code`: `None` when the
-/// authorization server is off (the token endpoint then answers as it
-/// always did).
-pub fn token_for_code(state: &AppState, fields: &[(String, String)]) -> Option<Response> {
+/// `POST /token` with `grant_type=authorization_code` or `refresh_token`
+/// (`refresh`): `None` when the authorization server is off (the token
+/// endpoint then answers as it always did).
+pub fn token_for_code(state: &AppState, fields: &[(String, String)], refresh: bool) -> Option<Response> {
     let config = &state.config;
     let settings = settings(config)?;
     let jwt = config.auth.jwt.as_ref()?;
@@ -435,11 +474,12 @@ pub fn token_for_code(state: &AppState, fields: &[(String, String)]) -> Option<R
     };
     // A parameter twice is refused, as at /authorize (RFC 6749 §3.1).
     let field = |name: &str| fields.iter().filter(|(n, _)| n == name).map(|(_, v)| v.clone()).collect::<Vec<_>>();
-    for name in ["code", "redirect_uri", "code_verifier", "client_id", "grant_type"] {
+    for name in ["code", "redirect_uri", "code_verifier", "client_id", "grant_type", "refresh_token", "scope"] {
         if field(name).len() > 1 {
             return Some(oauth_error(StatusCode::BAD_REQUEST, "invalid_request", &format!("{name} is there more than once")));
         }
     }
+    let offline_secs = settings.refresh_token_days.unwrap_or(REFRESH_TOKEN_DAYS_DEFAULT) * 86_400;
     let request = CodeRequest {
         code: field("code").pop(),
         redirect_uri: field("redirect_uri").pop(),
@@ -455,15 +495,34 @@ pub fn token_for_code(state: &AppState, fields: &[(String, String)]) -> Option<R
         audience,
         token_ttl_secs: smart.token_ttl_secs,
         codes: &state.authorization.codes,
+        grants: &state.authorization.grants,
+        offline_secs,
     };
+    if refresh {
+        let request = RefreshRequest { refresh_token: field("refresh_token").pop(), scope: field("scope").pop(), client_id: field("client_id").pop() };
+        let (response, outcome) = exchange.refresh(&request, now());
+        match outcome {
+            Refreshed::Issued { grant_id, user, client_id } => {
+                tracing::info!(user = %user, client_id = %client_id, grant = %grant_id, "Audit: access token issued for a refresh token");
+            }
+            Refreshed::Reused { grant_id } => {
+                tracing::warn!(grant = %grant_id, "Audit: a refresh token was shown a second time; its grant is revoked");
+            }
+            Refreshed::Refused => {}
+        }
+        return Some(response);
+    }
     let (response, outcome) = exchange.token(&request, now());
     match outcome {
         Exchanged::Issued(grant) => {
             tracing::info!(user = %grant.user, client_id = %grant.client_id, grant = %grant.id, "Audit: access token issued for an authorization code");
         }
-        Exchanged::Reused { grant_id } => {
-            // Nothing to revoke yet (no refresh token exists): the token
-            // made from the code lives to its end, and this says so.
+        Exchanged::Reused { grant_id, revoked: true } => {
+            tracing::warn!(grant = %grant_id, "Audit: an authorization code was shown a second time; its grant is revoked, and its access token lives until it expires");
+        }
+        Exchanged::Reused { grant_id, revoked: false } => {
+            // No refresh token was given for it, so nothing is kept to
+            // revoke: the token made from the code lives to its end.
             tracing::warn!(grant = %grant_id, "Audit: an authorization code was shown a second time; its access token lives until it expires");
         }
         Exchanged::Refused => {}

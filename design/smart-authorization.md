@@ -846,6 +846,25 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
 2. `POST /token` with `refresh_token` for a public app; `offline_access` and
    `online_access` granted at consent and the grant kept; a code shown twice revokes
    its grant; `refresh_token_days`; the file in the backup, UPGRADING; the rows.
+   **Done.** The two scopes are granted as any other an app lists (ticked or not at
+   consent, each with a line of its own there); the grant is kept before the token
+   response is made, so no refresh token is out for a grant that isn't there to be
+   revoked; a refresh answers as the exchange does, with the next refresh token; a
+   refresh, like the exchange, refuses a parameter sent twice. `refresh_token_days`
+   is 1 to 365 (30). The file is opened at a start only with the authorization
+   server on (none is made without), and one that can't be opened or is of another
+   schema stops the start. `backup` copies it where it is. An access token has a
+   `jti` now: two of one grant made in the same second were the same string, and "a
+   new access token" was not one. The well-known document lists `refresh_token`,
+   `permission-offline` and `permission-online`. Thirteen rows of the table are met
+   (app-launch 100, 101, 103, 104, 109 to 115; conformance 365, 366), by three
+   tests; a fourth takes a server through a restart (an offline grant there, an
+   online one ended, a user's changed `fhir_user` revoking theirs) and a backup of
+   the file into another data directory. Fourteen breaks, each failing a test (one
+   had passed: a refresh parameter sent twice, then given its test). **Not built
+   here:** there is no logout route, so an `online_access` grant ends at its
+   session's eighth hour or a restart and never sooner (part 4 gives the user a
+   page, and the way to end one).
 3. Asymmetric apps (`auth: asymmetric`, `jwks` or `jwks_url`) at `/token`, for a code
    and for a refresh.
 4. Revoking: `POST /revoke` and the user's page of grants.

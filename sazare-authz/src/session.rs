@@ -60,6 +60,9 @@ pub struct View {
     pub user: Option<String>,
     /// The token every form of this session carries.
     pub form_token: String,
+    /// The session's last moment, used or not (`SESSION_MAX_SECS` after it
+    /// was opened, or after its login).
+    pub ends: u64,
 }
 
 /// The sessions, by id.
@@ -88,7 +91,7 @@ impl Sessions {
 
     /// The session of this id, if it is alive; using it keeps it so.
     pub fn view(&self, id: &str, now: u64) -> Option<View> {
-        self.with(id, now, |s| View { user: s.user.clone(), form_token: s.form_token.clone() })
+        self.with(id, now, |s| View { user: s.user.clone(), form_token: s.form_token.clone(), ends: s.opened + SESSION_MAX_SECS })
     }
 
     /// Whether `token` is the one this session's forms carry.

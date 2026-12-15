@@ -28,8 +28,8 @@ case group), the search comparison (`ci/search_compare.py`), and the tests under
   `$reindex` (202: rebuilds in the background), Bundle transaction/batch, `/metadata`,
   `/health`, `/metrics`, `$apps`, SMART `/.well-known/smart-configuration` (with
   `auth.smart`; 404 without) and `/token`). Not yet a promise: the authorization
-  server (`/authorize` and its forms, `auth.smart.authorization`, the code grant at
-  `/token`). It is being built (README, Authorization), and its settings, pages and
+  server (`/authorize` and its forms, `auth.smart.authorization`, the code and refresh
+  grants at `/token`, the file `authz.sqlite`). It is being built (README, Authorization), and its settings, pages and
   answers may change until the README says it is done.
   *Checked by* the REST comparison's groups create, read, vread, HEAD, update, patch,
   delete, history, search, content negotiation and Bundle, and its `capability` case (the

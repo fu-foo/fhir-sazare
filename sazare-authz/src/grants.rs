@@ -18,8 +18,6 @@
 //! - **Revoked** by the app (RFC 7009), by the user, by a token or a code
 //!   shown twice, and at start when the grant's user or app is no longer
 //!   configured or the user is someone else in FHIR.
-//!
-//! No route uses this yet.
 
 use crate::code::Grant;
 use crate::session::random_id;
@@ -427,6 +425,7 @@ mod tests {
             fhir_user: format!("Practitioner/{user}"),
             scopes: ["launch/patient", "offline_access", "patient/Observation.rs", "patient/Condition.rs"].map(String::from).to_vec(),
             patient: Some("a".to_string()),
+            session: None,
         }
     }
 
