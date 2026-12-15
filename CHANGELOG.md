@@ -19,6 +19,13 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   version didn't give. API keys, Basic users and tokens with `user/` or `system/`
   scopes see every version, as before.
 
+- **Two entries of `auth.smart.backend_clients` with one `client_id` are refused at
+  start.** The first was used for every request of that client, and the second's keys
+  and allowed scopes were never read: a key added in a second entry verified nothing,
+  and a scope added there was never granted, with nothing said. The error names the
+  entry and the id. A configuration written so doesn't start until the two are one
+  entry (UPGRADING).
+
 ### Added
 - **SMART v2 granular scopes, for an instance's history.** A scope with a query
   (`patient/Observation.rs?category=…|laboratory`) granted nothing there (403); it now

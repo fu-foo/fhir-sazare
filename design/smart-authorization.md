@@ -580,10 +580,10 @@ names the Inferno groups it turns green and the rows of the table it meets.
 | G1 | The grant as a list of terms; granular scopes for read and search; the differential tests grown to them; (the readers of test results and of Inferno's results, which the table's `test` and `inferno` answers stand on, came with B) | Granular Scopes 1 and 2, FHIR API parts, with CI's tokens |
 | B | Before the crate: the rows today's code already meets (an expired token and a wrong `aud` refused; Backend Services; asymmetric client authentication) answered by tests and in the ratchet; the SMART kit's Backend Services group run against today's server, as the base A1 is compared with | the SMART kit's Backend Services group |
 | G2 | Granular scopes: every other path of §6.1 | (sazare's tests) |
-| A1 | The crate; Backend Services moved in; keys, `/jwks`, the well-known documents; `apps.dir` with the authorization server refused at start; the bound on `token_ttl_secs` | discovery; the SMART kit's Backend Services group |
-| A2 | Apps, users, login, consent, codes, PKCE, `/token` for a public app | Standalone Launch; the FHIR API group with the launch's token; the granular groups' launches |
+| A1 | The crate; Backend Services moved in; the bound on `token_ttl_secs`; the rows today's code meets (the settings, `apps.dir` and the keys moved to A2 and A4: below) | the SMART kit's Backend Services group |
+| A2 | The settings (`enabled`, apps, users) and `apps.dir` with them refused at start; login, consent, codes, PKCE, `/token` for a public app; the well-known document's authorization endpoint | Standalone Launch; the FHIR API group with the launch's token; the granular groups' launches |
 | A3 | Asymmetric apps at `/token`; refresh tokens, revoking, `authz.sqlite` | Token Refresh |
-| A4 | `id_token`, `fhirUser`, `openid-configuration` | OpenID Connect |
+| A4 | The RSA key and `/jwks`; `id_token`, `fhirUser`, `openid-configuration` | OpenID Connect |
 | A5 | The launch page and launch contexts | EHR Launch |
 | A6 | Introspection | the SMART kit's introspection groups |
 | A7 | Every row of the table met or `n/a`; README, STABILITY.md, sazare.dev; 1.0 | every group, both kits |
@@ -692,8 +692,17 @@ requestor, not of a server: the table has no answer of that form yet), and US Co
 #130 (the required scopes at system level, to be read from US Core's own list, not
 from memory). **Found**: two entries of `auth.smart.backend_clients` with one
 `client_id` are taken at start, and the second is never used (the first found by its
-id answers): what is written there is ignored silently. Not changed here: refusing it
-at start is a change to what a configuration may say, the maintainer's to decide.
+id answers): what is written there is ignored silently. Refused at start since
+(decided 2026-12-15), by the entry's place and its id.
+
+**What is left of A1 goes with the milestone that needs it (decided 2026-12-15).**
+The table above put the settings of the authorization server (`enabled`, apps, users),
+the refusal of `apps.dir` with it, and the keys with `/jwks` in A1. A setting is a
+promise, and `enabled: true` in a release with no login page would be one that does
+nothing: the settings and the refusal of `apps.dir` come with A2, in the change that
+brings the pages they are for, and the RSA key and `/jwks` with A4, which signs the
+first `id_token` with it. A1 is the crate, Backend Services in it, B's findings, and
+the rows above.
 
 **G1's first part (2026-12-15).** The grant as a list of terms (`auth::scope_reach`,
 `Term`, `Reach`), for a read of a resource and a search of its type, alone or as a
