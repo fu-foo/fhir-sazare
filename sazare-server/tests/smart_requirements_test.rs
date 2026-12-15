@@ -44,10 +44,16 @@ async fn start(clients: &[(&str, String, &[&str])]) -> (String, TempDir) {
 
 /// The same, having started at `started` (seconds since the epoch).
 async fn start_at(clients: &[(&str, String, &[&str])], started: u64) -> (String, TempDir) {
+    start_with(clients, started, "").await
+}
+
+/// The same, with more of `auth.smart`'s settings (YAML lines, each ending
+/// in a newline and indented as `token_endpoint` is).
+async fn start_with(clients: &[(&str, String, &[&str])], started: u64, settings: &str) -> (String, TempDir) {
     let dir = TempDir::new().unwrap();
     let mut yaml = format!(
         "auth:\n  enabled: true\n  jwt:\n    issuer: \"{ISSUER}\"\n    audience: \"{AUDIENCE}\"\n    secret: \"{SECRET}\"\n  \
-         smart:\n    token_endpoint: \"{TOKEN_ENDPOINT}\"\n    backend_clients:\n"
+         smart:\n    token_endpoint: \"{TOKEN_ENDPOINT}\"\n{settings}    backend_clients:\n"
     );
     for (id, keys, scopes) in clients {
         yaml += &format!("      - client_id: \"{id}\"\n        {keys}\n        allowed_scopes: {}\n", json!(scopes));
@@ -253,6 +259,23 @@ async fn a_token_response_has_the_token_its_type_its_life_and_its_scope() {
     assert_eq!(payload["scope"], body["scope"]);
     // And the token is one the resource server takes.
     assert_eq!(status(&base, reqwest::Method::GET, "/Patient", token, None).await, 200);
+
+    // A life configured is the one said, and the token's.
+    let (base, _dir) = start_with(&[("app", inline(RS384_JWK), &["system/Patient.read"])], now() - 3600, "    token_ttl_secs: 120\n").await;
+    let before = now();
+    let (code, body, _) = ask(&base, &[("grant_type", "client_credentials"), ("client_assertion_type", ASSERTION_TYPE),
+        ("client_assertion", &rs384(&claims("app"))), ("scope", "system/Patient.read")]).await;
+    assert_eq!((code, body["expires_in"].as_u64()), (200, Some(120)), "{body}");
+    let payload: Value = serde_json::from_slice(
+        &base64::Engine::decode(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+            body["access_token"].as_str().unwrap().split('.').nth(1).unwrap(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let exp = payload["exp"].as_u64().unwrap();
+    assert!(exp >= before + 120 && exp <= now() + 120, "{payload}");
 }
 
 /// What goes wrong is answered as RFC 6749 section 5.2 says: 400 (or 401), a

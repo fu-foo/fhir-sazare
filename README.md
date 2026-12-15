@@ -1034,6 +1034,7 @@ is included: run with `SAZARE_APPS_DIR=apps` and open `/apps/sample-patient-regi
 fhir-sazare/
   sazare-core/     # FHIR types, validation, search parameter parsing
   sazare-store/    # SQLite persistence (resources, search index, audit)
+  sazare-authz/    # What issues tokens: the SMART Backend Services token endpoint
   sazare-server/   # Axum HTTP server, handlers, middleware
 ```
 
