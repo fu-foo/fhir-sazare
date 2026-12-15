@@ -1,6 +1,6 @@
 use axum::http::StatusCode;
 use axum::response::Json;
-use sazare_core::compartment::CompartmentDef;
+use sazare_core::compartment::{patient_references, CompartmentDef};
 use sazare_core::{OperationOutcome, SearchParamRegistry};
 use serde_json::{json, Value};
 
@@ -28,8 +28,8 @@ pub struct Refusal {
 pub const OUTSIDE_COMPARTMENT: &str = "refused: outside the token's patient compartment";
 /// A resource none of the token's scopes reaches, queries evaluated.
 pub const OUTSIDE_REACH: &str = "refused: outside what the token's scopes reach";
-/// A resource that is another patient's too.
-pub const ANOTHER_PATIENTS_TOO: &str = "refused: the resource is in another patient's compartment too";
+/// A resource that names another patient, or a Patient it can't be told which.
+pub const NAMES_ANOTHER_PATIENT: &str = "refused: the resource names a patient other than the token's";
 /// A PUT that would create, with a patient-scoped token.
 pub const NO_PUT_CREATE: &str = "refused: a patient-scoped token can't create by PUT";
 
@@ -222,25 +222,29 @@ pub fn check_compartment_write(
             )))),
         ));
     }
-    // In the token's patient's compartment and in another's too (a list of
-    // targets, a second field naming a patient): its patient's to read, not
-    // to write. One field naming the token's patient was enough, so a
-    // patient-scoped write put a resource into any other patient's record,
-    // and changed or deleted one shared with it.
+    // Every Patient the resource names, anywhere and however written, is the
+    // token's patient (sazare_core::compartment::patient_references): one
+    // compartment field naming it was enough, so a patient-scoped write put a
+    // resource into another patient's record (a second field, a list, a
+    // field outside the compartment's, an absolute URL), and changed or
+    // deleted one shared with it.
     if let Some(user) = auth_user
         && user.compartment_restricted(resource_type, perm)
         && let Some(patient_id) = &user.patient_id
-        && compartment.resource_belongs_to_patient(resource_type, resource, patient_id)
-        && !compartment.resource_belongs_only_to_patient(resource_type, resource, patient_id)
     {
-        let id = resource.get("id").and_then(|v| v.as_str()).unwrap_or("");
-        note(resource_type, id, perm, ANOTHER_PATIENTS_TOO);
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(json!(OperationOutcome::forbidden(format!(
-                "Patient-scoped access may not write a {resource_type} that is in another patient's compartment too"
-            )))),
-        ));
+        use sazare_core::compartment::PatientReference;
+        let why = patient_references(resource).into_iter().find_map(|found| match found {
+            PatientReference::Id(id) if &id == patient_id => None,
+            PatientReference::Id(_) => Some(format!("Patient-scoped access may not write a {resource_type} that names another patient")),
+            PatientReference::Unclear(what) => {
+                Some(format!("Patient-scoped access may not write a {resource_type} with {what}: write a Patient as `Patient/<id>`"))
+            }
+        });
+        if let Some(why) = why {
+            let id = resource.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            note(resource_type, id, perm, NAMES_ANOTHER_PATIENT);
+            return Err((StatusCode::FORBIDDEN, Json(json!(OperationOutcome::forbidden(why)))));
+        }
     }
     check_compartment_access_for(auth_user, compartment, resource_type, resource, perm)
 }
