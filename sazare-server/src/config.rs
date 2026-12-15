@@ -579,6 +579,22 @@ impl ServerConfig {
         if let Some(problem) = crate::smart::token_endpoint_problem(&config) {
             return Err(problem.into());
         }
+        // One registration for a `client_id`: of two, the first found answered
+        // every request and the second's keys and scopes were never read.
+        if let Some(smart) = &config.auth.smart {
+            let mut seen = std::collections::HashSet::new();
+            for (i, c) in smart.backend_clients.iter().enumerate() {
+                if !seen.insert(c.client_id.as_str()) {
+                    return Err(format!(
+                        "auth.smart.backend_clients[{i}] is a second registration of client_id `{}`: one client, one \
+                         entry (the first was used and this one never read). Put its keys in the first entry's key \
+                         set, or give it a client_id of its own",
+                        c.client_id
+                    )
+                    .into());
+                }
+            }
+        }
         // Backend Services tokens "SHALL be short-lived", and a token issued
         // can't be taken back: a life of a day or a year was taken as written.
         if let Some(ttl) = config.auth.smart.as_ref().and_then(|s| s.token_ttl_secs) {

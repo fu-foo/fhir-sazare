@@ -758,7 +758,8 @@ async fn the_well_known_document_names_the_token_endpoint_the_grants_and_the_cap
 /// `client_id`, its keys and what it may be granted (in the configuration
 /// file, read at start). One that isn't registered gets no token, though its
 /// assertion is well made and signed with a key the server knows of another
-/// client; and a registration without a `client_id` is not taken.
+/// client; and a registration without a `client_id`, or a second one with
+/// the same, is not taken.
 ///
 /// requirement: backend-services-240, client-confidential-asymmetric-316
 #[tokio::test]
@@ -792,6 +793,12 @@ async fn a_client_is_registered_with_its_client_id_before_it_asks() {
         let e = registered(&[unnamed]).unwrap_err();
         assert!(e.contains("client_id"), "{unnamed:?}: {e}");
     }
+    // And a `client_id` names one registration: a second entry with it (whose
+    // keys and scopes would never be read) is refused, by its place and id.
+    let app = "        client_id: \"app\"\n";
+    assert_eq!(registered(&[app, "        client_id: \"other\"\n"]), Ok(()), "control: two clients");
+    let e = registered(&[app, "        client_id: \"other\"\n", app]).unwrap_err();
+    assert!(e.contains("auth.smart.backend_clients[2] is a second registration of client_id `app`"), "{e}");
 }
 
 /// A system-level scope reaches the data the client is authorized for with

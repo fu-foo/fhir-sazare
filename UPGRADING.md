@@ -51,6 +51,11 @@ into `data_dir`, delete every `search_index*` file — the index generations
 ### Unreleased
 
 - **Nothing on disk changes from 0.33.0.**
+- **config.yaml: what may stop sazare from starting.** Two entries of
+  `auth.smart.backend_clients` with the same `client_id`. Only the first was ever
+  used: before upgrading, put the keys and scopes meant for that client in one entry
+  (a key set holds several keys), or give the second a `client_id` of its own.
+  `sazare-server check` on the new version says which entry.
 - **An instance's history, for a token with `patient/` scopes**, shows the versions that
   were the token's patient's and leaves the others out, where a history with any
   version outside was refused whole (404). A client that took the 404 to mean "not
