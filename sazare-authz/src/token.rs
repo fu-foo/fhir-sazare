@@ -22,7 +22,7 @@ use jsonwebtoken::{jwk::JwkSet, Algorithm, DecodingKey, EncodingKey, Header, Val
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::endpoint::{token_endpoint_audiences, Urls};
+use crate::endpoint::{token_endpoint, Urls};
 use crate::keys::{algorithms_of_key_type, allowed_algorithms};
 
 const JWT_BEARER: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
@@ -103,20 +103,6 @@ impl Default for SeenAssertions {
 
 fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
-}
-
-/// The form configured, when a verified assertion's `aud` (a string or an
-/// array) leaves out the token endpoint's normal form: it was accepted for
-/// that form ([`token_endpoint_audiences`]: the normal form first, the form
-/// configured second when it differs).
-fn accepted_only_as_configured<'a>(audiences: &'a [String], aud: Option<&Value>) -> Option<&'a str> {
-    let [normal, configured] = audiences else { return None };
-    let names_normal = match aud {
-        Some(Value::String(s)) => s == normal,
-        Some(Value::Array(v)) => v.iter().any(|x| x.as_str() == Some(normal.as_str())),
-        _ => false,
-    };
-    (!names_normal).then_some(configured.as_str())
 }
 
 #[derive(Deserialize)]
@@ -416,18 +402,18 @@ impl BackendServices<'_> {
         }
         let mut validation = Validation::new(algs[0]);
         validation.algorithms = algs;
-        let audiences = token_endpoint_audiences(self.urls);
-        // The assertion's `aud` must be this token endpoint; without a known
-        // endpoint an assertion made for any other server would be accepted, so
-        // refuse instead of skipping the check.
-        if audiences.is_empty() {
+        // The assertion's `aud` must be this token endpoint, in its normal
+        // form (the one discovery shows); without a known endpoint an
+        // assertion made for any other server would be accepted, so refuse
+        // instead of skipping the check.
+        let Some(audience) = token_endpoint(self.urls) else {
             return oauth_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "server_error",
                 "Token endpoint URL unknown: set auth.smart.token_endpoint or auth.jwt.issuer",
             );
-        }
-        validation.set_audience(&audiences);
+        };
+        validation.set_audience(&[audience]);
         // Required, not only compared when there: an assertion without `aud`
         // (made for no server in particular) was accepted.
         validation.set_required_spec_claims(&["exp", "aud"]);
@@ -535,19 +521,6 @@ impl BackendServices<'_> {
             }
         };
 
-        // A token is issued: if the assertion named the token endpoint only as
-        // configured, not in its normal form (accepted through 0.32.x), say which
-        // client and what to send instead, so it can change before 0.33.0.
-        if let Some(configured) = accepted_only_as_configured(&audiences, assertion_claims.get("aud")) {
-            tracing::warn!(
-                client_id,
-                sent = %configured,
-                expected = %audiences[0],
-                "client assertion names the token endpoint as configured, not in its normal form; \
-                 accepted through 0.32.x, refused from 0.33.0: change the client's aud to the normal form"
-            );
-        }
-
         Json(json!({
             "access_token": access_token,
             "token_type": "bearer",
@@ -561,23 +534,6 @@ impl BackendServices<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The warning that names a client still using the form configured:
-    /// for `aud` a string or an array, with or without the normal form, and
-    /// never when the two forms are one.
-    #[test]
-    fn an_aud_naming_only_the_form_configured_is_told() {
-        use serde_json::json;
-        let normal = "https://fhir.example/token";
-        let configured = "HTTPS://Fhir.Example/token";
-        let both = [normal.to_string(), configured.to_string()];
-        let told = |aud| super::accepted_only_as_configured(&both, Some(&aud));
-        assert_eq!(told(json!(normal)), None);
-        assert_eq!(told(json!(configured)), Some(configured));
-        assert_eq!(told(json!([configured, normal])), None);
-        assert_eq!(told(json!([configured])), Some(configured));
-        assert_eq!(super::accepted_only_as_configured(&both[..1], Some(&json!(configured))), None);
-    }
 
     #[test]
     fn grant_scopes_fails_closed() {

@@ -42,12 +42,6 @@ pub fn token_endpoint_problem(config: &ServerConfig) -> Option<String> {
     endpoint::token_endpoint_problem(urls(config)?)
 }
 
-/// A token endpoint sazare starts with but will refuse from 0.33.0: see
-/// [`endpoint::token_endpoint_note`].
-pub fn token_endpoint_note(config: &ServerConfig) -> Option<String> {
-    endpoint::token_endpoint_note(urls(config)?)
-}
-
 /// `POST /token` — SMART Backend Services client-credentials grant.
 pub async fn token(
     ConnectInfo(addr): ConnectInfo<std::net::SocketAddr>,

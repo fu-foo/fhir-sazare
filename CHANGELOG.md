@@ -172,6 +172,16 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   response with `Expires` and no `max-age` isn't kept (the time isn't worked out). A
   client's server that answers `no-store` is now asked for its keys at every token
   request of that client's: one that should be asked less says `max-age`.
+- **A client assertion's `aud` must be the token endpoint in its normal form**, the one
+  `/.well-known/smart-configuration` shows (`https://fhir.example/token` for a
+  `token_endpoint` configured as `HTTPS://Fhir.Example:443/token`). The form configured
+  was taken too through 0.32.x, as 0.32.2 said it would be, and since 0.32.3 a warning
+  in the log has named each client that sent it; from this version it is a 400
+  `invalid_client`. Nothing changes where the endpoint is configured in its normal form.
+- **A token endpoint not written `scheme://host/…` is refused at start**: `https:/h`,
+  `https:h`, two separators other than `//`, or a `\` anywhere. The URL parser fixes
+  these up to the host meant; 0.32.5 to 0.32.x started with them and noted at start
+  that 0.33.0 would not. The error says how the URL was read: write it so (UPGRADING).
 - **`auth.smart.token_ttl_secs` over 3600 is refused at start**, and over 300 is noted
   there. The setting had no upper bound: a Backend Services token lived as long as it
   said, a day or a year, and a token issued can't be taken back before it expires.

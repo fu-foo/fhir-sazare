@@ -579,9 +579,6 @@ impl ServerConfig {
         if let Some(problem) = crate::smart::token_endpoint_problem(&config) {
             return Err(problem.into());
         }
-        if let Some(note) = crate::smart::token_endpoint_note(&config) {
-            config.notes.push(note);
-        }
         // Backend Services tokens "SHALL be short-lived", and a token issued
         // can't be taken back: a life of a day or a year was taken as written.
         if let Some(ttl) = config.auth.smart.as_ref().and_then(|s| s.token_ttl_secs) {
@@ -1278,30 +1275,25 @@ mod jwt_key_tests {
                 && !e.to_lowercase().contains("secretpw"), "{bad}: {e}");
         }
         // Not written scheme://host but fixed up by the parser to the host
-        // meant: it has worked since 0.32.1, so 0.32.x starts and notes it;
-        // 0.33.0 refuses it (this fails then, to make that change).
-        assert!(env!("CARGO_PKG_VERSION").starts_with("0.32."), "0.33.0: refuse what smart::token_endpoint_note notes");
+        // meant: 0.32.5 to 0.32.x started with these and noted that 0.33.0
+        // would refuse them. Two separators other than `//` are among them.
         for bad in ["https:/fhir.example/token", "https:fhir.example/token", "https:\\\\fhir.example/token",
-            "https:/\\\\fhir.example/token", "https://fhir.example\\\\token", "https://fhir.example/a\\\\b/token"] {
+            "https:/\\\\fhir.example/token", "https://fhir.example\\\\token", "https://fhir.example/a\\\\b/token",
+            "https:\\\\\\\\fhir.example/token", "https:\\\\/fhir.example/token"] {
             let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{bad}\"\n");
-            let c = load_in(dir.path(), &yaml).unwrap();
-            assert!(crate::smart::token_endpoint(&c).unwrap().starts_with("https://fhir.example/"), "{bad}");
-            assert!(c.notes.iter().any(|n| n.contains("is not written `https://host/…`") && n.contains("0.33.0 will refuse it")), "{bad}: {:?}", c.notes);
+            let e = load_in(dir.path(), &yaml).unwrap_err();
+            assert!(e.contains("(auth.smart.token_endpoint) is not written `https://host/…`")
+                && e.contains("reads it as https://fhir.example/"), "{bad}: {e}");
         }
         let c = load_in(dir.path(), &by_issuer).unwrap();
         assert!(!c.notes.iter().any(|n| n.contains("token endpoint")), "{:?}", c.notes);
-        // Two of them other than `//` are read as `//`: noted, not refused.
-        for bad in ["https:\\\\\\\\fhir.example/token", "https:/\\\\fhir.example/token", "https:\\\\/fhir.example/token"] {
-            let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"{bad}\"\n");
-            let c = load_in(dir.path(), &yaml).unwrap();
-            assert!(c.notes.iter().any(|n| n.contains("0.33.0 will refuse it")), "{bad}: {:?}", c.notes);
-        }
-        // The note, which shows the URL, is never made for one refused (with
-        // credentials or a query), whoever asks.
+        // That message shows the URL as read, so it is never the one given
+        // for a URL with credentials or a query.
         for bad in ["https:/u:secretpw@fhir.example/token", "https://fhir.example/to\\\\ken?key=secretpw"] {
             let mut c = load_in(dir.path(), &by_issuer).unwrap();
             c.auth.smart.as_mut().unwrap().token_endpoint = Some(bad.replace("\\\\", "\\"));
-            assert!(crate::smart::token_endpoint_problem(&c).is_some() && crate::smart::token_endpoint_note(&c).is_none(), "{bad}");
+            let e = crate::smart::token_endpoint_problem(&c).unwrap();
+            assert!(!e.contains("secretpw") && !e.contains("is not written"), "{bad}: {e}");
         }
         // A key in the query is not shown either.
         let yaml = format!("auth:\n  jwt:\n    audience: a\n    {SECRET}\n  smart:\n    token_endpoint: \"https://h/token?key=secretpw\"\n");
