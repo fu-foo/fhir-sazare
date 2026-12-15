@@ -148,7 +148,7 @@ def granular_scopes(kit, version):
 
 
 # What sazare doesn't grant yet, left out of what a launch asks for.
-NOT_ASKED = {"openid", "fhirUser", "offline_access"}
+NOT_ASKED = {"openid", "fhirUser"}
 
 
 def resource_scopes(kit):
@@ -164,7 +164,7 @@ def resource_scopes(kit):
 
 
 def asked(scopes):
-    return " ".join(["launch/patient", *scopes])
+    return " ".join(["launch/patient", "offline_access", *scopes])
 
 
 def prepare(kit, url, client_id, user, out, suite):
