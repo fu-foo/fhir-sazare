@@ -6,6 +6,39 @@ use tracing::{debug, warn};
 
 use crate::AppState;
 
+/// Why `user` may not hold a Subscription with these criteria (write it, or
+/// listen to it on `/ws`), if so. A Subscription is a standing search whose
+/// matches are sent out: to a rest-hook's endpoint as whole resources, to a
+/// websocket as the fact that one was written. It is evaluated when a
+/// resource is written, as the server, for every patient's data. So who
+/// holds one must reach **everything** of the type its criteria watch, to
+/// search (`s`) and to read (`r`), and of each type a chained or `_has`
+/// parameter in them goes through (`s`): a token whose scopes reach only a
+/// patient's resources, or what a query matches, or nothing of the type,
+/// would be sent what it can't read. (A token with a scope for Subscription
+/// alone was sent every Observation written.)
+pub fn criteria_refusal(user: &crate::auth::AuthUser, registry: &SearchParamRegistry, subscription: &Value) -> Option<String> {
+    use crate::auth::Reach;
+    let criteria = subscription.get("criteria").and_then(|v| v.as_str()).unwrap_or("");
+    let (criteria_type, criteria_query) = criteria.split_once('?').unwrap_or((criteria, ""));
+    let everything = |t: &str, perm: char| matches!(user.reach(registry, t, perm), Some(Reach::Everything));
+    let refusal = |t: &str, perm: char| {
+        format!(
+            "A Subscription for '{criteria}' is sent {t} resources as they are written, any patient's: \
+             its holder needs the '{perm}' permission on every {t} (a user/ or system/ scope without a query), \
+             which this token's scopes don't give"
+        )
+    };
+    for perm in ['s', 'r'] {
+        if !everything(criteria_type, perm) {
+            return Some(refusal(criteria_type, perm));
+        }
+    }
+    // A query that doesn't parse is refused by the validation, as a 400.
+    let query = SearchQuery::parse_with_registry(criteria_query, Some(criteria_type), registry).ok()?;
+    crate::auth::through_types(&query).into_iter().find(|t| !everything(t, 's')).map(|t| refusal(t, 's'))
+}
+
 /// Validate a Subscription resource before saving.
 ///
 /// Checks:

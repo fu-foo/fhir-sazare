@@ -71,6 +71,16 @@ into `data_dir`, delete every `search_index*` file — the index generations
   names the setting). Before upgrading, set it to 3600 or less, or take it out for the
   default, 300. Over 300 starts, with a line at start saying SMART advises 300 or
   less. Tokens already issued keep the life they were given.
+- **Look at the Subscriptions stored, if tokens could write them.** Until this version
+  a token with a scope for Subscription could write one for a type it had no scope to
+  read, and be sent that type's resources (CHANGELOG, Security). The fix refuses such
+  a write from now on; it can't tell who wrote the ones already stored. List them
+  (`GET /Subscription?_count=1000` as an operator) and, for each, see that its
+  `channel.endpoint` is one you know and its `criteria` what that receiver may read;
+  delete the others. Nothing to do if only operators (API keys, Basic users) or tokens
+  with `*` read scopes wrote Subscriptions. A client whose tokens had the Subscription
+  scope without the read and search scopes of the type it subscribes to now gets a 403
+  naming the type: give its tokens those.
 - **A chained or `_has` search parameter needs the search scope of the type it goes
   through.** An app that searches `Observation?subject:Patient.name=…` with a token for
   Observation alone gets a 403 naming Patient: give its tokens `Patient.s` (or `.read`)

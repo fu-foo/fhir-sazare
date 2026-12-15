@@ -1168,3 +1168,171 @@ async fn a_chain_or_has_goes_only_through_what_the_token_reaches() {
     let (_, b) = c.get("/Observation", ADMIN_KEY).await;
     assert_eq!(ids(&b, "Observation").len(), 4, "{b}");
 }
+
+/// A Subscription is a standing search whose matches are sent out, whole
+/// resources to a rest-hook: who writes one, or listens to one on `/ws`,
+/// must reach every resource of the type its criteria watch (to search and
+/// to read), and of each type a chain or `_has` in them goes through. A
+/// token with a scope for Subscription alone was sent every Observation
+/// written, any patient's.
+#[tokio::test]
+async fn a_subscription_is_held_only_by_who_may_read_all_it_watches() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::sync::mpsc;
+    use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message};
+
+    let (tx, mut rx) = mpsc::unbounded_channel::<(String, Value)>();
+    async fn sink(
+        axum::extract::State(tx): axum::extract::State<mpsc::UnboundedSender<(String, Value)>>,
+        axum::extract::Path(who): axum::extract::Path<String>,
+        body: String,
+    ) -> &'static str {
+        let _ = tx.send((who, serde_json::from_str(&body).unwrap_or(Value::Null)));
+        "ok"
+    }
+    let app = axum::Router::new().route("/hook/{who}", axum::routing::post(sink)).with_state(tx);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hooks = format!("http://{}/hook", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let mut config = secured_config();
+    config.subscription.allow_private_endpoints = true;
+    let (base, _d) = start(config).await;
+    let c = Client { http: reqwest::Client::new(), base };
+    let sub = |who: &str, criteria: &str| {
+        json!({"resourceType": "Subscription", "status": "active", "reason": "test", "criteria": criteria,
+               "channel": {"type": "rest-hook", "endpoint": format!("{hooks}/{who}"), "payload": "application/fhir+json"}})
+    };
+    let says = |b: &Value| b["issue"][0]["diagnostics"].as_str().unwrap_or_default().to_string();
+    // An operator's Subscription, for the tokens below to try to change.
+    let mut operators = sub("operator", "Observation?status=final");
+    operators["id"] = json!("operators");
+    assert_eq!(c.put("/Subscription/operators", ADMIN_KEY, operators.clone()).await, 201);
+
+    // Refused: each token lacks, of a type the criteria watch or go
+    // through, the reach of every resource for `s` or for `r`.
+    let refused = [
+        ("user/Subscription.cruds", None, "Observation?status=final", "Observation"),
+        ("user/Subscription.cruds", None, "Observation", "Observation"),
+        ("user/Subscription.cruds user/Observation.s", None, "Observation?status=final", "Observation"),
+        ("user/Subscription.cruds user/Observation.r", None, "Observation?status=final", "Observation"),
+        ("user/Subscription.cruds user/Observation.cud", None, "Observation?status=final", "Observation"),
+        ("user/Subscription.cruds user/Patient.rs", None, "Observation?status=final", "Observation"),
+        // Narrowed by a query, or to a patient: not every resource.
+        ("user/Subscription.cruds user/Observation.rs?category=laboratory", None, "Observation?status=final", "Observation"),
+        ("user/Subscription.cruds user/Observation.rs?category=laboratory", None, "Observation?category=laboratory", "Observation"),
+        ("user/Subscription.cruds patient/Observation.rs", Some("p1"), "Observation?status=final", "Observation"),
+        ("user/Subscription.cruds user/Observation.s patient/Observation.r", Some("p1"), "Observation?status=final", "Observation"),
+        // What the criteria go through.
+        ("user/Subscription.cruds user/Observation.rs", None, "Observation?subject:Patient._id=p1", "Patient"),
+        ("user/Subscription.cruds user/Observation.rs user/Patient.r", None, "Observation?subject:Patient._id=p1", "Patient"),
+        ("user/Subscription.cruds user/Patient.rs", None, "Patient?_has:Observation:subject:status=final", "Observation"),
+        ("user/Subscription.cruds user/Observation.rs patient/Patient.rs", Some("p1"), "Observation?subject:Patient._id=p1", "Patient"),
+    ];
+    for (i, (scopes, patient, criteria, lacking)) in refused.iter().enumerate() {
+        let token = jwt(scopes, *patient);
+        let who = format!("refused-{i}");
+        let body = sub(&who, criteria);
+        let mut with_id = body.clone();
+        with_id["id"] = json!(who);
+        let (status, b) = c.send(reqwest::Method::POST, "/Subscription", &token, Some(body.clone())).await;
+        assert!(status == 403 && says(&b).contains(&format!("on every {lacking}")), "[{scopes}] POST {criteria}: {status} {b}");
+        assert_eq!(c.put(&format!("/Subscription/{who}"), &token, with_id.clone()).await, 403, "[{scopes}] PUT {criteria}");
+        // An existing one made its own: by an update, by a patch of its criteria.
+        let mut taken = body.clone();
+        taken["id"] = json!("operators");
+        assert_eq!(c.put("/Subscription/operators", &token, taken).await, 403, "[{scopes}] PUT over the operator's");
+        let patch = json!([{"op": "replace", "path": "/channel/endpoint", "value": format!("{hooks}/{who}")}, {"op": "replace", "path": "/criteria", "value": criteria}]);
+        let r = c.http.patch(format!("{}/Subscription/operators", c.base)).bearer_auth(&token)
+            .header("Content-Type", "application/json-patch+json").body(patch.to_string()).send().await.unwrap();
+        assert_eq!(r.status(), 403, "[{scopes}] PATCH {criteria}");
+        for kind in ["batch", "transaction"] {
+            for entry in [json!({"request": {"method": "POST", "url": "Subscription"}, "resource": body}),
+                          json!({"request": {"method": "PUT", "url": format!("Subscription/{who}")}, "resource": with_id})] {
+                let (status, b) = c.post("/", &token, json!({"resourceType": "Bundle", "type": kind, "entry": [entry]}), &[]).await;
+                let entry_status = b["entry"][0]["response"]["status"].as_str().unwrap_or_default().to_string();
+                assert!(status == 403 || entry_status.starts_with("403"), "[{scopes}] a {kind}'s entry for {criteria}: {status} {b}");
+            }
+        }
+    }
+    // Nothing of theirs was stored, and the operator's is as it was.
+    let (_, b) = c.get("/Subscription", ADMIN_KEY).await;
+    assert_eq!(ids_of(&b, "Subscription"), ["operators"], "{b}");
+    assert_eq!(c.get("/Subscription/operators", ADMIN_KEY).await.1["channel"]["endpoint"], operators["channel"]["endpoint"]);
+
+    // Allowed: every resource of each type, for `s` and `r`.
+    let allowed = [
+        ("user/Subscription.cruds user/Observation.rs", "Observation?status=final"),
+        ("user/Subscription.cruds user/Observation.read", "Observation?status=final"),
+        ("user/Subscription.c user/*.rs", "Observation?status=final"),
+        ("system/*.cruds", "Observation"),
+        ("user/Subscription.cruds user/Observation.rs user/Patient.s", "Observation?subject:Patient._id=p1"),
+        // A scope with a query beside one without: everything all the same.
+        ("user/Subscription.cruds user/Observation.rs user/Observation.rs?category=laboratory", "Observation?status=final"),
+    ];
+    for (i, (scopes, criteria)) in allowed.iter().enumerate() {
+        let (status, b) = c.send(reqwest::Method::POST, "/Subscription", &jwt(scopes, None), Some(sub(&format!("allowed-{i}"), criteria))).await;
+        assert_eq!(status, 201, "[{scopes}] {criteria}: {b}");
+    }
+
+    // A websocket Subscription: a ping says a match was written. Bound only
+    // by who may read all it watches.
+    let mut ws_sub = json!({"resourceType": "Subscription", "id": "pings", "status": "active", "reason": "test",
+                            "criteria": "Observation?status=final", "channel": {"type": "websocket"}});
+    assert_eq!(c.put("/Subscription/pings", ADMIN_KEY, ws_sub.clone()).await, 201);
+    ws_sub["id"] = json!("other");
+    let bind = |scopes: &'static str| {
+        let url = format!("{}/ws", c.base.replace("http://", "ws://"));
+        async move {
+            let mut request = url.into_client_request().unwrap();
+            request.headers_mut().insert("Authorization", format!("Bearer {}", jwt(scopes, None)).parse().unwrap());
+            let (mut ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+            ws.send(Message::text("bind pings")).await.unwrap();
+            let answer = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                while let Some(Ok(m)) = ws.next().await {
+                    if let Ok(t) = m.to_text() && !t.is_empty() {
+                        return t.to_string();
+                    }
+                }
+                String::new()
+            })
+            .await
+            .expect("an answer to bind");
+            (ws, answer)
+        }
+    };
+    let (_reader, answer) = bind("user/Subscription.rs user/Observation.rs").await;
+    assert_eq!(answer, "bound pings");
+    for scopes in ["user/Subscription.rs", "user/Subscription.rs user/Observation.s", "user/Subscription.rs user/Observation.rs?category=laboratory"] {
+        let (mut ws, answer) = bind(scopes).await;
+        assert!(answer.starts_with("error pings: the token's scopes don't reach"), "[{scopes}] {answer}");
+        // And no ping follows a write.
+        assert_eq!(c.put("/Observation/for-ws", ADMIN_KEY, json!({"resourceType": "Observation", "id": "for-ws", "status": "final", "code": {"text": "x"}})).await / 100, 2);
+        let more = tokio::time::timeout(std::time::Duration::from_millis(300), async {
+            while let Some(Ok(m)) = ws.next().await {
+                if m.to_text().is_ok_and(|t| t.starts_with("ping")) {
+                    return true;
+                }
+            }
+            false
+        })
+        .await;
+        assert!(!matches!(more, Ok(true)), "[{scopes}] a ping came");
+    }
+
+    // A matching Observation is written: delivered to the operator's and
+    // the allowed tokens' endpoints, and to none of the refused ones'.
+    while rx.try_recv().is_ok() {}
+    assert_eq!(c.put("/Patient/p1", ADMIN_KEY, json!({"resourceType": "Patient", "id": "p1"})).await, 201);
+    let secret = json!({"resourceType": "Observation", "id": "secret", "status": "final", "code": {"text": "secret"}, "subject": {"reference": "Patient/p1"}});
+    assert_eq!(c.put("/Observation/secret", ADMIN_KEY, secret).await, 201);
+    let mut delivered = std::collections::BTreeSet::new();
+    while let Ok(Some((who, body))) = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv()).await {
+        if body["id"] == "secret" {
+            delivered.insert(who);
+        }
+    }
+    let expected: std::collections::BTreeSet<String> =
+        std::iter::once("operator".to_string()).chain((0..allowed.len()).map(|i| format!("allowed-{i}"))).collect();
+    assert_eq!(delivered, expected);
+}
