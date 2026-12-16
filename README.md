@@ -671,14 +671,16 @@ What is claimed of it, and what checks each claim in CI:
   the one that reads the resource the `fhirUser` claim names, with a token whose
   scopes are for Condition and Observation alone. In sazare `fhirUser` says who the
   user is and reading that resource takes a scope for its type (below); the same test
-  passes in the launches whose token has one.
+  passes in the launches whose token has one. Under the suite's SMART App Launch 2.2
+  option, its Standalone Launch and its EHR Launch pass too (what the option changes
+  is the launch; its scopes and its FHIR API groups are the 2.0 option's).
 - **The pages** (login, consent, launch, grants) are walked through in Firefox and
   Chrome in CI: what only a browser enforces of them (the CI job
   `authorization-browser`).
 
-Not claimed: ONC certification or Inferno's (g)(10) kit; the US Core v7 suite and the
-suites' SMART App Launch 2.2 option with tokens (CI runs v8 with 2.0); the EHR launches
-of the two granular groups; Inferno as an app that signs its requests (sazare's own
+Not claimed: ONC certification or Inferno's (g)(10) kit; the US Core v7 suite with
+tokens (CI runs v8); the EHR launches of the two granular groups, and their launches
+under the 2.2 option; Inferno as an app that signs its requests (sazare's own
 tests hold that); Safari. And nothing of an identity provider: no registration by
 users, no password reset, no MFA, no federation.
 

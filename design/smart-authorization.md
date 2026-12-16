@@ -1113,6 +1113,18 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    tokens job writes the two files (a group is written by the check that found it
    as expected, so the page shows no run that wasn't), and no number of it is in
    the README. The site's own pages are the maintainer's to word.
+4. The US Core suite's SMART App Launch 2.2 option (decided 2026-12-16, once it
+   was read what the option is). **Done.** The option puts the SMART kit's STU 2.2
+   groups where the 2.0 option has the STU 2 ones: CORS tests (discovery, the token
+   endpoint, the `fhirUser` claim's resource) and the 2.2 reading of the token
+   response. The scopes it asks for, the granular scopes and the FHIR API groups
+   are the same text as the 2.0 option's. So nothing was to be built: the groups
+   are the ones the SMART kit's own STU 2.2 suite runs, and passed already. CI now
+   runs the suite's Standalone Launch and EHR Launch under the option, each a
+   session of its own: 24 of 24 and 26 of 26 pass, at the first run. Not run under
+   it: the FHIR API group and the granular groups (the 2.0 option's, run), so the
+   granular groups' launches under 2.2 are not claimed. The v7 suite with tokens
+   is left for after 1.0.
 
 **A review of the whole before 1.0 (2026-12-16; by a model, each point checked against
 the code before anything was changed).** Five points:
