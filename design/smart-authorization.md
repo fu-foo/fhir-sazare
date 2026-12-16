@@ -534,7 +534,9 @@ At start:
 - A `client_id` that is this server's FHIR base URL is refused (an `id_token` for that
   app would carry the access tokens' audience).
 - `auth.jwt.secret` is required and at least 32 bytes, as today's check has it.
-- Together with `apps.dir`: refused (§7, §12.8).
+- Together with `apps.dir`: refused (§7, §12.8). And with `SAZARE_UI_DIR` (a UI of
+  the operator's at `/ui/`): the same pages on the same origin (found by a review of
+  the whole, 2026-12-16, which named it as something to keep in mind).
 
 Not settings: PKCE, the code's life, rotation, the pages' headers, consent every time.
 
@@ -1123,6 +1125,30 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    it: the FHIR API group and the granular groups (the 2.0 option's, run), so the
    granular groups' launches under 2.2 are not claimed. The v7 suite with tokens
    is left for after 1.0.
+
+**A review of the whole before 1.0 (2026-12-16; by a model, each point checked against
+the code before anything was changed).** Five points:
+
+1. *A login's Argon2 check ran beside the server's bound on them.* So: a Basic
+   login's check takes one of four places (`verify_password_async`), and the login
+   page's ran in a blocking thread of its own, as many at once as were sent with
+   different names. Fixed: one bound for both; a test holds every place and sees a
+   login wait.
+2. *`authz.sqlite`'s write transactions are deferred, and fail at once beside a
+   backup's read.* **Not so:** in WAL a reader holds no writer up, and the file has
+   one writer (one connection, behind a lock), so a deferred transaction never
+   finds its snapshot stale. A test now holds a read transaction open through a
+   refresh, a keep, a revoke and a backup, and passed before any change. The
+   transactions were made `BEGIN IMMEDIATE` all the same, as the store's are: it
+   costs nothing with one writer and stays right if there is ever a second.
+3. *The forms of these routes are read up to the server's limit for Bundles.* So,
+   and a password of that size was hashed. Fixed: a form of the authorization
+   server's routes is read up to 64 KiB.
+4. *`journal_size_limit` is not set on `authz.sqlite`.* Set, as on the store's
+   files; of no consequence for a file this small.
+5. *STABILITY.md is still a draft* (the release's to change), *and a UI from
+   `SAZARE_UI_DIR` isn't refused beside the authorization server as `apps.dir` is.*
+   The second is §12.8's hole by another door, and is refused at start now.
 
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings

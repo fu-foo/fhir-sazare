@@ -913,6 +913,15 @@ fn authorization_problem(config: &mut ServerConfig) -> Option<String> {
              server, or turn one of the two off"
         ));
     }
+    // The same of a UI served from SAZARE_UI_DIR at /ui/: static pages with
+    // scripts of their own, on the login page's origin.
+    if std::env::var_os("SAZARE_UI_DIR").is_some_and(|dir| std::path::Path::new(&dir).is_dir()) {
+        return Some(format!(
+            "SAZARE_UI_DIR and {at}.enabled are both set: pages served from /ui/ would share an origin with the login \
+             and consent pages, and their script could read and post those forms. Serve them from another \
+             server, or turn one of the two off"
+        ));
+    }
     if let Some(days) = authorization.refresh_token_days
         && !(1..=365).contains(&days)
     {

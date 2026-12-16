@@ -207,8 +207,18 @@ fn pairs(text: &[u8]) -> Option<Vec<(String, String)>> {
     serde_urlencoded::from_bytes(text).ok()
 }
 
-/// The fields of a form post; `None` for a body that isn't a form.
+/// The longest form these routes read: a login, a consent with every scope
+/// ticked, a launch, a token to revoke or introspect are a few kilobytes.
+/// The server's own limit on a body (`server.max_request_mb`) is for
+/// Bundles and imports; a form of that size here is no form of these pages.
+pub const MAX_FORM_BYTES: usize = 64 * 1024;
+
+/// The fields of a form post; `None` for a body that isn't a form, or is
+/// longer than [`MAX_FORM_BYTES`].
 fn form(headers: &HeaderMap, body: &Bytes) -> Option<Vec<(String, String)>> {
+    if body.len() > MAX_FORM_BYTES {
+        return None;
+    }
     let content_type = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
     let media_type = content_type.split(';').next().unwrap_or("").trim();
     media_type.eq_ignore_ascii_case("application/x-www-form-urlencoded").then(|| pairs(body)).flatten()
@@ -429,7 +439,13 @@ pub async fn login(
     let (Some(username), Some(password)) = (one(&fields, "username"), one(&fields, "password")) else {
         return login_page(StatusCode::BAD_REQUEST, "Give a user and a password.");
     };
-    // Argon2 is CPU work: off the async threads.
+    // Argon2 is CPU work, and memory: off the async threads, and no more at
+    // once than the server's bound for every password it checks (a burst of
+    // logins, each with another name so no name's wait holds it back, would
+    // otherwise run as many as there are blocking threads).
+    let Some(_slot) = crate::auth::credentials::verify_slot().await else {
+        return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The login couldn't be checked.");
+    };
     let outcome = {
         let (state, username, password) = (state.clone(), username.to_string(), password.to_string());
         tokio::task::spawn_blocking(move || {

@@ -245,3 +245,62 @@ fn nothing_private_is_written_under_apps_dir() {
     let (code, err) = run(&["check"], Some(&dir.path().join("logs/s.log")));
     assert_eq!(code, Some(0), "{err}");
 }
+
+/// A UI served from SAZARE_UI_DIR is on the login page's origin, with
+/// scripts of its own, as apps under `apps.dir` are: with the authorization
+/// server on, a start is refused for it as for `apps.dir`. Without the
+/// authorization server, and with a directory that isn't there, it starts.
+#[test]
+fn a_ui_directory_and_the_authorization_server_are_not_served_together() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    std::fs::create_dir_all(dir.path().join("ui")).unwrap();
+    {
+        let store = sazare_store::SqliteStore::open(dir.path().join("data/resources.sqlite")).unwrap();
+        store.put("Patient", "p", br#"{"resourceType":"Patient","id":"p"}"#).unwrap();
+    }
+    let hash = {
+        use argon2::password_hash::{rand_core::OsRng, PasswordHasher, SaltString};
+        let params = argon2::Params::new(8, 1, 1, None).unwrap();
+        argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params)
+            .hash_password(b"a-password-of-the-test", &SaltString::generate(&mut OsRng))
+            .unwrap()
+            .to_string()
+    };
+    let storage = "storage:\n  data_dir: data\n";
+    let authorization = |enabled: bool| {
+        format!(
+            "{storage}auth:\n  enabled: true\n  jwt:\n    issuer: \"https://fhir.example\"\n    audience: \"https://fhir.example\"\n    \
+             secret: \"0123456789abcdef0123456789abcdef\"\n  smart:\n    authorization:\n      enabled: {enabled}\n      apps:\n        \
+             - client_id: app\n          name: \"App\"\n          redirect_uris: [\"https://app.example/cb\"]\n          allowed_scopes: [\"patient/*.rs\"]\n      \
+             users:\n        - username: amy\n          password_hash: \"{hash}\"\n          fhir_user: \"Patient/p\"\n"
+        )
+    };
+    let check = |yaml: &str, ui: Option<&std::path::Path>| {
+        let config = dir.path().join("config.yaml");
+        std::fs::write(&config, yaml).unwrap();
+        let mut command = Command::new(BIN);
+        command.args(["check", "--config", config.to_str().unwrap()]).env_remove("SAZARE_UI_DIR");
+        if let Some(ui) = ui {
+            command.env("SAZARE_UI_DIR", ui);
+        }
+        let out = command.output().unwrap();
+        (out.status.code(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    let ui = dir.path().join("ui");
+    // Both: refused, and it says which two.
+    let (code, said) = check(&authorization(true), Some(&ui));
+    assert!(code != Some(0) && said.contains("SAZARE_UI_DIR") && said.contains("auth.smart.authorization.enabled") && said.contains("/ui/"), "{code:?} {said}");
+    // Either alone, and a UI directory that isn't there (nothing is served
+    // from it): the configuration is taken.
+    for (what, yaml, ui) in [
+        ("the authorization server alone", authorization(true), None),
+        ("a UI alone", storage.to_string(), Some(ui.clone())),
+        ("the authorization server off", authorization(false), Some(ui.clone())),
+        ("a UI directory that isn't there", authorization(true), Some(dir.path().join("no-such-ui"))),
+    ] {
+        let (code, said) = check(&yaml, ui.as_deref());
+        assert_eq!(code, Some(0), "{what}: {said}");
+        assert!(!said.contains("SAZARE_UI_DIR and"), "{what}: {said}");
+    }
+}
