@@ -341,6 +341,9 @@ jobs:
         run: |
           cargo test --locked -p sazare-server --lib -- apps_dir nothing_private
           cargo test --locked -p sazare-server --test check_test -- nothing_private_is_written_under_apps_dir
+          # The id_token key is made by aws-lc: that it is, here too
+          # (design/smart-authorization.md, section 5.4).
+          cargo test --locked -p sazare-authz --lib -- idkey
       - name: start, status, second server refused, stop
         shell: pwsh
         run: |

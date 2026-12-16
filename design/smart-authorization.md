@@ -915,6 +915,24 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    what holds an asymmetric app's exchange and refresh), and `online_access` (the
    kit asks for it in its EHR launches, A5).
 
+**A4, how it is cut (2026-12-16).**
+
+1. The key that signs `id_token`s (§5.4). **Done** (`idkey`): an RSA key of 2048
+   bits made by aws-lc-rs (which rustls brings; taken without its default features,
+   so the lock file gains one line and no crate), written as PKCS#8 PEM to
+   `authz-key.pem` in the data directory for its owner alone, and read from there at
+   every start after (a file that is there is never written over; one that holds no
+   RSA key of 2048 bits is refused). Its public half as a JWK Set, its `kid` the
+   key's RFC 7638 thumbprint (the RFC's own example is a test), and RS256
+   signatures that name the key. The public numbers are read from the key's
+   `RSAPublicKey` DER by a few lines here (the crate's accessors for them come with
+   a feature that brings another crate). Seven breaks, each failing a test. Not
+   tested: a key shorter than 2048 bits (aws-lc makes none to test with).
+2. `GET /jwks` and `/.well-known/openid-configuration`; `openid` and `fhirUser`
+   granted, the `id_token` in the token response; `issuer`, `jwks_uri` and
+   `sso-openid-connect` in the SMART document; the key in the backup; the rows.
+3. Inferno: `openid fhirUser` asked for, the OpenID Connect tests no longer skipped.
+
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
 (`grant_scopes`), and stay so. §9's example gives an app `patient/*.rs`, and an app
