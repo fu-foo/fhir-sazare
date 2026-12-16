@@ -1063,6 +1063,35 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    job by itself, as it should: the test listed as failing passed, and a listed
    failure that passes is a stale entry. The two parts went in together.
 
+**A7, how it is cut (2026-12-16).**
+
+1. The rows of the table that were still planned: nineteen, of milestones G2 (11),
+   A1 (4), A2 (1) and A7 (3), left behind as their milestones went by. **Done, but
+   for one.** Fifteen are met by tests, each of what sazare already did (the resource
+   server holding a token to its scopes, patient-level and user-level and written
+   the v1 way; a scope for every type; a Bundle refused for the one request in it
+   the token may not make; the server's own rule over a scope that would allow
+   more; audit entries of what a launch's token does; a link between Patients, which
+   joins nothing for authorization and which the README now says), two by tests
+   that were there and say so now (a client's assertion validated; Backend Services
+   with the asymmetric capability and `system/` scopes), and three are the
+   operator's, said in the README (whether a request needs a token at all, the
+   integrity of a client's registered keys, TLS in production). One was built:
+   **`scopes_supported` writes out, for an app's scope of every type, the scope of
+   each type that has a built-in US Core profile** (us-core-scopes #168; the types
+   are read from the generated profiles, not listed by hand; a backend client's
+   list stays as written, since it is compared as whole strings and its wildcard
+   grants no narrower scope). **One row is left planned, for a decision:
+   scopes-and-launch-context #123.** SMART notes that where a server lets an update
+   create, "this is allowed by the update scope"; sazare takes a create for a
+   create and asks for `c` as well as `u` (403 with `u` alone, since 0.x), and a
+   patient-level grant never creates by PUT at all. To meet the row as written, `u`
+   alone would create for `user/` and `system/` scopes: a loosening of what is
+   released, not made without being asked for. The table: 221 of 222 answered (187
+   by tests, 2 by Inferno's, 26 `n/a`, 6 the operator's).
+2. What is claimed (§2): the README, STABILITY.md and sazare.dev, once the points
+   left "to confirm" in A2 to A6 are decided; then 1.0.
+
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
 (`grant_scopes`), and stay so. §9's example gives an app `patient/*.rs`, and an app

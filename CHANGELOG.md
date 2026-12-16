@@ -53,7 +53,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   practitioner user picks a patient, an app with a `launch_uri` and an encounter or
   none, and the app's token says `patient` and `encounter`. Token introspection (RFC 7662) is at
   `<issuer>/introspect` (milestone A6), for an operator or a token with the scope
-  `introspect`. **Not built yet**: apps with a client secret; and not a promise of
+  `introspect`. The well-known document's `scopes_supported` writes out, for an app's
+  scope of every type (`patient/*.rs`), the scope of each type that has a US Core
+  profile. **Not built yet**: apps with a client secret; and not a promise of
   STABILITY.md yet. A grant is ended by
   its app (`POST /revoke`, RFC 7009) or by its user (a page of the access they have
   given, at `<issuer>/authorize/grants`, with a sign-out). `apps.dir` together with it is refused at start
