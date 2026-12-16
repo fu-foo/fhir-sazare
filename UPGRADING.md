@@ -48,7 +48,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
-### Unreleased
+### To 0.33.2
 
 - **Nothing on disk changes from 0.33.1.**
 - **Clients with `patient/` scopes**: a `canonical` (`questionnaire`,
