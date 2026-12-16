@@ -9,7 +9,8 @@ name: Inferno US Core (tokens, TLS)
 # be listed with its reason (none since milestone G1's first part).
 on:
   push:
-    branches: [main]
+    # A release branch (a fix alone on a released version) is checked as main is.
+    branches: [main, "release-*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
