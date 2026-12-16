@@ -48,6 +48,14 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Unreleased
+
+- **Nothing on disk changes from 0.33.1.**
+- **Clients with `patient/` scopes**: a `canonical` (`questionnaire`,
+  `instantiatesCanonical`, `measure`) that names a Patient other than the token's is a
+  403 (CHANGELOG, Security); a transaction whose entries name each other, refused by
+  0.33.1, is written again.
+
 ### To 0.33.1
 
 - **Nothing on disk changes from 0.33.0.**

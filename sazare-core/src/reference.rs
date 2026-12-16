@@ -75,7 +75,10 @@ pub fn written(reference: &str) -> Option<Written<'_>> {
             }
             let steps: Vec<&str> = rest.split('/').collect();
             let own = if steps.len() >= 5 && steps[steps.len() - 2] == "_history" { 4 } else { 2 };
-            if steps.len() < own + 1 || steps[..steps.len() - own].iter().any(|s| s.is_empty()) {
+            // (No `_history` among the base's steps: a reader that cuts a
+            // version off at the first `/_history/` would take what stands
+            // before it, `p2` of `https://x/Patient/p2/_history/Practitioner/b`.)
+            if steps.len() < own + 1 || steps[..steps.len() - own].iter().any(|s| s.is_empty() || *s == "_history") {
                 return None;
             }
             steps[steps.len() - own..].to_vec()
@@ -120,6 +123,9 @@ mod tests {
         // Read from the end, as it is stored: the last resource of the path.
         assert_eq!(written("https://x/Patient/a/Practitioner/b"), Some(Written::Resource { resource_type: "Practitioner", id: "b" }));
         assert_eq!(written("https://x/Patient/a/_history/Practitioner"), patient("a"));
+        assert_eq!(written("https://x/Patient/a/_history/Practitioner/b"), None);
+        assert_eq!(written("https://x/_history/Patient/a"), None);
+        assert_eq!(written("https://x/Patient/a/_history/1/_history/2"), None);
         assert_eq!(written("#a"), Some(Written::Contained("a")));
         assert_eq!(written("#"), Some(Written::Contained("")));
         assert_eq!(written("urn:uuid:0f8fad5b-d9cb-469f-a165-70867728950e"), Some(Written::Urn));

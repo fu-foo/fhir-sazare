@@ -4,6 +4,43 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Security
+- **A token with `patient/` scopes could name another patient in a `canonical`, and
+  by a base with `_history` in it** (two more ways, after 0.33.1's; every version
+  through 0.33.1). (1) Ten types of the patient compartment have an element of type
+  `canonical` that a search parameter of type reference reads
+  (QuestionnaireResponse.questionnaire, MeasureReport.measure, and
+  `instantiatesCanonical` of CarePlan, Communication, DeviceRequest,
+  FamilyMemberHistory, NutritionOrder, Procedure, RequestGroup and ServiceRequest). It
+  is a string of its own, not a Reference, and the write check looked at References:
+  p1's token wrote a QuestionnaireResponse with `questionnaire: "Patient/p2"`, and
+  `QuestionnaireResponse?questionnaire=Patient/p2` found it. A `canonical` is judged
+  now as a reference is, wherever the R4 definitions say an element is one. (2)
+  `https://x/Patient/p2/_history/Practitioner/b` was taken for `Practitioner/b`, and
+  the search index, cutting a version off at the first `/_history/`, kept `p2` as the
+  id a search without a type finds (`performer=p2`, as it finds a Practitioner of that
+  id). A base with a `_history` step is none of a reference's forms now. As in 0.33.1,
+  nothing of the other patient's was read or changed. Found in a review of 0.33.1.
+
+### Fixed
+- **A transaction with `patient/` scopes whose entries name each other was refused,
+  in 0.33.1 alone.** An entry created in the bundle (`POST`) has no id while the
+  bundle is judged, and what stood for it in a sibling's `urn:uuid:` reference was a
+  text that is none of a reference's forms, which 0.33.1 began to refuse: a
+  DiagnosticReport naming the Observation posted beside it answered 403 ("resource is
+  not in the patient compartment"). It is written again. A Patient created in the
+  bundle is still one such a token may not name. Entries naming a `PUT` entry, and
+  bundles of other tokens, were not affected.
+
+### Behavior changes
+- **A write with `patient/` scopes** (Security, above): 403 for a resource with a
+  `canonical` that names a Patient other than the token's, or one written so that it
+  can't be told which (`Patient/<id>|1`); and for a reference by an absolute URL whose
+  base has a `_history` step. A `canonical` to anything else (a Questionnaire, a
+  PlanDefinition, with or without `|version`) is written as before.
+
 ## 0.33.1 — 2026-12-16
 
 ### Security
