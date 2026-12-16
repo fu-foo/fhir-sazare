@@ -1207,6 +1207,20 @@ the authorization server's (a patient-scoped write naming another patient by
    only when it is that patient.
 5. *Two hundred patients at consent.* As decided and as the README says; not changed.
 
+**The same reviewer on the three fixes (2026-12-16).** No hole left in them, by
+its own runs. Two places where the scope check before consent and the API differed:
+a scope with a query and write permissions (`….cruds?category=…`) was said to
+"grant nothing" though its `r` and `s` read (it is still not offered, the consent
+would name writes that do nothing; the message says so and how to write the read),
+and a `patient/` scope that only writes a type no such scope writes
+(`patient/Practitioner.cud`, `patient/Subscription.write`) was offered: dropped
+now, with the rest. Left for after 1.0: whose compartment a stored resource is in
+(`CompartmentDef::patients_of`) reads `Patient/<id>` alone, so an operator's
+resource naming its patient by an absolute URL is not shown to that patient's
+token; it refuses, and reading it with `reference::written` needs the base
+compared (another server's `Patient/<id>` is not this one's). And a line in the
+README on what many requests do to a login that waits.
+
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
 (`grant_scopes`), and stay so. §9's example gives an app `patient/*.rs`, and an app

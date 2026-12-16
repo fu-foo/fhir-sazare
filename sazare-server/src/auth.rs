@@ -487,11 +487,18 @@ pub fn scope_query(registry: &SearchParamRegistry, resource_type: &str, query: &
     Ok(parsed.parameters)
 }
 
-/// Why a resource scope would give a token nothing here, whatever the
-/// token: its type is no R4 type; it has a query and permissions beside
-/// `r` and `s` (a write narrowed by a query grants nothing, the design
-/// 12.6); or its query is not one that is evaluated ([`scope_query`]). `None`
-/// for a scope that does something, and for one that is no resource scope
+/// R4's patient compartment, for what a scope alone says.
+static PATIENT_COMPARTMENT: std::sync::LazyLock<sazare_core::compartment::CompartmentDef> =
+    std::sync::LazyLock::new(sazare_core::compartment::CompartmentDef::patient_compartment);
+
+/// Why a resource scope, or a part of it, would give a token nothing here,
+/// whatever the token: its type is no R4 type; it has a query and
+/// permissions beside `r` and `s` (those permissions grant nothing: a write
+/// narrowed by a query, the design 12.6; its `r` and `s` would read, and the
+/// scope for that is written `.rs?…`); it is a `patient/` scope that only
+/// writes a type no `patient/` scope writes ([`patient_scope_may`]); or its
+/// query is not one that is evaluated ([`scope_query`]). `None` for a scope
+/// all of which does something, and for one that is no resource scope
 /// (`launch/patient`, `openid`: judged by who grants them).
 ///
 /// The authorization server asks this before it offers a scope: granting
@@ -513,8 +520,23 @@ pub fn scope_shape_grants_nothing(scope: &str) -> Option<String> {
     if parsed.resource_type != "*" && !sazare_core::r4_types::is_resource_type(&parsed.resource_type) {
         return Some(format!("`{}` is no resource type (FHIR R4)", parsed.resource_type));
     }
-    if parsed.query.is_some() && parsed.perms.chars().any(|p| !matches!(p, 'r' | 's')) {
-        return Some("a scope with a query reads and searches (`r`, `s`): a write narrowed by a query grants nothing".to_string());
+    let reads = |p: char| matches!(p, 'r' | 's');
+    if parsed.query.is_some() && !parsed.perms.chars().all(reads) {
+        let read_part = if parsed.perms.chars().any(reads) { " (what it reads and searches is written `.rs?…`)" } else { "" };
+        return Some(format!("a scope with a query reads and searches (`r`, `s`): its other permissions grant nothing, a write narrowed by a query being refused{read_part}"));
+    }
+    // What `patient_scope_may` refuses whatever the patient: a write of a
+    // Subscription, or of a type outside the patient compartment. A scope
+    // that also reads such a type does that.
+    if parsed.context == Context::Patient
+        && parsed.resource_type != "*"
+        && !parsed.perms.chars().any(reads)
+        && (parsed.resource_type == "Subscription" || !PATIENT_COMPARTMENT.is_in_compartment(&parsed.resource_type))
+    {
+        return Some(format!(
+            "a `patient/` scope changes only resources of the patient compartment's types, Subscription not among them: {} is written by a `user/` or `system/` scope",
+            parsed.resource_type
+        ));
     }
     None
 }

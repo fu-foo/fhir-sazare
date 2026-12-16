@@ -2686,7 +2686,9 @@ async fn a_form_longer_than_these_pages_have_is_not_read() {
 async fn a_scope_the_api_would_give_nothing_for_is_not_offered_or_granted() {
     let (base, _dir) = start(&writing_settings()).await;
     seed(&base).await;
-    let good = ["launch/patient", "patient/Observation.rs?category=laboratory", "patient/Encounter.rs", "user/Observation.cud"];
+    // (`patient/Practitioner.cruds` reads; `user/Practitioner.cud` writes.)
+    let good = ["launch/patient", "patient/Observation.rs?category=laboratory", "patient/Encounter.rs", "user/Observation.cud",
+        "patient/Practitioner.cruds", "user/Practitioner.cud", "patient/Observation.cud"];
     let nothing = [
         "patient/NotAType.rs",
         "user/Patients.rs",
@@ -2697,6 +2699,10 @@ async fn a_scope_the_api_would_give_nothing_for_is_not_offered_or_granted() {
         "patient/Observation.rs?_id=of-a",
         "user/Observation.cud?category=laboratory",
         "patient/Observation.cruds?category=laboratory",
+        // A `patient/` scope that only writes what no such scope writes.
+        "patient/Practitioner.cud",
+        "patient/Subscription.write",
+        "patient/Organization.u",
     ];
     let asked: Vec<&str> = good.iter().chain(nothing.iter()).copied().collect();
     let mut browser = Browser::new(&base);
@@ -2730,7 +2736,14 @@ async fn a_scope_the_api_would_give_nothing_for_is_not_offered_or_granted() {
         std::fs::write(dir.path().join("config.yaml"), format!("storage:\n  data_dir: data\n{yaml}")).unwrap();
         ServerConfig::load(Some(dir.path().join("config.yaml").to_str().unwrap())).map_err(|e| e.to_string())
     };
-    for (scope, said) in [("patient/NotAType.rs", "no resource type"), ("user/Observation.cud?category=laboratory", "a scope with a query reads and searches")] {
+    for (scope, said) in [
+        ("patient/NotAType.rs", "no resource type"),
+        ("user/Observation.cud?category=laboratory", "its other permissions grant nothing"),
+        // Its `r` and `s` would read: said, with how to write that.
+        ("patient/Observation.cruds?category=laboratory", "what it reads and searches is written `.rs?…`"),
+        ("patient/Practitioner.cud", "changes only resources of the patient compartment's types"),
+        ("patient/Subscription.cud", "Subscription not among them"),
+    ] {
         let refused = listing(scope).expect_err(scope);
         assert!(refused.contains(scope) && refused.contains("would grant nothing") && refused.contains(said), "{scope}: {refused}");
     }
