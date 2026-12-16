@@ -197,6 +197,7 @@ fn nothing_private_is_written_under_apps_dir() {
         fhir_user: "Practitioner/smith".into(),
         scopes: vec!["offline_access".into()],
         patient: None,
+        encounter: None,
         nonce: None,
         session: None,
     };

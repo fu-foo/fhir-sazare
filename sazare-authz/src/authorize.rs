@@ -37,6 +37,9 @@ pub struct Request {
     pub scopes: Vec<String>,
     /// For the `id_token`, when sent.
     pub nonce: Option<String>,
+    /// The launch the request named (an EHR launch): the request is for
+    /// its patient, and goes on only for the user who made it.
+    pub launch: Option<crate::launch::Launch>,
 }
 
 /// Why a request is not taken, and where that is said.
@@ -83,12 +86,13 @@ const PKCE_LENGTHS: std::ops::RangeInclusive<usize> = 43..=128;
 /// Check an authorization request: `params` are its parameters as sent, the
 /// query's and (for a POST) the body's together, decoded, in any order;
 /// `apps` the apps registered; `fhir_base` this server's FHIR base URL, which
-/// the request's `aud` must name.
+/// the request's `aud` must name; `launches` the launches made at the launch
+/// page, of which the request may name one (at `now`).
 ///
 /// The order is the design's (§5.2), and it matters: the first three checks
 /// answer on a page, and only a request that passed them is ever answered at
 /// its `redirect_uri`.
-pub fn check(params: &[(String, String)], apps: &[App<'_>], fhir_base: &str) -> Result<Request, Refusal> {
+pub fn check(params: &[(String, String)], apps: &[App<'_>], fhir_base: &str, launches: &crate::launch::Launches, now: u64) -> Result<Request, Refusal> {
     // 1. No parameter twice (RFC 6749 §3.1), whichever it is: one check could
     //    read the first and another the second.
     for (i, (name, _)) in params.iter().enumerate() {
@@ -176,10 +180,17 @@ pub fn check(params: &[(String, String)], apps: &[App<'_>], fhir_base: &str) -> 
     if scopes.is_empty() {
         return refuse("invalid_scope", "scope is required");
     }
-    // 9. A launch is one this server made. It makes none yet.
-    if get("launch").is_some() {
-        return refuse("invalid_request", "launch names no launch of this server's");
-    }
+    // 9. A launch is one this server made, for this app, within its five
+    //    minutes and not named before. It is used up here, by its own app,
+    //    whatever comes of the request; that its user is the one logged in
+    //    is seen once somebody is.
+    let launch = match get("launch") {
+        None => None,
+        Some(id) => match launches.take(id, client_id, now) {
+            Some(launch) => Some(launch),
+            None => return refuse("invalid_request", "launch names no launch of this server's for this app (it is named once, within five minutes)"),
+        },
+    };
 
     Ok(Request {
         client_id: client_id.to_string(),
@@ -188,6 +199,7 @@ pub fn check(params: &[(String, String)], apps: &[App<'_>], fhir_base: &str) -> 
         code_challenge: code_challenge.to_string(),
         scopes,
         nonce: get("nonce").filter(|v| !v.is_empty()).map(str::to_string),
+        launch,
     })
 }
 

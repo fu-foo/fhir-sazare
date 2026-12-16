@@ -9,7 +9,7 @@
 //! name it is for: after a failure, the next attempt for that name is
 //! answered at once with a time to wait, which doubles with each failure up
 //! to a minute. Never a lock: a stranger who keeps failing for a name keeps
-//! its user waiting a minute at most between tries. No route uses this yet.
+//! its user waiting a minute at most between tries.
 
 use argon2::password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;

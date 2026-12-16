@@ -49,8 +49,10 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `id_token` (RS256; `fhirUser` in it when that scope is granted too), verified with
   the keys at `<issuer>/jwks`, which `/.well-known/openid-configuration` names
   (milestone A4); its key is `authz-key.pem` in the data directory, which `backup`
-  copies. **Not built yet**: EHR launch, apps with a client secret; and not a promise
-  of STABILITY.md yet. A grant is ended by
+  copies. A launch from the EHR's side starts at `<issuer>/launch` (milestone A5): a
+  practitioner user picks a patient, an app with a `launch_uri` and an encounter or
+  none, and the app's token says `patient` and `encounter`. **Not built yet**: token
+  introspection, apps with a client secret; and not a promise of STABILITY.md yet. A grant is ended by
   its app (`POST /revoke`, RFC 7009) or by its user (a page of the access they have
   given, at `<issuer>/authorize/grants`, with a sign-out). `apps.dir` together with it is refused at start
   (a page under `/apps/` would share the login page's origin). The pages hold no

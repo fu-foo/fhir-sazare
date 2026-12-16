@@ -4,14 +4,14 @@
 //! No dependency on `sazare-server` or `sazare-store`: the server hands over
 //! its settings and learns back only what it would of any identity provider
 //! (a token's claims, the keys to check it with). Today this is the token
-//! endpoint of SMART Backend Services, moved here as it was, and the parts
-//! of the authorization flow built so far, which no route uses yet: the
+//! endpoint of SMART Backend Services, moved here as it was, and the
+//! authorization flow: the
 //! check of a request (`authorize`), the browser's session (`session`),
 //! login (`login`), the pages (`pages`), what may be granted of the scopes
 //! asked for (`scopes`), consent (`consent`), the authorization code
 //! with the token it is exchanged for (`code`), the grants that outlive
-//! an access token with their refresh tokens (`grants`), and the key that
-//! signs `id_token`s (`idkey`), which no route uses yet.
+//! an access token with their refresh tokens (`grants`), the key that
+//! signs `id_token`s (`idkey`), and a launch from the EHR's side (`launch`).
 
 pub mod authorize;
 pub mod code;
@@ -20,6 +20,7 @@ pub mod endpoint;
 pub mod grants;
 pub mod idkey;
 pub mod keys;
+pub mod launch;
 pub mod login;
 pub mod pages;
 pub mod scopes;

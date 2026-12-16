@@ -197,6 +197,12 @@ pub struct AuthorizationApp {
     pub jwks: Option<serde_json::Value>,
     /// The name shown at consent.
     pub name: String,
+    /// Where the launch page sends the browser to open the app for a
+    /// patient (an EHR launch), with `iss` and `launch`. Without it the app
+    /// isn't offered there.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launch_uri: Option<String>,
     /// Where the app may be sent back to: each compared with a request's
     /// `redirect_uri` as a whole string.
     #[serde(deserialize_with = "section")]
@@ -933,6 +939,11 @@ fn authorization_problem(config: &mut ServerConfig) -> Option<String> {
                 return Some(format!("{here} (`{}`): redirect_uri `{uri}` {why}", app.client_id));
             }
         }
+        if let Some(uri) = &app.launch_uri
+            && let Some(why) = redirect_uri_problem(uri)
+        {
+            return Some(format!("{here} (`{}`): launch_uri `{uri}` {why}", app.client_id));
+        }
         // The keys of an app that signs its requests: one source of them,
         // and none for an app that doesn't (they would never be asked for).
         match (app.auth, &app.jwks_url, &app.jwks) {
@@ -963,15 +974,15 @@ fn authorization_problem(config: &mut ServerConfig) -> Option<String> {
             }
         }
         for scope in &app.allowed_scopes {
-            let known_later = ["launch", "launch/encounter", "profile"];
+            let known_later = ["profile"];
             if sazare_authz::scopes::parse(scope).is_some() || sazare_authz::scopes::OTHER_SCOPES.contains(&scope.as_str()) {
                 continue;
             }
             if known_later.contains(&scope.as_str()) {
                 // Listed and not granted: said, not dropped unseen.
                 config.notes.push(format!(
-                    "{here} (`{}`) lists the scope `{scope}`, which this version doesn't grant yet (no EHR \
-                     launch, and nothing an id_token would say of a profile): an app that asks for it gets its other scopes",
+                    "{here} (`{}`) lists the scope `{scope}`, which this version doesn't grant (an id_token \
+                     here says who signed in and nothing of a profile): an app that asks for it gets its other scopes",
                     app.client_id
                 ));
                 continue;
@@ -1524,12 +1535,19 @@ mod jwt_key_tests {
         // granted yet is said, not dropped unseen.
         let local = app("growth", "[\"http://127.0.0.1:4000/cb\", \"http://localhost/cb\", \"http://[::1]:9/cb\"]", "[\"openid\", \"fhirUser\", \"offline_access\", \"online_access\", \"launch\", \"launch/encounter\", \"profile\", \"patient/*.rs\"]");
         let c = load(config("", jwt, on, &local, &good_user)).unwrap();
-        // (`openid`, `fhirUser`, `offline_access` and `online_access` are
-        // granted: nothing to say.)
-        for scope in ["launch", "launch/encounter", "profile"] {
-            assert!(c.notes.iter().any(|n| n.contains(&format!("`{scope}`")) && n.contains("doesn't grant yet")), "{scope}: {:?}", c.notes);
+        // (`openid`, `fhirUser`, `offline_access`, `online_access`, `launch`
+        // and `launch/encounter` are granted: nothing to say.)
+        assert!(c.notes.iter().any(|n| n.contains("`profile`") && n.contains("doesn't grant")), "{:?}", c.notes);
+        assert_eq!(c.notes.len(), 1, "{:?}", c.notes);
+        // Where the launch page sends the browser: https, or http on a
+        // loopback address, as a redirect_uri.
+        let launch = |uri: &str| load(config("", jwt, on, &format!("{good_app}          launch_uri: \"{uri}\"\n"), &good_user));
+        assert_eq!(launch("https://app.example/launch").unwrap().auth.smart.unwrap().authorization.unwrap().apps[0].launch_uri.as_deref(), Some("https://app.example/launch"));
+        assert!(launch("http://localhost:4567/launch").is_ok());
+        for (bad, said) in [("http://app.example/launch", "https is required"), ("launch", "not an absolute URL"), ("https://app.example/launch#x", "fragment")] {
+            let e = launch(bad).unwrap_err();
+            assert!(e.contains("launch_uri") && e.contains(said), "{bad}: {e}");
         }
-        assert_eq!(c.notes.len(), 3, "{:?}", c.notes);
         // An app that signs its token requests: one source of keys, and
         // none for an app that doesn't.
         let jwk = r#"{"kty":"RSA","alg":"RS384","kid":"k","n":"2vD05j6ZZjXPw-Z8lc_6xFwfpFGKOjt3d6I-bGNCccA","e":"AQAB"}"#;
