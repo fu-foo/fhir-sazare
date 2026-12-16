@@ -50,7 +50,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ### Unreleased
 
-- **Nothing on disk changes from 0.33.0** for a server without the authorization
+- **Nothing on disk changes from 0.33.1** for a server without the authorization
   server (`auth.smart.authorization`), which is off unless its `enabled` line is
   written: a configuration without it starts and answers as before. **With it on, a
   new file appears in the data directory: `authz.sqlite`** (the grants that have a
@@ -60,12 +60,6 @@ into `data_dir`, delete every `search_index*` file — the index generations
   are there (a backup with the key in it is a secret, as the data directory is), and
   a restore puts them back with the other two. Going back to a version without it, the file is simply not read; it
   can be deleted, and every refresh token ends with it.
-- **Clients with `patient/` scopes: references in R4's forms only.** A write whose
-  resource holds a reference that is not `Type/id` (with or without a base and
-  `/_history/<version>`), `#id`, `urn:uuid:` or `urn:oid:` is a 403 now (CHANGELOG,
-  Security): one written `Patient/<id>/…` named another patient to a search. A client
-  that wrote a link to a document or to another system's record into a Reference
-  writes it where a link belongs (an `Attachment.url`, an `identifier`).
 - **config.yaml: what may stop sazare from starting.** Two entries of
   `auth.smart.backend_clients` with the same `client_id`. Only the first was ever
   used: before upgrading, put the keys and scopes meant for that client in one entry
@@ -77,6 +71,16 @@ into `data_dir`, delete every `search_index*` file — the index generations
   mine" now gets the versions that are. A token's scope with a query
   (`?category=…`) now reads a history too, of the versions its query matched (it was a
   403).
+
+### To 0.33.1
+
+- **Nothing on disk changes from 0.33.0.**
+- **Clients with `patient/` scopes: references in R4's forms only.** A write whose
+  resource holds a reference that is not `Type/id` (with or without a base and
+  `/_history/<version>`), `#id`, `urn:uuid:` or `urn:oid:` is a 403 now (CHANGELOG,
+  Security): one written `Patient/<id>/…` named another patient to a search. A client
+  that wrote a link to a document or to another system's record into a Reference
+  writes it where a link belongs (an `Attachment.url`, an `identifier`).
 
 ### To 0.33.0
 
