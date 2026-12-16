@@ -48,7 +48,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
-### Unreleased
+### To 0.33.1
 
 - **Nothing on disk changes from 0.33.0.**
 - **Clients with `patient/` scopes: references in R4's forms only.** A write whose
