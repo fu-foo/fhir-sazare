@@ -150,7 +150,7 @@ def granular_scopes(kit, version):
 
 
 # What sazare doesn't grant yet, left out of what a launch asks for.
-NOT_ASKED = {"openid", "fhirUser"}
+NOT_ASKED = set()
 
 
 def resource_scopes(kit):
@@ -166,7 +166,9 @@ def resource_scopes(kit):
 
 
 def asked(scopes):
-    return " ".join(["launch/patient", "offline_access", *scopes])
+    """A granular launch's scopes: the kit's defaults (DEFAULT_SCOPES) and
+    the group's four."""
+    return " ".join(["launch/patient", "openid", "fhirUser", "offline_access", *scopes])
 
 
 def prepare(kit, url, client_id, user, out, suite):
@@ -327,14 +329,14 @@ STANDALONE = {
     "smart_standalone_launch_stu2_2-smart_token_response_body_stu2_2": "pass",
     "smart_standalone_launch_stu2_2-smart_token_response_headers": "pass",
     "smart_standalone_launch_stu2_2-smart_cors_token_exchange": "pass",
-    "smart_openid_connect_stu2_2-smart_openid_decode_id_token": ("skip", r"Input 'standalone_id_token' is nil, skipping test\."),
-    "smart_openid_connect_stu2_2-smart_openid_retrieve_configuration": ("skip", r"Input 'id_token_payload_json' is nil, skipping test\."),
-    "smart_openid_connect_stu2_2-smart_openid_required_configuration_fields": ("skip", r"Input 'openid_configuration_json' is nil, skipping test\."),
-    "smart_openid_connect_stu2_2-smart_openid_retrieve_jwks": ("skip", r"Input 'openid_jwks_uri' is nil, skipping test\."),
-    "smart_openid_connect_stu2_2-smart_openid_token_header": ("skip", r"Input 'id_token_header_json' is nil, skipping test\."),
-    "smart_openid_connect_stu2_2-smart_openid_token_payload": ("skip", r"Input 'standalone_id_token' is nil, skipping test\."),
-    "smart_openid_connect_stu2_2-smart_openid_fhir_user_claim": ("skip", r"Input 'id_token_payload_json' is nil, skipping test\."),
-    "smart_openid_connect_stu2_2-smart_cors_openid_fhir_user_claim": ("skip", r"Input 'id_token_fhir_user' is nil, skipping test\."),
+    "smart_openid_connect_stu2_2-smart_openid_decode_id_token": "pass",
+    "smart_openid_connect_stu2_2-smart_openid_retrieve_configuration": "pass",
+    "smart_openid_connect_stu2_2-smart_openid_required_configuration_fields": "pass",
+    "smart_openid_connect_stu2_2-smart_openid_retrieve_jwks": "pass",
+    "smart_openid_connect_stu2_2-smart_openid_token_header": "pass",
+    "smart_openid_connect_stu2_2-smart_openid_token_payload": "pass",
+    "smart_openid_connect_stu2_2-smart_openid_fhir_user_claim": "pass",
+    "smart_openid_connect_stu2_2-smart_cors_openid_fhir_user_claim": "pass",
     # The refresh, since milestone A3: without a `scope`, then with the
     # scopes received; each uses the refresh token the one before it got.
     "smart_standalone_refresh_without_scopes-smart_token_refresh_stu2": "pass",
@@ -351,6 +353,12 @@ STANDALONE = {
 # Every other test that passes has asked the server something, or was asked
 # by the browser coming back, or it passed on nothing.
 STANDALONE_NO_REQUEST = {
+    # These four read the id_token, the configuration or the keys the tests
+    # before them got (their inputs).
+    "smart_openid_connect_stu2_2-smart_openid_decode_id_token",
+    "smart_openid_connect_stu2_2-smart_openid_required_configuration_fields",
+    "smart_openid_connect_stu2_2-smart_openid_token_header",
+    "smart_openid_connect_stu2_2-smart_openid_token_payload",
     "smart_discovery_stu2_2-well_known_capabilities_stu2",
     "smart_standalone_launch_stu2_2-standalone_auth_tls",
     "smart_standalone_launch_stu2_2-standalone_token_tls",
@@ -414,13 +422,13 @@ LAUNCH = {
     "smart_standalone_launch_stu2-smart_token_exchange": "pass",
     "smart_standalone_launch_stu2-smart_token_response_body": "pass",
     "smart_standalone_launch_stu2-smart_token_response_headers": "pass",
-    "smart_openid_connect-smart_openid_decode_id_token": ("skip", r"Input 'standalone_id_token' is nil, skipping test\."),
-    "smart_openid_connect-smart_openid_retrieve_configuration": ("skip", r"Input 'id_token_payload_json' is nil, skipping test\."),
-    "smart_openid_connect-smart_openid_required_configuration_fields": ("skip", r"Input 'openid_configuration_json' is nil, skipping test\."),
-    "smart_openid_connect-smart_openid_retrieve_jwks": ("skip", r"Input 'openid_jwks_uri' is nil, skipping test\."),
-    "smart_openid_connect-smart_openid_token_header": ("skip", r"Input 'id_token_header_json' is nil, skipping test\."),
-    "smart_openid_connect-smart_openid_token_payload": ("skip", r"Input 'standalone_id_token' is nil, skipping test\."),
-    "smart_openid_connect-smart_openid_fhir_user_claim": ("skip", r"Input 'id_token_payload_json' is nil, skipping test\."),
+    "smart_openid_connect-smart_openid_decode_id_token": "pass",
+    "smart_openid_connect-smart_openid_retrieve_configuration": "pass",
+    "smart_openid_connect-smart_openid_required_configuration_fields": "pass",
+    "smart_openid_connect-smart_openid_retrieve_jwks": "pass",
+    "smart_openid_connect-smart_openid_token_header": "pass",
+    "smart_openid_connect-smart_openid_token_payload": "pass",
+    "smart_openid_connect-smart_openid_fhir_user_claim": "pass",
     "smart_token_refresh-smart_token_refresh": "pass",
     "smart_token_refresh-smart_token_refresh_body": "pass",
     "smart_token_refresh-smart_token_response_headers": "pass",
@@ -440,9 +448,22 @@ def discovery(key, suite):
             f"{suite}_smart_discovery_stu2-us_core_smart_well_known_capabilities": ("fail", NO_INTROSPECTION)}
 
 
+# The test of the `fhirUser` claim reads the resource the claim names, with
+# the launch's access token. A granular launch's token has scopes for
+# Condition and Observation alone, and in sazare `fhirUser` names the user's
+# resource without opening it (the README, Authorization; the design, A4):
+# the read is a 403 there. With the resource-level launch's token (a scope
+# for Practitioner among them) it passes.
+FHIR_USER_READ = "smart_openid_connect-smart_openid_fhir_user_claim"
+NO_SCOPE_FOR_THE_USER = r"Unexpected response status: expected 200, but received 403.*"
+
 # The kit's own test in a granular launch: the scopes were granted.
 GRANTED = "smart_standalone_launch_stu2-us_core_granted_granular_scopes"
 LAUNCH_NO_REQUEST = {
+    "smart_openid_connect-smart_openid_decode_id_token",
+    "smart_openid_connect-smart_openid_required_configuration_fields",
+    "smart_openid_connect-smart_openid_token_header",
+    "smart_openid_connect-smart_openid_token_payload",
     "smart_standalone_launch_stu2-standalone_auth_tls",
     "smart_standalone_launch_stu2-standalone_token_tls",
     "smart_standalone_launch_stu2-smart_app_redirect_stu2",
@@ -500,6 +521,7 @@ def check(path, suite, asked_path):
     for key in ("resource", "granular_1", "granular_2"):
         expected = {**discovery(key, suite), **LAUNCH}
         if key != "resource":
+            expected[FHIR_USER_READ] = ("fail", NO_SCOPE_FOR_THE_USER)
             expected[GRANTED] = "pass"
         seen = collections.Counter()
         for t in launches.pop(key, []):

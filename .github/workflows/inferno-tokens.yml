@@ -110,7 +110,7 @@ jobs:
                     redirect_uris:
                       - "http://localhost:4567/custom/smart_stu2_2/redirect"
                       - "http://localhost:4567/custom/smart/redirect"
-                    allowed_scopes: ["launch/patient", "patient/*.rs", "user/*.rs", "offline_access"]
+                    allowed_scopes: ["launch/patient", "patient/*.rs", "user/*.rs", "offline_access", "openid", "fhirUser"]
                 users:
                   - username: inferno-clinician
                     password_hash: "$LAUNCH_HASH"
@@ -296,7 +296,7 @@ jobs:
           run_kit() {
             rm -f "$out/standalone_expected.json"
             python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" prepare-standalone "$URL" inferno-app \
-              "launch/patient patient/*.rs offline_access" inferno-clinician patient-example "$out"
+              "launch/patient openid fhirUser offline_access patient/*.rs" inferno-clinician patient-example "$out"
             bundle exec inferno execute_script "$out/standalone.yaml" --allow-commands \
               --inferno-base-url http://localhost:4567 --default-poll-timeout 600 \
               > "$out/standalone-script.log" 2>&1 || true
