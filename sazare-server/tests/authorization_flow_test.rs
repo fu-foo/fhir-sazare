@@ -529,8 +529,14 @@ async fn discovery_and_the_routes_follow_the_switch() {
          "permission-patient", "permission-user", "permission-offline", "permission-online", "permission-v1", "permission-v2",
          "authorize-post"]
     );
-    // What an app may be granted.
-    assert_eq!(list(&d, "scopes_supported"), ["launch/patient", "openid", "patient/*.rs", "user/Practitioner.rs"]);
+    // What an app may be granted: its list as written, and, for the scope
+    // of every type, each type's that has a US Core profile.
+    let supported = list(&d, "scopes_supported");
+    for as_written in ["launch/patient", "openid", "patient/*.rs", "user/Practitioner.rs"] {
+        assert!(supported.contains(&as_written.to_string()), "{as_written}: {supported:?}");
+    }
+    assert!(supported.iter().all(|s| ["launch/patient", "openid", "user/Practitioner.rs"].contains(&s.as_str()) || s.starts_with("patient/")), "{supported:?}");
+    assert!(supported.contains(&"patient/Observation.rs".to_string()) && supported.len() > 20, "{supported:?}");
 
     let d = document(off.clone()).await;
     assert!(d.get("authorization_endpoint").is_none() && d.get("code_challenge_methods_supported").is_none(), "{d}");
@@ -2328,4 +2334,274 @@ async fn the_well_known_document_names_the_introspection_endpoint_and_it_answers
     let (off, _dir) = start(&off_yaml).await;
     assert!(well_known(&off).await.get("introspection_endpoint").is_none());
     assert_eq!(introspect(&off, Some(OPS_KEY), &[("token", "x")]).await.0, 404);
+}
+
+/// As `wide_settings`, with an app that may also be granted scopes that
+/// write.
+fn writing_settings() -> String {
+    let yaml = wide_settings();
+    let writing = yaml.replace("\"patient/*.rs\"", "\"patient/*.cruds\"").replace("\"user/*.rs\"", "\"user/*.cruds\"");
+    assert_ne!(writing, yaml);
+    writing
+}
+
+async fn send(base: &str, method: reqwest::Method, token: Option<&str>, path: &str, body: Option<Value>) -> (u16, Value) {
+    let mut request = reqwest::Client::new().request(method, format!("{base}{path}"));
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    if let Some(body) = body {
+        request = request.header("content-type", "application/fhir+json").body(body.to_string());
+    }
+    let resp = request.send().await.unwrap();
+    (resp.status().as_u16(), resp.json().await.unwrap_or(Value::Null))
+}
+
+fn observation(patient: &str) -> Value {
+    json!({"resourceType": "Observation", "status": "final", "code": {"text": "w"}, "subject": {"reference": format!("Patient/{patient}")}})
+}
+
+/// The resource server checks the token and that its scope covers what is
+/// asked: a request with none, with one changed or past its time, is not
+/// let in, and one whose scope is for another type or another permission is
+/// refused. `permission-patient`, `permission-user` and `permission-v1` are
+/// listed, and are so: a patient-level scope reaches one patient's data,
+/// whichever patient the launch was for; a user-level scope what the user
+/// can reach; and the v1 way of writing a scope is read.
+///
+/// requirement: app-launch-95, conformance-367, conformance-368, conformance-369, scopes-and-launch-context-136, us-core-scopes-128
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_api_holds_a_token_to_its_scopes_patient_level_user_level_and_v1() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    let capabilities = listed(&well_known(&base).await, "capabilities");
+    for capability in ["permission-patient", "permission-user", "permission-v1"] {
+        assert!(capabilities.contains(&capability.to_string()), "{capability}");
+    }
+    let get = reqwest::Method::GET;
+    // A patient-level scope: one patient's data, the one the launch is for.
+    let body = token_of(&base, SMITH, "launch/patient patient/Observation.rs", None, Some("a")).await;
+    let for_a = text(&body, "access_token").to_string();
+    assert_eq!(send(&base, get.clone(), Some(&for_a), "/Observation/of-a", None).await.0, 200);
+    assert_eq!(send(&base, get.clone(), Some(&for_a), "/Observation/of-b", None).await.0, 404);
+    let (status, found) = send(&base, get.clone(), Some(&for_a), "/Observation", None).await;
+    let ids = |bundle: &Value| bundle["entry"].as_array().map(|e| e.iter().map(|e| e["resource"]["id"].as_str().unwrap().to_string()).collect::<Vec<_>>()).unwrap_or_default();
+    assert_eq!((status, ids(&found)), (200, vec!["of-a".to_string()]), "{found}");
+    // The same scope, a launch for b: b's, and not a's. The scope says what, the launch who.
+    let for_b = token_of(&base, SMITH, "launch/patient patient/Observation.rs", None, Some("b")).await;
+    let (_, found) = send(&base, get.clone(), Some(text(&for_b, "access_token")), "/Observation", None).await;
+    assert_eq!(ids(&found), ["of-b"]);
+    // The token is held to its scope: another type, and a write, are refused.
+    assert_eq!(send(&base, get.clone(), Some(&for_a), "/Encounter/enc-a", None).await.0, 403);
+    assert_eq!(send(&base, get.clone(), Some(&for_a), "/Encounter", None).await.0, 403);
+    assert_eq!(send(&base, reqwest::Method::POST, Some(&for_a), "/Observation", Some(observation("a"))).await.0, 403);
+    assert_eq!(send(&base, reqwest::Method::DELETE, Some(&for_a), "/Observation/of-a", None).await.0, 403);
+    // And is a token of this server's, as it was issued, in its time.
+    assert_eq!(send(&base, get.clone(), None, "/Observation/of-a", None).await.0, 401);
+    let mut changed = for_a.clone();
+    changed.replace_range(changed.len() - 4.., "AAAA");
+    assert_eq!(send(&base, get.clone(), Some(&changed), "/Observation/of-a", None).await.0, 401);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let past = jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
+        &json!({"iss": ISSUER, "aud": AUDIENCE, "sub": "drsmith", "scope": "patient/Observation.rs", "patient": "a", "exp": now - 600}),
+        &jsonwebtoken::EncodingKey::from_secret(SECRET.as_bytes())).unwrap();
+    assert_eq!(send(&base, get.clone(), Some(&past), "/Observation/of-a", None).await.0, 401);
+
+    // A user-level scope: what the user can reach, which here is every patient's.
+    let by_user = token_of(&base, SMITH, "user/Observation.rs", None, None).await;
+    assert!(by_user.get("patient").is_none());
+    let (_, found) = send(&base, get.clone(), Some(text(&by_user, "access_token")), "/Observation", None).await;
+    let mut all = ids(&found);
+    all.sort();
+    assert_eq!(all, ["of-a", "of-b"]);
+    assert_eq!(send(&base, get.clone(), Some(text(&by_user, "access_token")), "/Encounter", None).await.0, 403);
+    // The v1 way of writing a scope: `.read` is read and search.
+    let v1 = token_of(&base, SMITH, "launch/patient patient/Observation.read user/Encounter.read", None, Some("a")).await;
+    assert_eq!(v1["scope"], "launch/patient patient/Observation.read user/Encounter.read");
+    let v1 = text(&v1, "access_token");
+    assert_eq!(send(&base, get.clone(), Some(v1), "/Observation/of-a", None).await.0, 200);
+    assert_eq!(ids(&send(&base, get.clone(), Some(v1), "/Observation", None).await.1), ["of-a"]);
+    assert_eq!(send(&base, get.clone(), Some(v1), "/Encounter/enc-b", None).await.0, 200);
+    assert_eq!(send(&base, reqwest::Method::POST, Some(v1), "/Observation", Some(observation("a"))).await.0, 403);
+}
+
+/// What a scope grants and what it doesn't override: a scope for every type
+/// reaches every type; each request in a batch or a transaction is held to
+/// the token as it would be alone; and the server's own rule stands over a
+/// scope that would allow more (a patient-level write that names another
+/// patient).
+///
+/// An update where the id is new makes the resource for a token with `c`
+/// as well as `u`, and is refused for one with `u` alone: sazare takes a
+/// create for a create, however it is asked. SMART's note reads the other
+/// way ("allowed by the update scope", scopes-and-launch-context #123):
+/// that row is not claimed by this test, and waits for a decision.
+///
+/// requirement: scopes-and-launch-context-119, scopes-and-launch-context-130, scopes-and-launch-context-140, scopes-and-launch-context-144
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_scope_grants_its_types_and_the_server_s_rules_stand_over_it() {
+    let (base, _dir) = start(&writing_settings()).await;
+    seed(&base).await;
+    let (get, post, put) = (reqwest::Method::GET, reqwest::Method::POST, reqwest::Method::PUT);
+    // A wildcard: every type there is, the ones nothing is stored of too.
+    let wide = token_of(&base, SMITH, "user/*.rs", None, None).await;
+    let wide = text(&wide, "access_token");
+    for kind in ["Patient", "Observation", "Encounter", "Practitioner", "Condition", "Appointment", "ImagingStudy", "Basic"] {
+        assert_eq!(send(&base, get.clone(), Some(wide), &format!("/{kind}"), None).await.0, 200, "{kind}");
+    }
+    assert_eq!(send(&base, get.clone(), Some(wide), "/Observation/of-b", None).await.0, 200, "data available to the user, not only about the user");
+    // ...and what it has no letter for, it doesn't do.
+    assert_eq!(send(&base, post.clone(), Some(wide), "/Observation", Some(observation("a"))).await.0, 403);
+
+    // An update of an id that isn't there is a create: with `u` alone it is
+    // refused, and says which permission it wants; with `c` and `u` it makes
+    // the resource. (See the comment above: SMART's #123.)
+    let updating = token_of(&base, SMITH, "user/Practitioner.u", None, None).await;
+    let updating = text(&updating, "access_token");
+    let new_one = json!({"resourceType": "Practitioner", "id": "new-one"});
+    let (status, refused) = send(&base, put.clone(), Some(updating), "/Practitioner/new-one", Some(new_one.clone())).await;
+    assert!(status == 403 && refused.to_string().contains("'c' permission"), "{status} {refused}");
+    assert_eq!(send(&base, put.clone(), Some(updating), "/Practitioner/smith", Some(json!({"resourceType": "Practitioner", "id": "smith", "active": true}))).await.0, 200, "an update of one that is there");
+    let both = token_of(&base, SMITH, "user/Practitioner.cu", None, None).await;
+    let (status, made) = send(&base, put.clone(), Some(text(&both, "access_token")), "/Practitioner/new-one", Some(new_one)).await;
+    assert_eq!(status, 201, "{made}");
+    assert_eq!(send(&base, post.clone(), Some(updating), "/Practitioner", Some(json!({"resourceType": "Practitioner"}))).await.0, 403, "a create by POST is `c`");
+
+    // A batch and a transaction: each request in them, by the token.
+    let writer = token_of(&base, SMITH, "user/Observation.cruds", None, None).await;
+    let writer = text(&writer, "access_token");
+    let entries = json!([
+        {"request": {"method": "POST", "url": "Observation"}, "resource": observation("a")},
+        {"request": {"method": "POST", "url": "Encounter"}, "resource": {"resourceType": "Encounter", "status": "finished", "class": {"code": "AMB"}, "subject": {"reference": "Patient/a"}}},
+        {"request": {"method": "GET", "url": "Patient/a"}},
+    ]);
+    // Each kind of Bundle is refused for the one request in it the token
+    // may not make, which the answer names; and none of it is done.
+    let count = |base: String, token: String| async move { send(&base, reqwest::Method::GET, Some(&token), "/Observation?_summary=count", None).await.1["total"].clone() };
+    let before = count(base.clone(), wide.to_string()).await;
+    for kind in ["batch", "transaction"] {
+        let (status, answer) = send(&base, post.clone(), Some(writer), "/", Some(json!({"resourceType": "Bundle", "type": kind, "entry": entries}))).await;
+        assert!(status == 403 && answer.to_string().contains("entry[1]") && answer.to_string().contains("Encounter"), "{kind}: {status} {answer}");
+        assert_eq!(count(base.clone(), wide.to_string()).await, before, "{kind}: nothing of it is done");
+    }
+    // The same Bundles without that request: each of the rest is done, or
+    // refused by what it is (the read of a type the token has no scope for
+    // is the next one named).
+    let (status, answer) = send(&base, post.clone(), Some(writer), "/", Some(json!({"resourceType": "Bundle", "type": "batch",
+        "entry": [entries[0].clone(), {"request": {"method": "GET", "url": "Observation/of-b"}}]}))).await;
+    assert_eq!(status, 200, "{answer}");
+    let statuses: Vec<String> = answer["entry"].as_array().unwrap().iter().map(|e| e["response"]["status"].as_str().unwrap()[..3].to_string()).collect();
+    assert_eq!(statuses, ["201", "200"], "{answer}");
+    let (status, answer) = send(&base, post.clone(), Some(writer), "/", Some(json!({"resourceType": "Bundle", "type": "transaction", "entry": [entries[0].clone()]}))).await;
+    assert!(status == 200 && answer["entry"][0]["response"]["status"].as_str().is_some_and(|s| s.starts_with("201")), "{status} {answer}");
+    let no_scope_to_read = json!([entries[0].clone(), entries[2].clone()]);
+    let (status, answer) = send(&base, post.clone(), Some(writer), "/", Some(json!({"resourceType": "Bundle", "type": "batch", "entry": no_scope_to_read}))).await;
+    assert!(status == 403 && answer.to_string().contains("entry[1]") && answer.to_string().contains("Patient"), "{status} {answer}");
+
+    // The server's rule over the scope: a patient-level scope with every
+    // letter, for patient a, writes nothing that names patient b.
+    let for_a = token_of(&base, SMITH, "launch/patient patient/Observation.cruds", None, Some("a")).await;
+    let for_a = text(&for_a, "access_token");
+    assert_eq!(send(&base, post.clone(), Some(for_a), "/Observation", Some(observation("a"))).await.0, 201);
+    assert_eq!(send(&base, post.clone(), Some(for_a), "/Observation", Some(observation("b"))).await.0, 403);
+    assert_eq!(send(&base, put.clone(), Some(for_a), "/Observation/of-b", Some({ let mut o = observation("a"); o["id"] = json!("of-b"); o })).await.0, 404);
+    assert_eq!(send(&base, reqwest::Method::DELETE, Some(for_a), "/Observation/of-b", None).await.0, 204);
+    assert_eq!(send(&base, get.clone(), Some(wide), "/Observation/of-b", None).await.0, 200, "b's is still there");
+}
+
+/// US Core: the well-known document lists the scopes US Core requires for
+/// the profiles the server has, each written out: an app allowed a scope
+/// for every type is allowed each of them, and the document says each.
+///
+/// requirement: us-core-scopes-168
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_well_known_document_lists_each_us_core_scope_an_app_may_have() {
+    let (base, _dir) = start(&wide_settings()).await;
+    let supported = listed(&well_known(&base).await, "scopes_supported");
+    let types = us_core_types();
+    assert_eq!(types.len(), 23, "{types:?}");
+    for (_, kind) in &types {
+        for context in ["patient", "user", "system"] {
+            let scope = format!("{context}/{kind}.rs");
+            assert!(supported.contains(&scope), "{scope} is not listed");
+        }
+    }
+    // The scopes as the app has them stay, with the others it may have.
+    for listed_as_written in ["patient/*.rs", "user/*.rs", "launch/patient", "openid", "fhirUser", "offline_access"] {
+        assert!(supported.contains(&listed_as_written.to_string()), "{listed_as_written}");
+    }
+    // Only what may be granted: an app with `patient/*.rs` and one `user/`
+    // scope has every `patient/` scope written out and no other `user/` one.
+    let (narrow, _dir) = start(&settings(true)).await;
+    let supported = listed(&well_known(&narrow).await, "scopes_supported");
+    assert!(supported.contains(&"patient/Observation.rs".to_string()) && supported.contains(&"user/Practitioner.rs".to_string()));
+    assert!(!supported.contains(&"user/Observation.rs".to_string()) && !supported.iter().any(|s| s.starts_with("system/")), "{supported:?}");
+    // And each one listed is granted when asked (the four tests of US Core's
+    // scopes ask each): here, one that only the writing-out names.
+    seed(&narrow).await;
+    let body = token_of(&narrow, SMITH, "launch/patient patient/Observation.rs", None, Some("a")).await;
+    assert_eq!(body["scope"], "launch/patient patient/Observation.rs");
+}
+
+/// US Core: audit logs are kept of the transactions. A read, a search, a
+/// create and a refusal by a launch's token are each in the audit log, by
+/// what was done, to what, and how it ended.
+///
+/// requirement: us-core-security-562
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_a_launch_s_token_does_is_in_the_audit_log() {
+    let dir = TempDir::new().unwrap();
+    let base = start_in(&writing_settings(), dir.path(), false).await;
+    seed(&base).await;
+    let body = token_of(&base, SMITH, "launch/patient patient/Observation.cruds", None, Some("a")).await;
+    let token = text(&body, "access_token");
+    assert_eq!(send(&base, reqwest::Method::GET, Some(token), "/Observation/of-a", None).await.0, 200);
+    assert_eq!(send(&base, reqwest::Method::GET, Some(token), "/Observation", None).await.0, 200);
+    let (status, made) = send(&base, reqwest::Method::POST, Some(token), "/Observation", Some(observation("a"))).await;
+    assert_eq!(status, 201, "{made}");
+    let made_id = made["id"].as_str().unwrap().to_string();
+    assert_eq!(send(&base, reqwest::Method::GET, Some(token), "/Observation/of-b", None).await.0, 404);
+    // The store of this server (a directory of its own under the data directory).
+    let audit_file = std::fs::read_dir(dir.path()).unwrap().filter_map(|e| e.ok()).map(|e| e.path().join("a.sqlite")).find(|p| p.exists()).expect("the audit log");
+    let mut seen = Vec::new();
+    for _ in 0..150 {
+        let audit = AuditLog::open(&audit_file).unwrap();
+        seen = audit.recent_entries(200).unwrap();
+        let has = |kind: &str, id: &str, ok: bool| seen.iter().any(|(_, _, rt, rid, result)| rt.as_deref() == Some(kind) && rid.as_deref() == Some(id) && (result == "success") == ok);
+        if has("Observation", "of-a", true) && has("Observation", &made_id, true) && has("Observation", "of-b", false) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("not in the audit log: {seen:?}");
+}
+
+/// Patient.link, which sazare stores as it stores any element: it joins no
+/// two records for authorization. A token for one patient reaches nothing
+/// of a patient the first is linked to, and the README says so.
+///
+/// requirement: scopes-and-launch-context-139
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_link_between_patients_gives_a_token_nothing_of_the_other() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    let exp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 600;
+    let system = jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256),
+        &json!({"iss": ISSUER, "aud": AUDIENCE, "sub": "seed", "scope": "system/*.cruds", "exp": exp}), &jsonwebtoken::EncodingKey::from_secret(SECRET.as_bytes())).unwrap();
+    for (this, other, kind) in [("a", "b", "seealso"), ("b", "a", "replaced-by")] {
+        let patient = json!({"resourceType": "Patient", "id": this, "link": [{"other": {"reference": format!("Patient/{other}")}, "type": kind}]});
+        assert_eq!(send(&base, reqwest::Method::PUT, Some(&system), &format!("/Patient/{this}"), Some(patient)).await.0, 200);
+    }
+    let body = token_of(&base, AMY, "launch/patient patient/Patient.rs patient/Observation.rs", None, Some("a")).await;
+    let token = text(&body, "access_token");
+    let get = reqwest::Method::GET;
+    assert_eq!(send(&base, get.clone(), Some(token), "/Patient/a", None).await.0, 200);
+    assert_eq!(send(&base, get.clone(), Some(token), "/Patient/b", None).await.0, 404);
+    assert_eq!(send(&base, get.clone(), Some(token), "/Observation/of-b", None).await.0, 404);
+    let (_, found) = send(&base, get.clone(), Some(token), "/Observation", None).await;
+    assert_eq!(found["entry"].as_array().map(Vec::len), Some(1), "{found}");
+    assert_eq!(send(&base, get.clone(), Some(token), "/Patient?link=Patient/a", None).await.1["total"], json!(0), "b, which links to a, is not found either");
+    // The documentation says how it is.
+    let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../README.md")).unwrap();
+    assert!(readme.contains("`Patient.link`") && readme.contains("joins no two records"), "the README is to say what a link between patients does for authorization");
 }

@@ -630,7 +630,12 @@ A grant from `patient/` scopes reaches the token's patient only:
 - **A PUT updates, never creates**: on an id with nothing stored it answers 404, as on
   another patient's id — a conditional update matching nothing too; create with POST. (Clients choose PUT ids — a hospital's patient
   numbers among them — so a create there would tell which ids are someone's.) `user/` and
-  `system/` scopes keep update-as-create.
+  `system/` scopes keep update-as-create, for a token with `c` as well as `u`: a PUT
+  that would create is a create, and with `u` alone it is a 403 that says so.
+- **`Patient.link` joins no two records for authorization.** sazare stores a link
+  between two Patients as it stores any element. A token for one patient reaches
+  nothing of the other, whatever the link's type (`replaced-by`, `seealso`, ...): what
+  a patient's token reaches is the patient compartment of the one Patient it names.
 
 CI checks this against a policy written from the SMART scopes, not from the code:
 every token kind × interaction × target, searches, Bundles, conditional interactions,
@@ -1405,6 +1410,27 @@ people who run it. sazare doesn't claim them; whoever deploys it provides them:
   it runs on.
 - **Consent** as the state's, the locality's and the institution's policies require.
   sazare stores Consent resources as it stores any other; it doesn't enforce them.
+- **Communications security** as FHIR's security page asks it of a production
+  exchange: TLS for every connection that carries health data. sazare serves over TLS
+  when given a certificate (`server.tls`) or sits behind a proxy that ends TLS; it
+  also starts without either (a trial on one machine), and says so at start when the
+  issuer of its login pages is plain `http` on another address than this machine's.
+  What the README and sazare.dev claim is of a server over TLS.
+
+### What SMART App Launch leaves to whoever runs the server
+
+- **Whether a request needs a token at all.** SMART leaves to each FHIR service, by
+  its own assessment of the risks, when a client must present an access token. In
+  sazare that is one setting, `auth.enabled`: with it, every request to the API needs
+  credentials (the exceptions are listed under Authorization); without it, none does.
+  The default is off, for a trial on one machine: turning it on is the operator's
+  decision, and so is which clients are registered.
+- **The integrity of a client's registered keys.** A client's public keys given at
+  registration (`jwks` on a backend client or an app) are in the configuration file,
+  which sazare reads at start and never writes. They are as safe from being changed
+  as that file is: keep it writable by the operator alone. Keys given by URL
+  (`jwks_url`) are fetched over the address registered, and kept no longer than the
+  response allows.
 
 ## Supporting
 

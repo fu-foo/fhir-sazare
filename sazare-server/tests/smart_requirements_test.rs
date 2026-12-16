@@ -313,7 +313,7 @@ async fn what_the_token_endpoint_refuses_it_refuses_as_oauth_says() {
 /// token endpoint, `exp` there and not past. Each refused case differs from
 /// the accepted one in that alone.
 ///
-/// requirement: client-confidential-asymmetric-335, client-confidential-asymmetric-337
+/// requirement: client-confidential-asymmetric-335, client-confidential-asymmetric-337, backend-services-249
 #[tokio::test]
 async fn a_client_assertion_is_taken_only_as_rfc_7523_says() {
     let (base, _dir) = start(&[
@@ -844,7 +844,7 @@ async fn a_system_scope_reaches_every_patient_s_data_of_its_type_with_no_user() 
 /// with either algorithm SMART has a server support; and one that takes
 /// Backend Services (`client_credentials`) lists the capability.
 ///
-/// requirement: conformance-357, us-core-scopes-120
+/// requirement: conformance-357, us-core-scopes-120, us-core-scopes-122
 #[tokio::test]
 async fn a_server_listing_the_asymmetric_capability_takes_such_a_client() {
     let (base, _dir) = start(&[
