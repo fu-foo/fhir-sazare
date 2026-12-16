@@ -341,7 +341,11 @@ impl CodeExchange<'_> {
                 };
                 match self.grants.keep(&grant, kind, session, expires, app.auth.name(), now) {
                     Ok(token) => Some(token),
-                    Err(_) => return refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the grant could not be kept"),
+                    // Signed out (or signed in over) between the consent
+                    // and now: the code stands for nothing any more, and no
+                    // access token is given for it either.
+                    Err(crate::grants::NotKept::SessionEnded) => return refused(StatusCode::BAD_REQUEST, "invalid_grant", "the code is not valid"),
+                    Err(crate::grants::NotKept::Failed(_)) => return refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the grant could not be kept"),
                 }
             }
         };

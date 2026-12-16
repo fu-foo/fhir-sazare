@@ -2875,3 +2875,44 @@ async fn signing_in_over_a_session_ends_the_grants_given_in_it() {
     let (status, refused) = refresh(&base, text(&second, "refresh_token"), &[]).await;
     assert_eq!((status, refused["error"].as_str()), (400, Some("invalid_grant")), "Dr Smith's session is over: {refused}");
 }
+
+/// A code is shown up to a minute after its consent, and the session may
+/// end between: signed out, or signed in over. The code then stands for
+/// nothing: its `online_access` grant would have been made after everything
+/// that ends one with its session, and gone on to the session's eighth hour.
+#[tokio::test]
+async fn a_code_of_a_session_that_ended_is_not_exchanged() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    let scope = "launch/patient patient/Observation.rs online_access";
+    for ending in ["sign-out", "sign-in over"] {
+        let mut browser = Browser::new(&base);
+        let login = browser.get(&authorize_query(scope, &[])).await;
+        let consent = browser.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", SMITH.0), ("password", SMITH.1)]).await;
+        assert!(consent.status == 200 && consent.body.contains("asks for access"), "{}", consent.body);
+        let back = browser.post("/authorize/consent", &[("form_token", &consent.field("form_token")), ("request", &consent.field("request")), ("decision", "allow"), ("patient", "a"),
+            ("scope", "launch/patient"), ("scope", "patient/Observation.rs"), ("scope", "online_access")]).await;
+        let code = value(&back.sent_to().1, "code").unwrap_or_else(|| panic!("no code: {:?}", back.location));
+        let page = browser.get("/authorize/grants").await;
+        match ending {
+            "sign-out" => assert_eq!(browser.post("/authorize/logout", &[("form_token", &page.field("form_token"))]).await.status, 200),
+            _ => assert_eq!(browser.post("/authorize/login", &[("form_token", &page.field("form_token")), ("username", SMITH.0), ("password", SMITH.1)]).await.status, 303),
+        }
+        let (status, _, body) = exchange(&base, &code_fields(&code)).await;
+        let answer: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!((status, answer["error"].as_str()), (400, Some("invalid_grant")), "after a {ending}: {body}");
+        assert!(answer.get("access_token").is_none() && answer.get("refresh_token").is_none(), "{body}");
+    }
+    // An `offline_access` grant is of no session: its code is exchanged
+    // after a sign-out, as it is meant to outlast one.
+    let mut browser = Browser::new(&base);
+    let login = browser.get(&authorize_query("launch/patient patient/Observation.rs offline_access", &[])).await;
+    let consent = browser.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", SMITH.0), ("password", SMITH.1)]).await;
+    let back = browser.post("/authorize/consent", &[("form_token", &consent.field("form_token")), ("request", &consent.field("request")), ("decision", "allow"), ("patient", "a"),
+        ("scope", "launch/patient"), ("scope", "patient/Observation.rs"), ("scope", "offline_access")]).await;
+    let code = value(&back.sent_to().1, "code").unwrap_or_else(|| panic!("no code: {:?}", back.location));
+    let page = browser.get("/authorize/grants").await;
+    assert_eq!(browser.post("/authorize/logout", &[("form_token", &page.field("form_token"))]).await.status, 200);
+    let (status, _, body) = exchange(&base, &code_fields(&code)).await;
+    assert_eq!(status, 200, "{body}");
+}
