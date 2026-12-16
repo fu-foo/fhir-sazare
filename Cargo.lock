@@ -1503,6 +1503,7 @@ name = "sazare-authz"
 version = "0.33.0"
 dependencies = [
  "argon2",
+ "aws-lc-rs",
  "axum",
  "base64 0.22.1",
  "jsonwebtoken",

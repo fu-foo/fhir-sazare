@@ -9,14 +9,16 @@
 //! check of a request (`authorize`), the browser's session (`session`),
 //! login (`login`), the pages (`pages`), what may be granted of the scopes
 //! asked for (`scopes`), consent (`consent`), the authorization code
-//! with the token it is exchanged for (`code`), and the grants that outlive
-//! an access token with their refresh tokens (`grants`).
+//! with the token it is exchanged for (`code`), the grants that outlive
+//! an access token with their refresh tokens (`grants`), and the key that
+//! signs `id_token`s (`idkey`), which no route uses yet.
 
 pub mod authorize;
 pub mod code;
 pub mod consent;
 pub mod endpoint;
 pub mod grants;
+pub mod idkey;
 pub mod keys;
 pub mod login;
 pub mod pages;
