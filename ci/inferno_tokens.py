@@ -138,6 +138,37 @@ BACKEND_NO_REQUEST = {"smart_backend_services_token_tls_version", "smart_backend
                       "well_known_capabilities_stu2"}
 
 
+# For the conformance page of sazare.dev (ci/conformance_page.py): with
+# SAZARE_SMART_SUMMARY naming a file, each check that ends "Each as expected"
+# adds what it found there: the group, how many tests ended how, and the ones
+# listed as not passing with why. Written only by a check that passed, so
+# the page never shows a run that wasn't as expected.
+def note_for_the_page(kit, group, counts, not_passing=()):
+    import os
+    path = os.environ.get("SAZARE_SMART_SUMMARY")
+    if not path:
+        return
+    groups = json.load(open(path)) if os.path.exists(path) else []
+    groups = [g for g in groups if (g["kit"], g["group"]) != (kit, group)]
+    groups.append({"kit": kit, "group": group, "tests": dict(counts),
+                   "not_passing": [{"test": t, "result": r, "why": w} for t, r, w in not_passing]})
+    with open(path, "w") as f:
+        json.dump(groups, f, indent=1)
+
+
+SMART_KIT = "SMART App Launch kit, STU 2.2 suite"
+
+
+def us_core_kit(suite):
+    return f"US Core kit, {suite} with its SMART App Launch 2.0 option"
+# Why a test listed as not passing doesn't, in words for the page.
+WHY = {
+    "smart_openid_connect-smart_openid_fhir_user_claim":
+        "It reads the resource the fhirUser claim names with the launch's token, whose scopes are for Condition and "
+        "Observation alone: a 403. In sazare fhirUser says who the user is; reading that resource takes a scope for its type.",
+}
+
+
 def granular_scopes(kit, version):
     """The kit's own lists: GROUP1 and GROUP2 for this version."""
     src = open(f"{kit}/lib/us_core_test_kit/custom_groups/smart_scopes_constants.rb").read()
@@ -288,6 +319,7 @@ def check_backend(path):
         print(f"{len(wrong)} not as expected")
         sys.exit(2 if errors_only else 1)
     print("Each as expected.")
+    note_for_the_page(SMART_KIT, "Backend Services", counts)
 
 
 def prepare_standalone(url, client_id, scope, user, patient, out):
@@ -369,7 +401,7 @@ STANDALONE_NO_REQUEST = {
 }
 
 
-def check_listed(path, prefix, expected_of, no_request, title):
+def check_listed(path, prefix, expected_of, no_request, title, kit=SMART_KIT, group=None):
     """Each test of the results whose id begins with `prefix` ends as
     `expected_of` says, by the rest of its id; and each one listed is there
     once."""
@@ -414,11 +446,12 @@ def check_listed(path, prefix, expected_of, no_request, title):
         print(f"{len(wrong)} not as expected")
         sys.exit(2 if errors_only else 1)
     print("Each as expected.")
+    note_for_the_page(kit, group or title, counts, [(name, v[0], WHY.get(name, "")) for name, v in expected_of.items() if v != "pass"])
 
 
 def check_standalone(path):
     check_listed(path, f"{BACKEND_SUITE}-{STANDALONE_GROUP}-", STANDALONE, STANDALONE_NO_REQUEST,
-                 "SMART STU2.2 Standalone Launch group, Inferno as a public app")
+                 "SMART STU2.2 Standalone Launch group, Inferno as a public app", group="Standalone Launch")
 
 
 # The EHR launch (milestone A5). Inferno waits twice: for the launch (the
@@ -522,7 +555,7 @@ INTROSPECT_NO_REQUEST = {
 
 def check_introspect(path):
     check_listed(path, f"{BACKEND_SUITE}-{INTROSPECT_GROUP}-", INTROSPECT, INTROSPECT_NO_REQUEST,
-                 "SMART STU2.2 Token Introspection group, the caller an operator's key")
+                 "SMART STU2.2 Token Introspection group, the caller an operator's key", group="Token Introspection")
 
 
 EHR_GROUP = "smart_full_ehr_launch"
@@ -588,10 +621,11 @@ def ehr_of_us_core(suite):
 
 def check_ehr(path, suite=None):
     if suite is None:
-        return check_listed(path, f"{BACKEND_SUITE}-{EHR_GROUP}-", EHR, EHR_NO_REQUEST, "SMART STU2.2 EHR Launch group, Inferno as a public app")
+        return check_listed(path, f"{BACKEND_SUITE}-{EHR_GROUP}-", EHR, EHR_NO_REQUEST, "SMART STU2.2 EHR Launch group, Inferno as a public app",
+                            group="EHR Launch")
     expected, no_request = ehr_of_us_core(suite)
     check_listed(path, f"{suite}-{suite}_smart_app_launch_stu2-us_core_smart_ehr_launch_stu2-", expected, no_request,
-                 f"{suite}: EHR Launch (SMART App Launch 2.0)")
+                 f"{suite}: EHR Launch (SMART App Launch 2.0)", kit=us_core_kit(suite), group="EHR Launch")
 
 
 # What each test of a US Core Standalone Launch (SMART 2.0) must end as, by
@@ -780,6 +814,13 @@ def check(path, suite, asked_path):
         print(f"{len(wrong)} not as expected")
         sys.exit(2 if errors_only else 1)
     print("Each as expected.")
+    kit = us_core_kit(suite)
+    listed = [(f"{FHIR_USER_READ} (the launch of Granular Scopes {n})", "fail", WHY[FHIR_USER_READ]) for n in (1, 2)]
+    note_for_the_page(kit, "Standalone Launch, three times: for the FHIR API group, and for Granular Scopes 1 and 2",
+                      collections.Counter(t["result"] for t in launch_tests), listed)
+    note_for_the_page(kit, "US Core FHIR API, with the launch's token", collections.Counter(t["result"] for t in api))
+    for n, group in granular.items():
+        note_for_the_page(kit, f"Granular Scopes {n}, its FHIR API part with its launch's token", collections.Counter(t["result"] for t in group))
 
 
 def outputs(t):

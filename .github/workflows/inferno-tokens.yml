@@ -159,6 +159,10 @@ jobs:
       # asked of: this server's must not have it.
       - name: The requirements table's n/a rows, against this server's well-known document
         run: |
+          # For the conformance page on sazare.dev (ci/conformance_page.py):
+          # each check below that ends as expected adds its group here.
+          mkdir -p "$RUNNER_TEMP/conformance-smart"
+          echo "SAZARE_SMART_SUMMARY=$RUNNER_TEMP/conformance-smart/smart-groups.json" >> "$GITHUB_ENV"
           curl -sf "$URL/.well-known/smart-configuration" > "$RUNNER_TEMP/well-known.json"
           python3 -I ci/smart_requirements.py check --well-known "$RUNNER_TEMP/well-known.json"
 
@@ -443,7 +447,17 @@ jobs:
         run: |
           python3 -I ci/smart_requirements.py check --well-known "$RUNNER_TEMP/well-known.json" \
             --inferno "$RUNNER_TEMP/tokens/tokens_expected.json" --inferno "$RUNNER_TEMP/tokens/backend_expected.json" \
-            --inferno "$RUNNER_TEMP/tokens/standalone_expected.json"
+            --inferno "$RUNNER_TEMP/tokens/standalone_expected.json" \
+            --page "$RUNNER_TEMP/conformance-smart/smart-requirements.json"
+          # The page is of a run where every group was as expected: nine of them.
+          test "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$SAZARE_SMART_SUMMARY")" = 9
+
+      # Kept for the conformance page (pages.yml reads the last successful
+      # run on main): no token, key or request is in these two files.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conformance-smart
+          path: ${{ runner.temp }}/conformance-smart/
 
       - name: Logs
         if: always()

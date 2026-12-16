@@ -1,5 +1,6 @@
 # sazare.dev: the site in site/, and its conformance page generated from the
-# results of the last successful CI and Inferno runs on main
+# results of the last successful CI and Inferno runs on main (the Inferno runs
+# with tokens among them: the SMART App Launch groups)
 # (ci/conformance_page.py) — published on a change to the site, and each time
 # one of those runs succeeds on main.
 name: Pages
@@ -9,7 +10,7 @@ on:
     branches: [main]
     paths: ["site/**", "ci/conformance_page.py", ".github/workflows/pages.yml"]
   workflow_run:
-    workflows: ["CI", "Inferno US Core"]
+    workflows: ["CI", "Inferno US Core", "Inferno US Core (tokens, TLS)"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -41,7 +42,7 @@ jobs:
         run: |
           art="$RUNNER_TEMP/art"
           runs="{}"
-          for wf in "CI:ci" "Inferno US Core:inferno"; do
+          for wf in "CI:ci" "Inferno US Core:inferno" "Inferno US Core (tokens, TLS):smart"; do
             name="${wf%%:*}"; key="${wf##*:}"
             # The latest successful run on main that uploaded results (runs
             # from before the page have none).

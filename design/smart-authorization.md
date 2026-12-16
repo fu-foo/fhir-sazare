@@ -1104,6 +1104,13 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    says which users' `fhir_user` is not in the store (§12.19). Left: the SMART
    groups on sazare.dev's conformance page, which is generated from CI's results
    and doesn't read the tokens job's yet; then the release.
+3. sazare.dev. **Done:** the conformance page has a section for SMART App Launch,
+   made as the others are, from the results of the last run on main that was as
+   expected: each group of both kits with how many tests ended how, the tests
+   listed as not passing with why, and how the table's rows are answered. The
+   tokens job writes the two files (a group is written by the check that found it
+   as expected, so the page shows no run that wasn't), and no number of it is in
+   the README. The site's own pages are the maintainer's to word.
 
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
