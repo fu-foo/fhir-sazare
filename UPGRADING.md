@@ -48,6 +48,12 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Unreleased
+
+- **Nothing on disk changes from 0.33.2.**
+- **Clients with `patient/` scopes**: a transaction that names another patient by
+  the `fullUrl` of a `DELETE` entry is a 403 (CHANGELOG, Security).
+
 ### To 0.33.2
 
 - **Nothing on disk changes from 0.33.1.**

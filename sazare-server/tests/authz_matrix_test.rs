@@ -1541,4 +1541,56 @@ async fn a_patient_scoped_transaction_names_what_it_creates() {
         posted("urn:uuid:3f8fad5b-d9cb-469f-a165-70867728950e", json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": own, "performer": [{"reference": patient}]})),
     ]});
     assert_eq!(sent(c.post(base.to_string()), &p1, bundle, fhir).await.0, 403);
+
+    // The other ways entries name each other, each written. A PUT of the
+    // token's own, named by a POST; a create on a condition, new and found;
+    // two POSTs naming each other; and a batch, which stores `urn:uuid:` as
+    // written.
+    let observation_of = |id: Option<&str>, based_on: Option<&str>| {
+        let mut o = json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": own});
+        if let Some(id) = id { o["id"] = json!(id); }
+        if let Some(named) = based_on { o["hasMember"] = json!([{"reference": named}]); }
+        o
+    };
+    let (a, b) = ("urn:uuid:4f8fad5b-d9cb-469f-a165-70867728950e", "urn:uuid:5f8fad5b-d9cb-469f-a165-70867728950e");
+    let put = json!({"fullUrl": a, "resource": observation_of(Some("o-p1"), None), "request": {"method": "PUT", "url": "Observation/o-p1"}});
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [put, posted(b, report(a))]});
+    let (status, answer) = sent(c.post(base.to_string()), &p1, bundle, fhir).await;
+    assert_eq!(status, 200, "a PUT named by a POST: {answer}");
+    assert_eq!(found(&c, base, "DiagnosticReport?result=Observation/o-p1").await.len(), 1);
+    for round in ["new", "found"] {
+        let mut conditional = posted(a, json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": own, "identifier": [{"system": "http://x", "value": "once"}]}));
+        conditional["request"]["ifNoneExist"] = json!("identifier=http://x|once");
+        let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [conditional, posted(b, report(a))]});
+        let (status, answer) = sent(c.post(base.to_string()), &p1, bundle, fhir).await;
+        assert_eq!(status, 200, "a create on a condition ({round}) named by a POST: {answer}");
+    }
+    assert_eq!(found(&c, base, "Observation?identifier=http://x|once").await.len(), 1);
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [posted(a, observation_of(None, Some(b))), posted(b, observation_of(None, Some(a)))]});
+    let (status, answer) = sent(c.post(base.to_string()), &p1, bundle, fhir).await;
+    assert_eq!(status, 200, "two POSTs naming each other: {answer}");
+    let bundle = json!({"resourceType": "Bundle", "type": "batch", "entry": [posted(a, observation_of(None, None)), posted(b, report(a))]});
+    let (status, answer) = sent(c.post(base.to_string()), &p1, bundle, fhir).await;
+    let each: Vec<&str> = answer["entry"].as_array().unwrap().iter().map(|e| e["response"]["status"].as_str().unwrap_or("")).collect();
+    assert!(status == 200 && each.iter().all(|s| s.starts_with("201")), "a batch: {answer}");
+
+    // A fullUrl stands for a resource where the transaction will put one
+    // (a POST, a PUT), and nowhere else: `Patient/p2` as a DELETE's or a
+    // GET's fullUrl was judged as `Observation/new` and stored as written
+    // (0.33.2), in p2's compartment where the type has one for it.
+    let before = found(&c, base, "Appointment?actor=Patient/p2").await.len() + found(&c, base, "Observation?performer=Patient/p2").await.len();
+    let appointment = json!({"resourceType": "Appointment", "status": "booked", "participant": [{"actor": own, "status": "accepted"}, {"actor": {"reference": "Patient/p2"}, "status": "accepted"}]});
+    let performed = json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": own, "performer": [{"reference": "Patient/p2"}]});
+    for (method, url) in [("DELETE", "Observation/no-such-id"), ("DELETE", "Observation/o-p1"), ("GET", "Observation/o-p1")] {
+        for resource in [&appointment, &performed] {
+            let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
+                {"fullUrl": "Patient/p2", "request": {"method": method, "url": url}},
+                {"request": {"method": "POST", "url": resource["resourceType"]}, "resource": resource},
+            ]});
+            let (status, answer) = sent(c.post(base.to_string()), &p1, bundle, fhir).await;
+            assert_eq!(status, 403, "{method} {url} with the fullUrl Patient/p2, then {}: {answer}", resource["resourceType"]);
+        }
+    }
+    let after = found(&c, base, "Appointment?actor=Patient/p2").await.len() + found(&c, base, "Observation?performer=Patient/p2").await.len();
+    assert_eq!(before, after, "nothing names p2 that didn't");
 }
