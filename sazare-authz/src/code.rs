@@ -444,6 +444,9 @@ impl CodeExchange<'_> {
         let scope = access.scopes.join(" ");
         // The encounter of the launch, to a token that has a scope for it.
         let encounter = access.encounter.filter(|_| access.scopes.iter().any(|s| s == "launch" || s == "launch/encounter"));
+        // And the patient, to one whose scopes name a patient: a refresh
+        // for fewer scopes (a `user/` scope alone, say) is told of none.
+        let patient = access.patient.filter(|_| crate::scopes::needs_patient(access.scopes));
         let claims = Claims {
             iss: self.issuer,
             sub: access.user,
@@ -451,7 +454,7 @@ impl CodeExchange<'_> {
             scope: &scope,
             client_id: access.client_id,
             fhir_user: access.fhir_user,
-            patient: access.patient,
+            patient,
             encounter,
             grant: access.grant_id,
             jti: &random_id(),
@@ -460,7 +463,7 @@ impl CodeExchange<'_> {
         };
         let access_token = jsonwebtoken::encode(&Header::new(Algorithm::HS256), &claims, &EncodingKey::from_secret(self.secret.as_bytes())).ok()?;
         let mut body = json!({"access_token": access_token, "token_type": "Bearer", "expires_in": ttl, "scope": scope});
-        if let Some(patient) = access.patient {
+        if let Some(patient) = patient {
             body["patient"] = json!(patient);
         }
         if let Some(encounter) = encounter {

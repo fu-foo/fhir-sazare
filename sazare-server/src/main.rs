@@ -588,6 +588,18 @@ async fn serve(args: Vec<String>) {
             std::process::exit(1);
         }
     };
+    // An app's scope whose query the API doesn't evaluate, with the search
+    // parameters loaded: nothing could be done with it, so the start says so
+    // and stops, as it does for the rest of what an app is registered with.
+    if let Some(settings) = sazare_server::authorization::settings(&config) {
+        let problems = sazare_server::authorization::scopes_that_grant_nothing(settings, &search_param_registry);
+        if !problems.is_empty() {
+            for problem in &problems {
+                eprintln!("Configuration error: {problem}");
+            }
+            std::process::exit(1);
+        }
+    }
     // A user of the login page whose FHIR resource isn't in the store:
     // said, not refused (the resource may be loaded after the start).
     if let Some(settings) = sazare_server::authorization::settings(&config) {

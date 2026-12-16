@@ -126,6 +126,25 @@ pub fn users_not_in_the_store(settings: &AuthorizationSettings, exists: &dyn Fn(
         .collect()
 }
 
+/// The apps' listed scopes that would grant nothing with the search
+/// parameters this server has loaded (a query that names none of a type's
+/// token parameters, or more than one value): each as a line that stops the
+/// start. Their types and permissions were looked at when the configuration
+/// was read.
+pub fn scopes_that_grant_nothing(settings: &AuthorizationSettings, registry: &sazare_core::SearchParamRegistry) -> Vec<String> {
+    settings
+        .apps
+        .iter()
+        .enumerate()
+        .flat_map(|(i, app)| {
+            app.allowed_scopes.iter().filter_map(move |scope| {
+                let why = crate::auth::scope_grants_nothing(registry, scope)?;
+                Some(format!("auth.smart.authorization.apps[{i}] (`{}`): the scope `{scope}` would grant nothing: {why}", app.client_id))
+            })
+        })
+        .collect()
+}
+
 fn app_auth(setting: AppAuthentication) -> AppAuth {
     match setting {
         AppAuthentication::Public => AppAuth::Public,
@@ -244,27 +263,29 @@ fn apps(settings: &AuthorizationSettings) -> Vec<App<'_>> {
 fn offer_for(state: &AppState, settings: &AuthorizationSettings, request: &authorize::Request, user: &str) -> Option<(Offer, String, FhirUser)> {
     let app = settings.apps.iter().find(|a| a.client_id == request.client_id)?;
     let fhir_user = FhirUser::parse(&settings.users.iter().find(|u| u.username == user)?.fhir_user)?;
-    let offer = consent::offer(request, &app.allowed_scopes, &fhir_user, &patients(state, &fhir_user));
+    // A scope the API would give nothing for is not one to consent to: it
+    // is dropped as a scope this server doesn't know (the design, 5.2, 8).
+    let mut request = request.clone();
+    request.scopes.retain(|scope| crate::auth::scope_grants_nothing(&state.search_param_registry, scope).is_none());
+    let offer = consent::offer(&request, &app.allowed_scopes, &fhir_user, &patients(state, &fhir_user));
     Some((offer, app.name.clone(), fhir_user))
 }
 
 /// The patients of the store, with a name to show: a patient user's own, or
 /// for a practitioner user the first [`PATIENTS_OFFERED`] by id.
 fn patients(state: &AppState, user: &FhirUser) -> Vec<PatientChoice> {
-    let ids = match user {
-        FhirUser::Patient(own) => vec![own.clone()],
-        FhirUser::Practitioner(_) => {
-            let mut ids = state.store.list_ids("Patient").unwrap_or_default();
-            ids.truncate(PATIENTS_OFFERED);
-            ids
-        }
+    let named = |id: String, body: Option<Vec<u8>>| {
+        let resource = body.and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+        PatientChoice { name: resource.as_ref().and_then(patient_name), id }
     };
-    ids.into_iter()
-        .map(|id| {
-            let resource = state.store.get("Patient", &id).ok().flatten().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
-            PatientChoice { name: resource.as_ref().and_then(patient_name), id }
-        })
-        .collect()
+    match user {
+        FhirUser::Patient(own) => vec![named(own.clone(), state.store.get("Patient", own).ok().flatten())],
+        // One page of the type, by id: the first of them and no more is
+        // read, however many there are.
+        FhirUser::Practitioner(_) => {
+            state.store.list_page("Patient", "", PATIENTS_OFFERED).unwrap_or_default().into_iter().map(|(id, body)| named(id, Some(body))).collect()
+        }
+    }
 }
 
 /// A Patient's name as its first `name` gives it.

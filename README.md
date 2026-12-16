@@ -724,7 +724,10 @@ auth:
   There is no client secret (`symmetric`). A `redirect_uri` is `https`, or `http` on a loopback
   address. An app's `allowed_scopes` cover narrower scopes: listed `patient/*.rs`, it
   may be granted `patient/Observation.rs`, or that with a query; never a scope of another
-  context, another type, or with a permission the listed one lacks.
+  context, another type, or with a permission the listed one lacks. A scope the API
+  would give nothing for (a type that is no R4 type, a query it doesn't evaluate, a
+  write with a query) is not offered when asked for, and listed for an app it stops
+  the start.
 - **Users** are in the configuration file only, as Basic users are, and are not Basic
   users: the password opens the login page, never the API or the dashboard. Copy the
   hash `auth hash-password` prints (the lines it prints around it are a Basic user's).
