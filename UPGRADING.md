@@ -50,11 +50,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ### Unreleased
 
-- **Clients with `patient/` scopes**: a `canonical` (`questionnaire`,
-  `instantiatesCanonical`, `measure`) that names a Patient other than the token's is a
-  403 (CHANGELOG, Security); a transaction whose entries name each other, refused by
-  0.33.1, is written again.
-- **Nothing on disk changes from 0.33.1** for a server without the authorization
+- **Nothing on disk changes from 0.33.2** for a server without the authorization
   server (`auth.smart.authorization`), which is off unless its `enabled` line is
   written: a configuration without it starts and answers as before. **With it on, a
   new file appears in the data directory: `authz.sqlite`** (the grants that have a
@@ -75,6 +71,14 @@ into `data_dir`, delete every `search_index*` file — the index generations
   mine" now gets the versions that are. A token's scope with a query
   (`?category=…`) now reads a history too, of the versions its query matched (it was a
   403).
+
+### To 0.33.2
+
+- **Nothing on disk changes from 0.33.1.**
+- **Clients with `patient/` scopes**: a `canonical` (`questionnaire`,
+  `instantiatesCanonical`, `measure`) that names a Patient other than the token's is a
+  403 (CHANGELOG, Security); a transaction whose entries name each other, refused by
+  0.33.1, is written again.
 
 ### To 0.33.1
 
