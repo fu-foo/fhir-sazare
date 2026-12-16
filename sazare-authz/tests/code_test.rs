@@ -26,6 +26,7 @@ fn grant(patient: Option<&str>) -> Grant {
         fhir_user: "Practitioner/smith".into(),
         scopes: vec!["launch/patient".into(), "patient/Observation.rs".into(), "user/Practitioner.r".into()],
         patient: patient.map(str::to_string),
+        nonce: None,
         session: Some((session_mark("session-1"), 1_800_000_000 + 8 * 3600)),
     }
 }
@@ -72,6 +73,13 @@ async fn refreshed(exchange: &CodeExchange<'_>, req: &RefreshRequest, now: u64) 
     }
 }
 
+/// One key for the tests of this file (making one takes a moment).
+fn id_key() -> &'static sazare_authz::idkey::IdKey {
+    static KEY: std::sync::LazyLock<sazare_authz::idkey::IdKey> =
+        std::sync::LazyLock::new(|| sazare_authz::idkey::IdKey::from_pem(&sazare_authz::idkey::IdKey::generate().unwrap()).unwrap());
+    &KEY
+}
+
 /// No app here signs its requests: nothing an assertion could be of.
 fn no_asymmetric_apps() -> Assertions<'static> {
     let seen: &'static SeenAssertions = Box::leak(Box::new(SeenAssertions::started_at(0)));
@@ -90,6 +98,7 @@ fn exchange_with<'a>(codes: &'a Codes, grants: &'a Grants, ttl: Option<u64>) -> 
         codes,
         grants,
         offline_secs: OFFLINE_SECS,
+        id_key: id_key(),
     }
 }
 

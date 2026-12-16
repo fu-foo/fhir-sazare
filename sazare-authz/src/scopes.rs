@@ -66,12 +66,13 @@ fn in_order(letters: &str, all: &str) -> bool {
 
 /// The scopes that aren't of a resource and that this server grants today,
 /// when an app lists them: the patient to be picked for a standalone launch,
-/// and a refresh token (`offline_access`, or `online_access` for one that
-/// ends with the login session). `openid` and `fhirUser` (an `id_token`) and
-/// `launch` (an EHR launch) come with the milestones that make what they ask
-/// for; until then they are dropped as a scope this server doesn't know,
-/// listed for the app or not.
-pub const OTHER_SCOPES: &[&str] = &["launch/patient", "offline_access", "online_access"];
+/// a refresh token (`offline_access`, or `online_access` for one that ends
+/// with the login session), and who the user is (`openid`: an `id_token`;
+/// `fhirUser` with it: the user's FHIR resource named in that token).
+/// `launch` (an EHR launch) comes with the milestone that makes what it asks
+/// for; until then it is dropped as a scope this server doesn't know, listed
+/// for the app or not.
+pub const OTHER_SCOPES: &[&str] = &["launch/patient", "offline_access", "online_access", "openid", "fhirUser"];
 
 /// Whether an app that lists `listed` may be granted `asked`.
 ///

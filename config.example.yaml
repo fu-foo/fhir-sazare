@@ -45,8 +45,9 @@ auth:
   #         # A listed scope covers narrower ones (patient/Observation.rs,
   #         # or that with a ?query).
   #         # offline_access (or online_access): the app may be given a
-  #         # refresh token.
-  #         allowed_scopes: ["launch/patient", "patient/*.rs", "offline_access"]
+  #         # refresh token. openid: an id_token that says who signed in;
+  #         # fhirUser with it: the user's FHIR resource named there.
+  #         allowed_scopes: ["launch/patient", "patient/*.rs", "offline_access", "openid", "fhirUser"]
   #         # An app that can keep a private key signs its token requests:
   #         # auth: asymmetric, and its public keys (jwks_url, or jwks inline).
   #         # auth: asymmetric

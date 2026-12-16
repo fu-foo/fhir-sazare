@@ -90,6 +90,8 @@ pub fn describe(scope: &str) -> String {
         "launch/patient" => return "Know which patient is chosen".to_string(),
         "offline_access" => return "Keep this access when you are no longer here, until it ends or you end it".to_string(),
         "online_access" => return "Keep this access for as long as you stay signed in".to_string(),
+        "openid" => return "Know that it is you who signed in".to_string(),
+        "fhirUser" => return "Know which record in this system is yours as a user".to_string(),
         _ => {}
     }
     let Some(s) = parse(scope) else { return scope.to_string() };

@@ -843,6 +843,12 @@ impl ServerConfig {
         self.storage.data_dir.join(&self.storage.audit_db)
     }
 
+    /// The key the authorization server signs `id_token`s with. There only
+    /// once the authorization server has been on.
+    pub fn authz_key_path(&self) -> PathBuf {
+        self.storage.data_dir.join(sazare_authz::idkey::FILE)
+    }
+
     /// The authorization server's file: the grants that have a refresh
     /// token. There only once the authorization server has been on.
     pub fn authz_db_path(&self) -> PathBuf {
@@ -957,15 +963,15 @@ fn authorization_problem(config: &mut ServerConfig) -> Option<String> {
             }
         }
         for scope in &app.allowed_scopes {
-            let known_later = ["openid", "fhirUser", "launch", "launch/encounter", "profile"];
+            let known_later = ["launch", "launch/encounter", "profile"];
             if sazare_authz::scopes::parse(scope).is_some() || sazare_authz::scopes::OTHER_SCOPES.contains(&scope.as_str()) {
                 continue;
             }
             if known_later.contains(&scope.as_str()) {
                 // Listed and not granted: said, not dropped unseen.
                 config.notes.push(format!(
-                    "{here} (`{}`) lists the scope `{scope}`, which this version doesn't grant yet (no id_token \
-                     or EHR launch): an app that asks for it gets its other scopes",
+                    "{here} (`{}`) lists the scope `{scope}`, which this version doesn't grant yet (no EHR \
+                     launch, and nothing an id_token would say of a profile): an app that asks for it gets its other scopes",
                     app.client_id
                 ));
                 continue;
@@ -1516,10 +1522,11 @@ mod jwt_key_tests {
 
         // Loopback http is a local app's; and what is listed and not
         // granted yet is said, not dropped unseen.
-        let local = app("growth", "[\"http://127.0.0.1:4000/cb\", \"http://localhost/cb\", \"http://[::1]:9/cb\"]", "[\"openid\", \"fhirUser\", \"offline_access\", \"online_access\", \"launch\", \"patient/*.rs\"]");
+        let local = app("growth", "[\"http://127.0.0.1:4000/cb\", \"http://localhost/cb\", \"http://[::1]:9/cb\"]", "[\"openid\", \"fhirUser\", \"offline_access\", \"online_access\", \"launch\", \"launch/encounter\", \"profile\", \"patient/*.rs\"]");
         let c = load(config("", jwt, on, &local, &good_user)).unwrap();
-        // (`offline_access` and `online_access` are granted: nothing to say.)
-        for scope in ["openid", "fhirUser", "launch"] {
+        // (`openid`, `fhirUser`, `offline_access` and `online_access` are
+        // granted: nothing to say.)
+        for scope in ["launch", "launch/encounter", "profile"] {
             assert!(c.notes.iter().any(|n| n.contains(&format!("`{scope}`")) && n.contains("doesn't grant yet")), "{scope}: {:?}", c.notes);
         }
         assert_eq!(c.notes.len(), 3, "{:?}", c.notes);

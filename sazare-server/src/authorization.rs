@@ -20,6 +20,7 @@ use axum::{
 use sazare_authz::authorize::{self, App, Refusal};
 use sazare_authz::code::{code_location, AppAuth, CodeExchange, CodeRequest, Codes, Exchanged, Grant, RefreshRequest, Refreshed};
 use sazare_authz::grants::{self, Grants};
+use sazare_authz::idkey::IdKey;
 use sazare_authz::consent::{self, Decision, Offer, PatientChoice};
 use sazare_authz::login::{Logins, Outcome, User};
 use sazare_authz::scopes::FhirUser;
@@ -31,19 +32,24 @@ use crate::AppState;
 
 /// What the authorization server remembers. Sessions, the lockout and codes
 /// are in memory, so a restart ends every one; the grants that have a
-/// refresh token are in a file of the data directory (`authz.sqlite`).
+/// refresh token are in a file of the data directory (`authz.sqlite`), and
+/// the key that signs `id_token`s in another (`authz-key.pem`).
 pub struct Authorization {
     sessions: Sessions,
     logins: Logins,
     codes: Codes,
     grants: Grants,
+    /// The key of the data directory; none for a server built without a
+    /// start (`Default`).
+    id_key: Option<IdKey>,
 }
 
-/// With the grants in memory: for a server with the authorization server
-/// off (nothing is ever kept), and for tests.
+/// With the grants in memory and a key of the process's own: for a server
+/// with the authorization server off (nothing is ever kept or signed), and
+/// for tests.
 impl Default for Authorization {
     fn default() -> Self {
-        Self { sessions: Sessions::default(), logins: Logins::default(), codes: Codes::default(), grants: Grants::in_memory() }
+        Self { sessions: Sessions::default(), logins: Logins::default(), codes: Codes::default(), grants: Grants::in_memory(), id_key: None }
     }
 }
 
@@ -71,7 +77,19 @@ impl Authorization {
         for id in &started.app_gone {
             tracing::warn!(grant = %id, "Audit: grant revoked at start: its app is no longer configured, or authenticates another way");
         }
-        Ok(Self { grants, ..Self::default() })
+        // The key that signs id_tokens: the data directory's, made at the
+        // first start that finds none.
+        let id_key = IdKey::open(&config.authz_key_path())?;
+        Ok(Self { grants, id_key: Some(id_key), ..Self::default() })
+    }
+
+    /// The key `id_token`s are signed with.
+    pub fn id_key(&self) -> &IdKey {
+        // Without a start there is no file: one key for the process, made
+        // when first asked for (a test's server).
+        static OF_THE_PROCESS: std::sync::LazyLock<IdKey> =
+            std::sync::LazyLock::new(|| IdKey::generate().and_then(|pem| IdKey::from_pem(&pem)).expect("an RSA key can be made"));
+        self.id_key.as_ref().unwrap_or(&OF_THE_PROCESS)
     }
 }
 
@@ -450,6 +468,7 @@ pub async fn consent(State(state): State<Arc<AppState>>, headers: HeaderMap, bod
                 fhir_user,
                 scopes,
                 patient,
+                nonce: request.nonce.clone(),
                 session: Some((grants::session_mark(&id), view.ends)),
             };
             tracing::info!(
@@ -597,6 +616,62 @@ pub async fn revoke(State(state): State<Arc<AppState>>, ConnectInfo(addr): Conne
     response
 }
 
+/// `GET /jwks`: the public half of the key that signs `id_token`s, as a JWK
+/// Set (bare keys, as SMART's sso-openid-connect asks).
+pub async fn jwks(State(state): State<Arc<AppState>>) -> Response {
+    if settings(&state.config).is_none() {
+        return not_here();
+    }
+    // Five minutes: a key put back from a backup is seen soon after.
+    ([(header::CACHE_CONTROL, "max-age=300")], axum::Json(state.authorization.id_key().jwks())).into_response()
+}
+
+/// The issuer's URL without a slash at its end: what the endpoints are
+/// written after.
+fn issuer_base(config: &ServerConfig) -> Option<&str> {
+    settings(config)?;
+    Some(config.auth.jwt.as_ref()?.issuer.as_deref()?.trim_end_matches('/'))
+}
+
+/// `<issuer>/jwks`. `None` when off.
+pub fn jwks_uri(config: &ServerConfig) -> Option<String> {
+    Some(format!("{}/jwks", issuer_base(config)?))
+}
+
+/// `GET /.well-known/openid-configuration` (OpenID Connect Discovery): what
+/// an app checks an `id_token` with. `issuer` is `auth.jwt.issuer` as it is
+/// written, which is the `iss` of every `id_token`.
+pub async fn openid_configuration(State(state): State<Arc<AppState>>) -> Response {
+    let config = &state.config;
+    let (Some(settings), Some(base), Some(issuer)) = (settings(config), issuer_base(config), config.auth.jwt.as_ref().and_then(|j| j.issuer.as_deref())) else {
+        return not_here();
+    };
+    let mut scopes: Vec<&str> = settings
+        .apps
+        .iter()
+        .flat_map(|a| a.allowed_scopes.iter().map(String::as_str))
+        .filter(|s| sazare_authz::scopes::parse(s).is_some() || sazare_authz::scopes::OTHER_SCOPES.contains(s))
+        .collect();
+    scopes.sort_unstable();
+    scopes.dedup();
+    let token_endpoint = crate::smart::token_endpoint(config).unwrap_or_else(|| format!("{base}/token"));
+    axum::Json(serde_json::json!({
+        "issuer": issuer,
+        "authorization_endpoint": format!("{base}/authorize"),
+        "token_endpoint": token_endpoint,
+        "jwks_uri": format!("{base}/jwks"),
+        "response_types_supported": ["code"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "subject_types_supported": ["public"],
+        "id_token_signing_alg_values_supported": ["RS256"],
+        "code_challenge_methods_supported": ["S256"],
+        "token_endpoint_auth_methods_supported": ["private_key_jwt", "none"],
+        "scopes_supported": scopes,
+        "claims_supported": ["iss", "sub", "aud", "exp", "iat", "nonce", "fhirUser"],
+    }))
+    .into_response()
+}
+
 /// `GET /authorize/style.css`.
 pub async fn style(State(state): State<Arc<AppState>>) -> Response {
     if settings(&state.config).is_none() {
@@ -653,6 +728,7 @@ async fn with_exchange(
         codes: &state.authorization.codes,
         grants: &state.authorization.grants,
         offline_secs,
+        id_key: state.authorization.id_key(),
     };
     let app = match exchange.app(field("client_id").as_deref(), field("client_assertion_type").as_deref(), field("client_assertion").as_deref()).await {
         Ok(app) => app,

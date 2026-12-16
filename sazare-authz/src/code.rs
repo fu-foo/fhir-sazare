@@ -45,6 +45,8 @@ pub struct Grant {
     pub scopes: Vec<String>,
     /// The patient in context, when the grant names one.
     pub patient: Option<String>,
+    /// The request's `nonce`, given back in the `id_token`.
+    pub nonce: Option<String>,
     /// The login session the consent was given in: its mark
     /// (`grants::session_mark`) and its last moment. An `online_access`
     /// grant ends with it.
@@ -219,6 +221,8 @@ pub struct CodeExchange<'a> {
     /// How long an `offline_access` grant lives after its consent
     /// (`refresh_token_days`), in seconds.
     pub offline_secs: u64,
+    /// The key an `id_token` is signed with.
+    pub id_key: &'a crate::idkey::IdKey,
 }
 
 /// What the exchange came to, beside the answer: for the audit log, and to
@@ -341,7 +345,28 @@ impl CodeExchange<'_> {
             patient: grant.patient.as_deref(),
             grant_id: &grant.id,
         };
-        match self.answer(&access, refresh_token.as_deref(), now) {
+        // Who signed in, for an app granted `openid`: a token of its own,
+        // signed with the RSA key and made out to the app, never to this
+        // server (so it is no access token), with the user's FHIR resource
+        // when `fhirUser` was granted too.
+        let id_token = match grant.scopes.iter().any(|s| s == "openid") {
+            false => None,
+            true => {
+                let ttl = self.token_ttl_secs.unwrap_or(crate::token::TOKEN_LIFE_DEFAULT).min(crate::token::TOKEN_LIFE_MAX);
+                let mut claims = json!({"iss": self.issuer, "sub": grant.user, "aud": grant.client_id, "iat": now, "exp": now + ttl});
+                if let Some(nonce) = &grant.nonce {
+                    claims["nonce"] = json!(nonce);
+                }
+                if grant.scopes.iter().any(|s| s == "fhirUser") {
+                    claims["fhirUser"] = json!(format!("{}/{}", self.audience.trim_end_matches('/'), grant.fhir_user));
+                }
+                match self.id_key.sign(&claims) {
+                    Some(token) => Some(token),
+                    None => return refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the id_token could not be signed"),
+                }
+            }
+        };
+        match self.answer(&access, refresh_token.as_deref(), id_token.as_deref(), now) {
             Some(response) => (response, Exchanged::Issued(grant)),
             None => refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the token could not be signed"),
         }
@@ -373,7 +398,8 @@ impl CodeExchange<'_> {
             patient: grant.patient.as_deref(),
             grant_id: &grant.id,
         };
-        match self.answer(&access, Some(&refresh_token), now) {
+        // No `id_token` at a refresh: nobody signed in again.
+        match self.answer(&access, Some(&refresh_token), None, now) {
             Some(response) => (response, Refreshed::Issued { grant_id: grant.id, user: grant.user, client_id: grant.client_id }),
             None => refused(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the token could not be signed"),
         }
@@ -403,7 +429,7 @@ impl CodeExchange<'_> {
     /// The token response: an access token signed here, what it carries
     /// said beside it, and the refresh token when there is one. `None` when
     /// the token can't be signed.
-    fn answer(&self, access: &Access<'_>, refresh_token: Option<&str>, now: u64) -> Option<Response> {
+    fn answer(&self, access: &Access<'_>, refresh_token: Option<&str>, id_token: Option<&str>, now: u64) -> Option<Response> {
         let ttl = self.token_ttl_secs.unwrap_or(crate::token::TOKEN_LIFE_DEFAULT).min(crate::token::TOKEN_LIFE_MAX);
         let scope = access.scopes.join(" ");
         let claims = Claims {
@@ -426,6 +452,9 @@ impl CodeExchange<'_> {
         }
         if let Some(refresh_token) = refresh_token {
             body["refresh_token"] = json!(refresh_token);
+        }
+        if let Some(id_token) = id_token {
+            body["id_token"] = json!(id_token);
         }
         Some(no_store(Json(body).into_response()))
     }
@@ -467,6 +496,7 @@ mod tests {
             fhir_user: "Patient/amy".into(),
             scopes: vec!["launch/patient".into(), "patient/Observation.rs".into()],
             patient: Some("amy".into()),
+            nonce: None,
             session: None,
         }
     }

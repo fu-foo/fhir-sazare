@@ -111,8 +111,9 @@ fn the_rule_case_by_case() {
         ("launch/patient", "launch/encounter", false),
         ("launch", "launch/patient", false),
         ("patient/*.rs", "launch/patient", false),
-        ("openid", "openid", false),
-        ("fhirUser", "fhirUser", false),
+        ("openid", "openid", true),
+        ("fhirUser", "fhirUser", true),
+        ("openid", "fhirUser", false),
         ("offline_access", "offline_access", true),
         ("online_access", "online_access", true),
         ("offline_access", "online_access", false),
@@ -121,7 +122,7 @@ fn the_rule_case_by_case() {
     ] {
         assert_eq!(covers(listed, asked), want, "listed `{listed}`, asked `{asked}`");
     }
-    assert_eq!(OTHER_SCOPES, ["launch/patient", "offline_access", "online_access"], "a scope added here is one this server grants: with what it asks for");
+    assert_eq!(OTHER_SCOPES, ["launch/patient", "offline_access", "online_access", "openid", "fhirUser"], "a scope added here is one this server grants: with what it asks for");
 }
 
 #[test]
@@ -154,7 +155,7 @@ fn an_app_gets_of_what_it_asks_what_its_list_covers() {
     ]);
     assert_eq!(
         cut_to_app(&asked, &allowed),
-        ["launch/patient", "offline_access", "patient/Observation.rs", "patient/Condition.rs?category=a", "patient/Patient.read", "user/Practitioner.r", "patient/*.rs"]
+        ["launch/patient", "openid", "offline_access", "patient/Observation.rs", "patient/Condition.rs?category=a", "patient/Patient.read", "user/Practitioner.r", "patient/*.rs"]
     );
     // An app with nothing listed is granted nothing, and nothing asked is nothing granted.
     assert_eq!(cut_to_app(&asked, &[]), Vec::<String>::new());
@@ -179,7 +180,7 @@ fn the_user_s_kind_caps_the_grant() {
     // nothing of `user/` (in sazare it reaches every patient) or `system/`.
     assert_eq!(
         cut_to_user(&may_have, &patient),
-        ["launch/patient", "patient/Observation.rs", "patient/Observation.r", "patient/Observation.read", "patient/Condition.rs?category=a", "patient/*.rs"]
+        ["launch/patient", "patient/Observation.rs", "patient/Observation.r", "patient/Observation.read", "patient/Condition.rs?category=a", "patient/*.rs", "openid"]
     );
     // A practitioner user: `patient/` and `user/` scopes. Never `system/`.
     assert_eq!(
@@ -187,7 +188,7 @@ fn the_user_s_kind_caps_the_grant() {
         ["launch/patient",
          "patient/Observation.rs", "patient/Observation.r", "patient/Observation.read", "patient/Condition.rs?category=a",
          "patient/Observation.cruds", "patient/Observation.write", "patient/Observation.*", "patient/Observation.cu", "patient/*.rs",
-         "user/Observation.rs", "user/*.*", "user/Observation.rs?category=a"]
+         "user/Observation.rs", "user/*.*", "user/Observation.rs?category=a", "openid"]
     );
     // Over every shape: nobody is granted a system scope, and a patient user
     // nothing but `patient/` scopes without `c`, `u` or `d`.

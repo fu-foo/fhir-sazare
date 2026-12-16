@@ -640,6 +640,7 @@ pub async fn auth_middleware(
     if path == "/health" || path == "/metadata" || path == "/$apps"
         || path == "/token"
         || path == "/revoke"
+        || path == "/jwks"
         || path == "/authorize" || path.starts_with("/authorize/")
         || path == "/favicon.svg" || path == "/favicon.ico"
         || path.starts_with("/.well-known/")

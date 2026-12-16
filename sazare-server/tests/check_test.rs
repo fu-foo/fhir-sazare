@@ -197,6 +197,7 @@ fn nothing_private_is_written_under_apps_dir() {
         fhir_user: "Practitioner/smith".into(),
         scopes: vec!["offline_access".into()],
         patient: None,
+        nonce: None,
         session: None,
     };
     let token = {
@@ -205,6 +206,22 @@ fn nothing_private_is_written_under_apps_dir() {
     };
     let (code, err) = run(&["backup", dir.path().join("bk2").to_str().unwrap()], None);
     assert_eq!(code, Some(0), "{err}");
+    assert!(!dir.path().join("bk2/authz-key.pem").exists(), "no key in the data directory, none in the backup");
+    // The key id_tokens are signed with: copied as it is, for its owner
+    // alone, and never over one that is there.
+    let key = sazare_authz::idkey::IdKey::open(&dir.path().join("data/authz-key.pem")).unwrap();
+    let (code, err) = run(&["backup", dir.path().join("bk3").to_str().unwrap()], None);
+    assert_eq!(code, Some(0), "{err}");
+    let copied = dir.path().join("bk3/authz-key.pem");
+    assert_eq!(std::fs::read(&copied).unwrap(), std::fs::read(dir.path().join("data/authz-key.pem")).unwrap());
+    assert_eq!(sazare_authz::idkey::IdKey::open(&copied).unwrap().kid(), key.kid());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&copied).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let (code, err) = run(&["backup", dir.path().join("bk3").to_str().unwrap()], None);
+    assert_eq!(code, Some(1), "a second backup into the same directory: {err}");
     let copy = sazare_authz::grants::Grants::open(&dir.path().join("bk2/authz.sqlite")).unwrap();
     assert!(matches!(copy.refresh(&token, "app", "public", None, 1_800_000_001).unwrap(), sazare_authz::grants::Refresh::Rotated { .. }));
 

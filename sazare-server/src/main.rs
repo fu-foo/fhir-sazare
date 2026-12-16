@@ -942,7 +942,9 @@ async fn shutdown_signal(stop_requested: Arc<tokio::sync::Notify>) {
     }
 }
 
-/// Back up the databases that hold data — resources and audit — into `dir`
+/// Back up the databases that hold data — resources and audit, and the
+/// authorization server's grants and its signing key where it has been on —
+/// into `dir`
 /// (created if missing; existing backup files are never overwritten). The
 /// search index is left out: derived, rebuilt from the resources on restore
 /// (6 GB at 10M resources). Returns the process exit code.
@@ -998,6 +1000,36 @@ fn run_backup(config: &ServerConfig, dir: &std::path::Path) -> i32 {
             Ok(()) => println!("{} -> {}", src.display(), dest.display()),
             Err(e) => {
                 eprintln!("Backup of {} failed: {e}", src.display());
+                return 1;
+            }
+        }
+    }
+    // The key id_tokens are signed with, where the authorization server has
+    // been on: with it a restored server signs with the key apps already
+    // have. It is a secret: the copy is for its owner alone, as the key is.
+    let key = config.authz_key_path();
+    if key.exists()
+        && let Some(name) = key.file_name()
+    {
+        let dest = dir.join(name);
+        if dest.exists() {
+            eprintln!("Refusing to overwrite existing {}", dest.display());
+            return 1;
+        }
+        let copied = std::fs::read(&key).and_then(|bytes| {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            use std::io::Write;
+            let mut file = options.open(&dest)?;
+            file.write_all(&bytes)?;
+            file.sync_all()
+        });
+        match copied {
+            Ok(()) => println!("{} -> {}", key.display(), dest.display()),
+            Err(e) => {
+                eprintln!("Backup of {} failed: {e}", key.display());
                 return 1;
             }
         }

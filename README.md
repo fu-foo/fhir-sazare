@@ -144,7 +144,7 @@ Know these before you rely on sazare:
 - **Auth:** API keys, Basic, JWT (HS256/RS256/JWKS) with SMART v1 and v2 scopes, SMART
   Backend Services. A built-in authorization server for user login is being built
   (Authorization, below): today a standalone launch by a public app or one that signs
-  its token requests, with refresh tokens, and no `id_token` or EHR launch yet; for more, use an external IdP. SMART v2 granular scopes (`?category=...`) narrow what is read and found
+  its token requests, with refresh tokens and an `id_token`, and no EHR launch yet; for more, use an external IdP. SMART v2 granular scopes (`?category=...`) narrow what is read and found
   (US Core's, for Condition and Observation); they don't write.
 
 ---
@@ -485,7 +485,7 @@ profile is validated against that one only.
 ## Authorization
 
 With `auth.enabled`, every request needs credentials (401 without), except `/health`,
-`/metadata`, `/.well-known/smart-configuration`, `/token`, `/revoke`, `/authorize` and its forms
+`/metadata`, `/.well-known/smart-configuration`, `/token`, `/revoke`, `/jwks`, `/authorize` and its forms
 (the authorization server's pages, below; 404 when it is off), `/$apps`, the favicon and
 static apps. A JWT is verified against `auth.jwt` (its signature, `exp` and `nbf` with 60
 seconds' leeway for clock skew, `iss`,
@@ -642,8 +642,7 @@ app sends the user to `<issuer>/authorize`, the user logs in and says what the a
 do, and the app exchanges the code it gets back for an access token at `/token`. Off by
 default, and without that line no route of it exists (404). **What is built today is a
 standalone launch, by a public app or one that signs its token requests, with refresh
-tokens**: no `id_token` (`openid`, `fhirUser`), no EHR launch (`launch`), no app with a
-client secret. An app that asks for those scopes gets its other scopes; a scope listed for an app
+tokens and an `id_token`**: no EHR launch (`launch`), no app with a client secret. An app that asks for those scopes gets its other scopes; a scope listed for an app
 and not granted yet is said at start. The requirements this is built to are
 `ci/smart_requirements.tsv`, most of them still planned; the README makes no claim of
 SMART App Launch conformance until they are met.
@@ -701,6 +700,26 @@ auth:
 - **A code** lives 60 seconds and is used once; shown a second time it gets nothing.
   **An access token** lives `auth.smart.token_ttl_secs` (300 by default) and can't be
   taken back before it expires.
+- **An `id_token`** (OpenID Connect) comes with the access token when `openid` was
+  granted: a JWT signed RS256 that says who signed in (`sub`, the user's name here),
+  for which app (`aud`, the `client_id`), by this server (`iss`, `auth.jwt.issuer`),
+  with the request's `nonce` when it had one, and with `fhirUser`, the URL of the
+  user's Patient or Practitioner on this server, when `fhirUser` was granted too. It
+  lives as long as the access token; a refresh gives no new one. An app verifies it
+  with the keys at `<issuer>/jwks`, which `<issuer>/.well-known/openid-configuration`
+  and the SMART document (`issuer`, `jwks_uri`) name. `fhirUser` says who the user
+  is; it doesn't let the app read that resource, which takes a scope for its type
+  (`patient/Practitioner.rs`, or `user/Practitioner.rs`).
+  - The key is an RSA key of this server's own, **`authz-key.pem` in the data
+    directory**, made at the first start with the authorization server on (2048
+    bits, for its owner alone). It signs `id_token`s and nothing else: an access
+    token is signed with `auth.jwt.secret`, so neither stands in for the other. To
+    use a key of your own, put it there before the first start (PKCS#8 PEM, RSA,
+    2048 bits at least); a file that is there is never written over.
+  - `sazare-server backup` copies the key. **With it a backup is a secret**, as the
+    data directory is: whoever has the key can sign an `id_token` an app will take
+    for this server's. Without it a restored server makes a new key, and apps that
+    kept the old one refuse its `id_token`s until they fetch `/jwks` again.
 - **A refresh token** comes with the access token when the app asked for
   `offline_access` or `online_access`, the scope is in its `allowed_scopes`, and the
   user left it ticked at consent. The app gets the next access token with it at `/token`
@@ -1248,8 +1267,10 @@ scrape_configs:
 ### Backup and restore
 
 `sazare-server backup <dir>` writes a consistent copy of the databases that hold data —
-`resources.sqlite` and `audit.sqlite`, and `authz.sqlite` where the authorization server
-has been on (its grants and refresh tokens, hashed) — into `<dir>` and exits (the search index is
+`resources.sqlite` and `audit.sqlite`, and where the authorization server has been on,
+`authz.sqlite` (its grants and refresh tokens, hashed) and `authz-key.pem` (the private
+key `id_token`s are signed with: with it, keep the backup as you keep the data directory)
+— into `<dir>` and exits (the search index is
 derived and rebuilt on restore, so it isn't copied). It is safe to run while the server is serving the same `data_dir`
 (it uses SQLite `VACUUM INTO`, so the copy includes not-yet-checkpointed WAL
 data and never tears). Existing files in `<dir>` are never overwritten.
@@ -1259,7 +1280,7 @@ sazare-server backup backups/$(date +%Y%m%d-%H%M%S) --config config.yaml
 ```
 
 To restore, stop the server and copy `resources.sqlite` and `audit.sqlite` (and
-`authz.sqlite`, if the backup has one)
+`authz.sqlite` and `authz-key.pem`, if the backup has them)
 back into `data_dir`, and delete the old `search_index*` files: they are derived data, and the server rebuilds them
 from the resources on startup, so the index is guaranteed to match the restored resources even if the backup was
 taken mid-write. The server answers at once and rebuilds the index in the background; searches are

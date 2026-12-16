@@ -260,12 +260,12 @@ async fn a_standalone_launch_ends_in_a_token_for_the_patient_picked() {
     let session_after = browser.cookie.clone().unwrap();
     assert_ne!(session_after, session_before, "a new session id at login");
     assert!(consent.body.contains("<h1>Growth Chart asks for access</h1>") && consent.body.contains("Signed in as drsmith."), "{}", consent.body);
-    // Offered: what the app may have and a practitioner may grant. Not
-    // `openid` (no id_token yet) and not a system scope.
-    for offered in ["launch/patient", "patient/Observation.rs", "user/Practitioner.rs"] {
+    // Offered: what the app may have and a practitioner may grant. Not a
+    // system scope, and not `fhirUser`, which the app doesn't list.
+    for offered in ["launch/patient", "patient/Observation.rs", "user/Practitioner.rs", "openid"] {
         assert!(consent.body.contains(&format!("name=\"scope\" value=\"{offered}\"")), "{offered}: {}", consent.body);
     }
-    assert!(!consent.body.contains("openid") && !consent.body.contains("system/"), "{}", consent.body);
+    assert!(!consent.body.contains("fhirUser") && !consent.body.contains("system/"), "{}", consent.body);
     // The patients of the store, by name, escaped.
     assert!(consent.body.contains("value=\"a\"> Amy Shaw (a)") && consent.body.contains("value=\"b\"> Bob &lt;Lee&gt; (b)"), "{}", consent.body);
     // The consent page's forms may end at the app's origin, and only there.
@@ -520,12 +520,12 @@ async fn discovery_and_the_routes_follow_the_switch() {
     assert_eq!(list(&d, "code_challenge_methods_supported"), ["S256"]);
     assert_eq!(
         list(&d, "capabilities"),
-        ["launch-standalone", "client-public", "client-confidential-asymmetric", "context-standalone-patient",
+        ["launch-standalone", "client-public", "client-confidential-asymmetric", "sso-openid-connect", "context-standalone-patient",
          "permission-patient", "permission-user", "permission-offline", "permission-online", "permission-v1", "permission-v2",
          "authorize-post"]
     );
-    // What an app may be granted, less what isn't granted yet (`openid`).
-    assert_eq!(list(&d, "scopes_supported"), ["launch/patient", "patient/*.rs", "user/Practitioner.rs"]);
+    // What an app may be granted.
+    assert_eq!(list(&d, "scopes_supported"), ["launch/patient", "openid", "patient/*.rs", "user/Practitioner.rs"]);
 
     let d = document(off.clone()).await;
     assert!(d.get("authorization_endpoint").is_none() && d.get("code_challenge_methods_supported").is_none(), "{d}");
@@ -558,7 +558,7 @@ const RS384_JWK: &str = r#"{"kty":"RSA","alg":"RS384","use":"sig","kid":"rs384-1
 /// whole strings).
 fn wide_settings() -> String {
     let system: Vec<String> = us_core_types().into_iter().map(|(_, t)| format!("system/{t}.rs")).collect();
-    settings(true).replace("\"user/Practitioner.rs\", \"openid\"", "\"user/*.rs\", \"offline_access\", \"online_access\"")
+    settings(true).replace("\"user/Practitioner.rs\", \"openid\"", "\"user/*.rs\", \"offline_access\", \"online_access\", \"openid\", \"fhirUser\"")
         + &format!(
             "    backend_clients:\n      - client_id: backend\n        jwks: {{\"keys\": [{RS384_JWK}]}}\n        allowed_scopes: {}\n",
             json!(system)
@@ -956,12 +956,12 @@ async fn discovery_lists_the_standalone_capability_sets() {
     assert_eq!(listed(&document, "grant_types_supported"), ["authorization_code", "client_credentials", "refresh_token"]);
     assert_eq!(listed(&document, "code_challenge_methods_supported"), ["S256"]);
     assert!(!capabilities.is_empty());
-    // And nothing of what isn't built: `issuer` and `jwks_uri` are required
-    // with `sso-openid-connect`, which isn't listed.
-    for not_yet in ["sso-openid-connect", "launch-ehr", "client-confidential-symmetric", "context-ehr-patient"] {
+    // And nothing of what isn't built.
+    for not_yet in ["launch-ehr", "client-confidential-symmetric", "context-ehr-patient"] {
         assert!(!has(not_yet), "{not_yet}");
     }
-    assert!(document.get("issuer").is_none() && document.get("jwks_uri").is_none(), "{document}");
+    // `issuer` and `jwks_uri` are required with `sso-openid-connect`.
+    assert!(has("sso-openid-connect") && document["issuer"] == ISSUER && document["jwks_uri"] == format!("{ISSUER}/jwks"), "{document}");
 }
 
 /// US Core's required scopes, read from the table's own rows (133 to 155:
@@ -1587,4 +1587,218 @@ async fn the_ways_to_end_a_grant_follow_the_switch() {
         assert_eq!(resp.status(), 404, "{path}");
     }
     assert!(well_known(&base).await.get("revocation_endpoint").is_none());
+}
+
+/// The public keys at `jwks_uri`, as the document that names it says.
+async fn published_keys(base: &str) -> jsonwebtoken::jwk::JwkSet {
+    reqwest::get(format!("{base}/jwks")).await.unwrap().json().await.unwrap()
+}
+
+/// An `id_token` checked as an app checks one: RS256, by the key of its
+/// `kid` among the published ones, for this issuer and this app.
+fn id_claims(id_token: &str, keys: &jsonwebtoken::jwk::JwkSet, client_id: &str) -> Result<Value, jsonwebtoken::errors::Error> {
+    let header = jsonwebtoken::decode_header(id_token)?;
+    assert_eq!(header.alg, jsonwebtoken::Algorithm::RS256);
+    let key = keys.find(header.kid.as_deref().expect("a kid")).expect("the key the token names is published");
+    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
+    validation.set_issuer(&[ISSUER]);
+    validation.set_audience(&[client_id]);
+    validation.set_required_spec_claims(&["iss", "sub", "aud", "exp"]);
+    jsonwebtoken::decode::<Value>(id_token, &jsonwebtoken::DecodingKey::from_jwk(key).unwrap(), &validation).map(|d| d.claims)
+}
+
+/// `sso-openid-connect` is listed, and is so: the authorization code flow
+/// with `openid` gives an `id_token` beside the access token, signed with
+/// RSA SHA-256 by a key published as a bare JWK at the `jwks_uri` the SMART
+/// document names, for the `issuer` it names.
+///
+/// requirement: scopes-and-launch-context-200, scopes-and-launch-context-205, scopes-and-launch-context-207, scopes-and-launch-context-210, conformance-381, conformance-382
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn openid_gives_an_id_token_signed_with_a_key_the_server_publishes() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    let document = well_known(&base).await;
+    assert!(listed(&document, "capabilities").contains(&"sso-openid-connect".to_string()));
+    assert_eq!(document["issuer"], ISSUER);
+    assert_eq!(document["jwks_uri"], format!("{ISSUER}/jwks"));
+    // OpenID Connect's own document, at the issuer: the same endpoints.
+    let resp = reqwest::get(format!("{base}/.well-known/openid-configuration")).await.unwrap();
+    assert_eq!(resp.status(), 200);
+    assert!(resp.headers()["content-type"].to_str().unwrap().starts_with("application/json"));
+    let openid: Value = resp.json().await.unwrap();
+    for field in ["issuer", "authorization_endpoint", "token_endpoint", "jwks_uri"] {
+        assert_eq!(openid[field], document[field], "{field}");
+    }
+    assert_eq!(listed(&openid, "response_types_supported"), ["code"]);
+    assert_eq!(listed(&openid, "subject_types_supported"), ["public"]);
+    assert_eq!(listed(&openid, "id_token_signing_alg_values_supported"), ["RS256"]);
+    assert!(listed(&openid, "scopes_supported").contains(&"openid".to_string()));
+
+    // The keys: bare JWKs (no certificate chain), public halves only.
+    let raw: Value = reqwest::get(format!("{base}/jwks")).await.unwrap().json().await.unwrap();
+    let keys = raw["keys"].as_array().expect("keys");
+    assert!(!keys.is_empty());
+    for key in keys {
+        assert_eq!((&key["kty"], &key["alg"], &key["use"]), (&json!("RSA"), &json!("RS256"), &json!("sig")));
+        for not_there in ["d", "p", "q", "dp", "dq", "qi", "x5c", "x5u", "x5t"] {
+            assert!(key.get(not_there).is_none(), "{not_there}: {key}");
+        }
+    }
+    let published = published_keys(&base).await;
+
+    // The flow: the request as SMART App Launch has it, with `openid` and a
+    // nonce; the token response has both tokens.
+    let mut browser = Browser::new(&base);
+    let scope = "openid launch/patient patient/Observation.rs";
+    let login = browser.get(&authorize_query(scope, &[("nonce", Some("n-0S6_WzA2Mj"))])).await;
+    let consent = browser.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", "drsmith"), ("password", "smith-pw")]).await;
+    assert!(consent.body.contains("Know that it is you who signed in"), "{}", consent.body);
+    let back = browser.post("/authorize/consent", &[("form_token", &consent.field("form_token")), ("request", &consent.field("request")),
+        ("scope", "openid"), ("scope", "launch/patient"), ("scope", "patient/Observation.rs"), ("patient", "a"), ("decision", "allow")]).await;
+    let (status, _, raw) = exchange(&base, &code_fields(&value(&back.sent_to().1, "code").unwrap())).await;
+    assert_eq!(status, 200, "{raw}");
+    let body: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(body["scope"], scope);
+    let (access, id_token) = (text(&body, "access_token"), text(&body, "id_token"));
+    assert_ne!(access, id_token);
+    let claims = id_claims(id_token, &published, "growth-chart").expect("verified with the published key");
+    assert_eq!((claims["iss"].as_str(), claims["aud"].as_str(), claims["sub"].as_str()), (Some(ISSUER), Some("growth-chart"), Some("drsmith")));
+    assert_eq!(claims["nonce"], "n-0S6_WzA2Mj");
+    let (iat, exp) = (claims["iat"].as_u64().unwrap(), claims["exp"].as_u64().unwrap());
+    assert_eq!(exp - iat, 300);
+    // `fhirUser` wasn't asked for: not said.
+    assert!(claims.get("fhirUser").is_none(), "{claims}");
+    // The same user again is the same `sub`.
+    let again = token_of(&base, SMITH, scope, None, Some("b")).await;
+    assert_eq!(id_claims(text(&again, "id_token"), &published, "growth-chart").unwrap()["sub"], "drsmith");
+    // Made out to the app: another app's check of it fails.
+    assert!(id_claims(id_token, &published, "other-app").is_err());
+
+    // Neither token stands in for the other. The id_token is no access
+    // token at the API; and the access token is not signed with the RSA key
+    // (it verifies with the server's secret, and with no published key).
+    assert_eq!(api(&base, id_token, "/Observation/of-a").await.0, 401);
+    assert_eq!(api(&base, access, "/Observation/of-a").await.0, 200);
+    assert_eq!(jsonwebtoken::decode_header(access).unwrap().alg, jsonwebtoken::Algorithm::HS256);
+    let mut any = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
+    any.validate_aud = false;
+    for key in &published.keys {
+        assert!(jsonwebtoken::decode::<Value>(access, &jsonwebtoken::DecodingKey::from_jwk(key).unwrap(), &any).is_err());
+    }
+    // An access token made to look signed by the published key (RS256 in
+    // its header, the key's kid, signed with what anyone has: the public
+    // key as an HMAC secret) is refused by the API.
+    let forged = {
+        let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256);
+        header.kid = published.keys[0].common.key_id.clone();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let claims = json!({"iss": ISSUER, "aud": AUDIENCE, "sub": "drsmith", "scope": "user/*.rs", "exp": now + 300, "iat": now});
+        let public = serde_json::to_vec(&published.keys[0]).unwrap();
+        jsonwebtoken::encode(&header, &claims, &jsonwebtoken::EncodingKey::from_secret(&public)).unwrap()
+    };
+    assert_eq!(api(&base, &forged, "/Observation/of-a").await.0, 401);
+
+    // Without `openid`: no id_token. At a refresh: none (nobody signed in).
+    let body = token_of(&base, SMITH, "launch/patient patient/Observation.rs fhirUser offline_access", None, Some("a")).await;
+    assert!(body.get("id_token").is_none(), "{body}");
+    let body = token_of(&base, SMITH, "openid launch/patient patient/Observation.rs offline_access", None, Some("a")).await;
+    assert!(body.get("id_token").is_some());
+    let (status, refreshed) = refresh(&base, text(&body, "refresh_token"), &[]).await;
+    assert!(status == 200 && refreshed.get("id_token").is_none(), "{refreshed}");
+    // Unticked at consent: not granted, no id_token.
+    let body = token_of(&base, SMITH, scope, Some(&["launch/patient", "patient/Observation.rs"]), Some("a")).await;
+    assert!(body.get("id_token").is_none() && body["scope"] == "launch/patient patient/Observation.rs", "{body}");
+}
+
+/// `fhirUser` with `openid`: the `id_token` names the user's own resource by
+/// its URL on this server, a Patient's or a Practitioner's, and the URL
+/// reads that resource. Every user has one: a user without is no user.
+///
+/// requirement: scopes-and-launch-context-197, scopes-and-launch-context-198, scopes-and-launch-context-209, conformance-358
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fhir_user_in_the_id_token_is_the_url_of_the_user_s_own_resource() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    assert!(listed(&well_known(&base).await, "capabilities").contains(&"sso-openid-connect".to_string()));
+    let published = published_keys(&base).await;
+    for (user, scope, fhir_user) in [
+        (SMITH, "openid fhirUser launch/patient patient/Observation.rs user/Practitioner.rs", "Practitioner/smith"),
+        (AMY, "openid fhirUser launch/patient patient/Patient.rs", "Patient/a"),
+    ] {
+        let mut browser = Browser::new(&base);
+        let login = browser.get(&authorize_query(scope, &[])).await;
+        let consent = browser.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", user.0), ("password", user.1)]).await;
+        assert!(consent.body.contains("Know which record in this system is yours as a user"), "{}", consent.body);
+        let body = token_of(&base, user, scope, None, Some("a")).await;
+        assert_eq!(body["scope"], scope);
+        let claims = id_claims(text(&body, "id_token"), &published, "growth-chart").unwrap();
+        let url = claims["fhirUser"].as_str().unwrap_or_else(|| panic!("no fhirUser: {claims}"));
+        assert_eq!(url, format!("{AUDIENCE}/{fhir_user}"), "the absolute URL, on this server's FHIR base");
+        // The instance at that URL (the test's server answers at `base`).
+        let (kind, id) = fhir_user.split_once('/').unwrap();
+        let (status, resource) = api(&base, text(&body, "access_token"), &format!("/{fhir_user}")).await;
+        assert_eq!(status, 200, "{resource}");
+        assert_eq!((resource["resourceType"].as_str(), resource["id"].as_str()), (Some(kind), Some(id)));
+        assert!(["Patient", "Practitioner", "PractitionerRole", "RelatedPerson", "Person"].contains(&kind));
+    }
+    // `openid` without `fhirUser`: an id_token that doesn't say; `fhirUser`
+    // unticked at consent: the same.
+    let body = token_of(&base, SMITH, "openid fhirUser launch/patient patient/Observation.rs", Some(&["openid", "launch/patient", "patient/Observation.rs"]), Some("a")).await;
+    assert!(id_claims(text(&body, "id_token"), &published, "growth-chart").unwrap().get("fhirUser").is_none());
+    // A user this server can't name in FHIR is not a user: the configuration
+    // is refused at start (written to a file and loaded as a start loads
+    // it), so `fhirUser` is never asked of one.
+    let dir = TempDir::new().unwrap();
+    for (what, unnamed) in [
+        ("no fhir_user", wide_settings().replace("          fhir_user: \"Patient/a\"\n", "")),
+        ("a fhir_user that is no person", wide_settings().replace("fhir_user: \"Patient/a\"", "fhir_user: \"Device/d\"")),
+    ] {
+        assert_ne!(unnamed, wide_settings());
+        let path = dir.path().join("config.yaml");
+        std::fs::write(&path, format!("storage:\n  data_dir: data\n{unnamed}")).unwrap();
+        let refused = ServerConfig::load(Some(path.to_str().unwrap())).err().unwrap_or_else(|| panic!("{what}: started")).to_string();
+        assert!(refused.contains("fhir_user"), "{what}: {refused}");
+    }
+    std::fs::write(dir.path().join("config.yaml"), format!("storage:\n  data_dir: data\n{}", wide_settings())).unwrap();
+    assert!(ServerConfig::load(Some(dir.path().join("config.yaml").to_str().unwrap())).is_ok(), "the same file with the user named starts");
+}
+
+/// The key is the data directory's: the same at the next start, so an
+/// id_token signed before a restart verifies with the keys published after
+/// it; and no route of this is there with the authorization server off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_signing_key_is_kept_across_a_restart_and_the_routes_follow_the_switch() {
+    let dir = TempDir::new().unwrap();
+    let yaml = wide_settings();
+    let first = start_in(&yaml, dir.path(), true).await;
+    seed(&first).await;
+    let file = dir.path().join("authz-key.pem");
+    assert!(file.exists(), "made at a start with the authorization server on");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let pem = std::fs::read_to_string(&file).unwrap();
+    let body = token_of(&first, SMITH, "openid launch/patient patient/Observation.rs", None, Some("a")).await;
+    let before = published_keys(&first).await;
+    let second = start_in(&yaml, dir.path(), true).await;
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), pem, "not made again");
+    let after = published_keys(&second).await;
+    assert_eq!(serde_json::to_value(&after).unwrap(), serde_json::to_value(&before).unwrap());
+    assert!(id_claims(text(&body, "id_token"), &after, "growth-chart").is_ok());
+    // The private key is nowhere in what is published.
+    let published = reqwest::get(format!("{second}/jwks")).await.unwrap().text().await.unwrap();
+    for line in pem.lines().filter(|l| !l.starts_with("-----") && l.len() > 20) {
+        assert!(!published.contains(line));
+    }
+    // Off: no file is made, and neither route is there.
+    let off_dir = TempDir::new().unwrap();
+    let off = start_in(&settings(false), off_dir.path(), true).await;
+    assert!(!off_dir.path().join("authz-key.pem").exists() && !off_dir.path().join("authz.sqlite").exists());
+    for path in ["/jwks", "/.well-known/openid-configuration"] {
+        assert_eq!(reqwest::get(format!("{off}{path}")).await.unwrap().status(), 404, "{path}");
+    }
+    let document = well_known(&off).await;
+    assert!(document.get("issuer").is_none() && document.get("jwks_uri").is_none(), "{document}");
 }

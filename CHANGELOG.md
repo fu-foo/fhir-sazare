@@ -45,8 +45,12 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   milestone A3): used once and replaced at each use, an old one shown again ending the
   grant; never more than what was granted; `offline_access` for `refresh_token_days`
   after the consent (30), `online_access` for the login session. The grants are in a
-  new file of the data directory, `authz.sqlite`, which `backup` copies. **Not built
-  yet**: `id_token` (`openid`, `fhirUser`), EHR launch, apps with a client secret; and not a promise of STABILITY.md yet. A grant is ended by
+  new file of the data directory, `authz.sqlite`, which `backup` copies. With `openid` granted, the token response has an
+  `id_token` (RS256; `fhirUser` in it when that scope is granted too), verified with
+  the keys at `<issuer>/jwks`, which `/.well-known/openid-configuration` names
+  (milestone A4); its key is `authz-key.pem` in the data directory, which `backup`
+  copies. **Not built yet**: EHR launch, apps with a client secret; and not a promise
+  of STABILITY.md yet. A grant is ended by
   its app (`POST /revoke`, RFC 7009) or by its user (a page of the access they have
   given, at `<issuer>/authorize/grants`, with a sign-out). `apps.dir` together with it is refused at start
   (a page under `/apps/` would share the login page's origin). The pages hold no
