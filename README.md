@@ -839,6 +839,10 @@ auth:
 - **The pages** hold no script, can't be framed, and post only to this server. They set
   one cookie, the session's (`HttpOnly`, `SameSite=Lax`, `Secure` and the `__Host-`
   prefix when the issuer is `https`), and every form carries a token of its session.
+  Sessions are in memory, ten thousand at most with nobody signed in and as many with
+  somebody: requests in great number can't sign a user out, and can make someone who
+  has not signed in yet start again from the app (put a rate limit before the pages
+  where that matters).
 - **Not with `apps.dir`, nor with `SAZARE_UI_DIR`**: a page served from `/apps/` or
   `/ui/` would share an origin with the login and consent pages, and its script could
   read their forms and post them. sazare doesn't start with either beside the
