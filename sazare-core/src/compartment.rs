@@ -253,61 +253,104 @@ pub fn patient_references(resource: &Value) -> Vec<PatientReference> {
         })
         .unwrap_or_default();
     let mut out = Vec::new();
-    collect_patient_references(resource, &contained_patients, &mut out);
+    collect_patient_references(resource, &contained_patients, None, &mut Vec::new(), &mut out);
     out
 }
 
-fn collect_patient_references(value: &Value, contained_patients: &[&str], out: &mut Vec<PatientReference>) {
+/// `at`: the resource the value is in and the JSON keys to it, where known
+/// (a resource says its type; one contained or in a Bundle starts again).
+fn collect_patient_references<'a>(
+    value: &'a Value,
+    contained_patients: &[&str],
+    resource_type: Option<&'a str>,
+    keys: &mut Vec<&'a str>,
+    out: &mut Vec<PatientReference>,
+) {
     match value {
-        Value::Array(items) => items.iter().for_each(|v| collect_patient_references(v, contained_patients, out)),
+        Value::Array(items) => items.iter().for_each(|v| collect_patient_references(v, contained_patients, resource_type, keys, out)),
         Value::Object(map) => {
-            let says_type = map.get("type").and_then(|t| t.as_str());
-            match map.get("reference") {
-                Some(Value::String(reference)) => {
-                    if let Some(found) = patient_reference(reference, says_type, contained_patients) {
-                        out.push(found);
-                    }
-                }
-                // A Reference by identifier alone: `identifier` is one
-                // object there (a resource's own identifiers are a list).
-                None if map.get("identifier").is_some_and(|i| i.is_object())
-                    && map.keys().all(|k| matches!(k.as_str(), "identifier" | "type" | "display" | "id" | "extension"))
-                    && says_type.is_none_or(|t| t == "Patient") =>
-                {
-                    out.push(PatientReference::Unclear("a reference by identifier alone, which doesn't say it is not a Patient (no `type`)".into()));
-                }
-                _ => {}
+            if let Some(own_type) = map.get("resourceType").and_then(|t| t.as_str()) {
+                let mut own_keys = Vec::new();
+                return collect_in_object(map, contained_patients, Some(own_type), &mut own_keys, out);
             }
-            map.values().for_each(|v| collect_patient_references(v, contained_patients, out));
+            collect_in_object(map, contained_patients, resource_type, keys, out)
         }
         _ => {}
     }
 }
 
+fn collect_in_object<'a>(
+    map: &'a serde_json::Map<String, Value>,
+    contained_patients: &[&str],
+    resource_type: Option<&'a str>,
+    keys: &mut Vec<&'a str>,
+    out: &mut Vec<PatientReference>,
+) {
+    let says_type = map.get("type").and_then(|t| t.as_str());
+    match map.get("reference") {
+        Some(Value::String(reference)) => {
+            // R4 has three elements named `reference` that are a `uri` of
+            // their own and no Reference's (DetectedIssue.reference,
+            // Immunization.education.reference, Expression.reference): no
+            // search reads them, and a link to a document is none of a
+            // reference's forms. The definitions say which.
+            keys.push("reference");
+            let a_uri = resource_type.is_some_and(|rt| crate::validation::structure::element_type(rt, keys) == Some("uri"));
+            keys.pop();
+            let found = if a_uri { patient_in_a_uri(reference) } else { patient_reference(reference, says_type, contained_patients) };
+            out.extend(found);
+        }
+        // A Reference by identifier alone: `identifier` is one
+        // object there (a resource's own identifiers are a list).
+        None if map.get("identifier").is_some_and(|i| i.is_object())
+            && map.keys().all(|k| matches!(k.as_str(), "identifier" | "type" | "display" | "id" | "extension"))
+            && says_type.is_none_or(|t| t == "Patient") =>
+        {
+            out.push(PatientReference::Unclear("a reference by identifier alone, which doesn't say it is not a Patient (no `type`)".into()));
+        }
+        _ => {}
+    }
+    for (key, v) in map {
+        keys.push(key);
+        collect_patient_references(v, contained_patients, resource_type, keys, out);
+        keys.pop();
+    }
+}
+
+/// What a Reference's `reference` names, by its form
+/// ([`crate::reference::written`]). A text that is none of the forms can't
+/// be told: the search index reads `Patient/b/x` as `Patient/b`, and a
+/// reader that looked for a Patient in such a text and found none let a
+/// write name another patient that way.
 fn patient_reference(reference: &str, says_type: Option<&str>, contained_patients: &[&str]) -> Option<PatientReference> {
-    if let Some(local) = reference.strip_prefix('#') {
-        return contained_patients
-            .contains(&local)
-            .then(|| PatientReference::Unclear(format!("a reference to a contained Patient ({reference})")));
+    use crate::reference::Written;
+    let unclear = || Some(PatientReference::Unclear(format!("a reference to a Patient that is not `Patient/<id>` ({reference})")));
+    match crate::reference::written(reference) {
+        Some(Written::Resource { resource_type: "Patient", id }) => Some(PatientReference::Id(id.to_string())),
+        Some(Written::Contained(local)) if contained_patients.contains(&local) => {
+            Some(PatientReference::Unclear(format!("a reference to a contained Patient ({reference})")))
+        }
+        Some(_) if says_type == Some("Patient") => unclear(),
+        Some(_) => None,
+        None if says_type == Some("Patient") || reference.contains("Patient") => unclear(),
+        None => Some(PatientReference::Unclear(format!(
+            "a reference that is not written `Type/id` (a base before it and `/_history/<version>` after it are part of that), `#id`, `urn:uuid:…` or `urn:oid:…` ({reference:?})"
+        ))),
     }
-    let mut parts: Vec<&str> = reference.split('/').collect();
-    if parts.len() >= 4 && parts[parts.len() - 2] == "_history" {
-        parts.truncate(parts.len() - 2);
+}
+
+/// A Patient named in a `uri` that is no Reference: read as a reference
+/// where it is one, and for a Patient in its path where it isn't.
+fn patient_in_a_uri(uri: &str) -> Option<PatientReference> {
+    use crate::reference::Written;
+    match crate::reference::written(uri) {
+        Some(Written::Resource { resource_type: "Patient", id }) => Some(PatientReference::Id(id.to_string())),
+        Some(_) => None,
+        None => uri
+            .split(['/', '?'])
+            .any(|step| step.eq_ignore_ascii_case("Patient"))
+            .then(|| PatientReference::Unclear(format!("a link to a Patient that is not `Patient/<id>` ({uri})"))),
     }
-    if parts.len() >= 2 && parts[parts.len() - 2] == "Patient" {
-        let id = parts[parts.len() - 1];
-        let is_id = !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
-        return Some(if is_id {
-            PatientReference::Id(id.to_string())
-        } else {
-            PatientReference::Unclear(format!("a reference to a Patient that is not `Patient/<id>` ({reference})"))
-        });
-    }
-    let last = parts.last().copied().unwrap_or("");
-    if last.starts_with("Patient?") || says_type == Some("Patient") {
-        return Some(PatientReference::Unclear(format!("a reference to a Patient that is not `Patient/<id>` ({reference})")));
-    }
-    None
 }
 
 #[cfg(test)]
@@ -403,15 +446,29 @@ mod tests {
         assert_eq!(ids(p("Patient/b/_history/3")), [Id("b".into())]);
         assert_eq!(ids(p("http://x/Patient/b/_history/3")), [Id("b".into())]);
         // Not a Patient.
-        assert_eq!(ids(json!({"a": p("Practitioner/Patient"), "b": p("Group/g"), "c": p("urn:uuid:1"), "d": p("#x"),
+        assert_eq!(ids(json!({"a": p("Practitioner/Patient"), "b": p("Group/g"), "c": p("urn:uuid:0f8fad5b-d9cb-469f-a165-70867728950e"), "d": p("#x"), "f": p("urn:oid:1.2.3"),
             "e": {"identifier": {"value": "1"}, "type": "Practitioner"}, "identifier": [{"value": "mrn"}]})), []);
+        // A `uri` named `reference` is a link, of any form (R4 has three).
+        assert_eq!(ids(json!({"resourceType": "DetectedIssue", "reference": "http://example.org/a-document.html"})), []);
+        assert_eq!(ids(json!({"resourceType": "Immunization", "education": [{"reference": "http://example.org/vis.pdf?lang=en"}]})), []);
+        assert_eq!(ids(json!({"resourceType": "Bundle", "entry": [{"resource": {"resourceType": "DetectedIssue", "reference": "http://example.org/a"}}]})), []);
+        assert_eq!(ids(json!({"resourceType": "DetectedIssue", "reference": "Patient/b"})), [Id("b".into())]);
         // A Patient, and which can't be told.
         for unclear in [
             json!({"contained": [{"resourceType": "Patient", "id": "x"}], "subject": p("#x")}),
             p("Patient?identifier=mrn|1"),
             p("https://x/Patient?identifier=1"),
-            json!({"reference": "urn:uuid:1", "type": "Patient"}),
+            json!({"reference": "urn:uuid:0f8fad5b-d9cb-469f-a165-70867728950e", "type": "Patient"}),
+            p("urn:uuid:1"),
             p("Patient/a b"),
+            // None of a reference's forms: the index reads the first of these
+            // as Patient/b, and no reader is trusted with the others.
+            p("Patient/b/x"), p("Patient/b/"), p("Patient/b/_history"), p(" Patient/b"), p("Patient//b"), p("patient/b"), p("b"),
+            p("Practitioner/x/y"), p("https://x/Patient/b/x"), p("http://example.org/a-document"),
+            json!({"resourceType": "Observation", "performer": [p("Patient/b/x")]}),
+            json!({"resourceType": "Observation", "contained": [{"resourceType": "Immunization", "protocolApplied": [{"authority": p("Patient/b/x")}]}]}),
+            // A uri that is no Reference, with a Patient in it.
+            json!({"resourceType": "DetectedIssue", "reference": "http://x/Patient/b/x"}),
             json!({"identifier": {"system": "mrn", "value": "1"}}),
             json!({"identifier": {"value": "1"}, "type": "Patient", "display": "x"}),
         ] {
