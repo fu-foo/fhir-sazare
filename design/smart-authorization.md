@@ -1005,6 +1005,22 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    offered, though the capabilities of "Patient Access for EHR Launch" are all
    listed (they are the clinician set's too).
 2. Inferno: the EHR launches of both kits, the launch page worked by the script.
+   **Done** (the tokens job). Inferno waits twice in an EHR launch: for the launch,
+   which `ci/inferno_launch.py --ehr` makes by working sazare's launch page as the
+   user (the seed's patient, the app, the patient's encounter) and going where the
+   server sends it, Inferno's launch address with `iss` and `launch`; then for the
+   browser to come back from the request that names the launch, which the script
+   answers as for a standalone launch, signing in as the same user. The SMART kit's
+   EHR Launch group passes whole: 28 of 28 (discovery, the launch, OpenID Connect,
+   the two refresh groups). The US Core suite's EHR Launch (SMART App Launch 2.0),
+   in a session of its own: 21 of 22 pass, and the one that fails is the suite's
+   test of the well-known document (`introspection_endpoint`, A6), listed. Inferno
+   has two launch addresses (one a suite), and an app has one `launch_uri`: the US
+   Core suite's EHR launch is registered as a second app. Both passed at the first
+   run; the one line "not as expected" was the check's own (it took the test that
+   reads the launch request for one that makes none). Not run: the EHR launches of
+   the two granular groups (their FHIR API parts run with the standalone launches'
+   tokens), the suite's SMART 2.2 option, and Inferno as an asymmetric app.
 
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
