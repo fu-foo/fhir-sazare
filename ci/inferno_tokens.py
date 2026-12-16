@@ -10,6 +10,9 @@ without a browser (design/smart-authorization.md, milestone 0).
   ci/inferno_tokens.py check-standalone RESULTS_JSON
   ci/inferno_tokens.py prepare-ehr URL CLIENT_ID SCOPE USER PATIENT ENCOUNTER OUT_DIR [SUITE]  -> OUT_DIR/ehr[-SUITE].yaml
   ci/inferno_tokens.py check-ehr RESULTS_JSON [SUITE]
+  ci/inferno_tokens.py prepare-2-2 URL APP EHR_APP SCOPE USER PATIENT ENCOUNTER OUT_DIR SUITE
+                                              -> OUT_DIR/standalone-2-2.yaml, OUT_DIR/ehr-2-2.yaml
+  ci/inferno_tokens.py check-2-2 standalone|ehr RESULTS_JSON SUITE
   ci/inferno_tokens.py prepare-introspect URL CLIENT_ID SCOPE USER PATIENT OUT_DIR  -> OUT_DIR/introspect.yaml
   ci/inferno_tokens.py check-introspect RESULTS_JSON
 
@@ -497,6 +500,63 @@ def prepare_ehr(url, client_id, scope, user, patient, encounter, out, suite=None
         json.dump(script, f, indent=1)
 
 
+# A US Core suite under its SMART App Launch 2.2 option: the launches. The
+# option puts the SMART kit's STU 2.2 groups where the 2.0 option has the
+# STU 2 ones (the same groups the SMART kit's own suite runs above: CORS
+# tests in discovery, at the token endpoint and on the fhirUser claim's
+# resource, and the 2.2 reading of the token response); what it asks for,
+# the scopes and the FHIR API groups are the 2.0 option's, and are not run
+# again. Group 3 of the suite is SMART App Launch 2.2; in it, after 1.0's
+# two launches and 2.0's two, 3.5 is the Standalone Launch and 3.6 the EHR
+# Launch, each run as one group in a session of its own.
+def prepare_2_2(url, app, ehr_app, scope, user, patient, encounter, out, suite):
+    here = sys.path[0]
+    back = f'python3 "{here}/inferno_launch.py" "{{wait_outputs.authorization_url}}" "{user}" "{patient}"'
+    from_the_ehr = (f'python3 "{here}/inferno_launch.py" --ehr "{url}" "{EHR_OF["us_core"]["launch_uri"]}" "{ehr_app}" '
+                    f'"{user}" "{patient}" "{encounter}"')
+    session = {"suite": suite, "suite_options": {"smart_app_launch_version": "smart_app_launch_2_2"}}
+    # `launch` is asked for where there is a launch to name.
+    standalone_scope = " ".join(s for s in scope.split() if s != "launch")
+    info = lambda client, scope: {"auth_type": "public", "use_discovery": "true", "client_id": client,
+                                  "requested_scopes": scope, "pkce_support": "enabled", "pkce_code_challenge_method": "S256"}
+    scripts = {
+        "standalone-2-2": [
+            {"status": "created", "start_run": {"runnable": "3.5", "inputs": {"url": url, "smart_auth_info": info(app, standalone_scope)}}, "timeout": 600},
+            {"status": "waiting", "last_completed": "3.5.2.02", "command": back, "timeout": 600},
+            {"status": "done", "last_completed": "3.5", "action": "END_SCRIPT"},
+        ],
+        "ehr-2-2": [
+            {"status": "created", "start_run": {"runnable": "3.6", "inputs": {"url": url, "smart_auth_info": info(ehr_app, scope)}}, "timeout": 600},
+            {"status": "waiting", "last_completed": "3.6.2.01", "command": from_the_ehr, "timeout": 600},
+            {"status": "waiting", "last_completed": "3.6.2.04", "command": back, "timeout": 600},
+            {"status": "done", "last_completed": "3.6", "action": "END_SCRIPT"},
+        ],
+    }
+    for name, steps in scripts.items():
+        with open(f"{out}/{name}.yaml", "w") as f:
+            json.dump({"sessions": [session], "steps": steps}, f, indent=1)
+
+
+def check_2_2(kind, path, suite):
+    """Each test of a US Core suite's 2.2 launch: the SMART kit's STU 2.2
+    groups as its own suite has them (STANDALONE, EHR), with discovery
+    under the suite's id and US Core's test of the well-known document."""
+    of_the_kit, no_request_of_the_kit, group = {"standalone": (STANDALONE, STANDALONE_NO_REQUEST, "us_core_smart_standalone_launch_stu2_2"),
+                                                "ehr": (EHR, EHR_NO_REQUEST, "us_core_smart_ehr_launch_stu2_2")}[kind]
+    discovery_of_the_suite = f"{suite}_smart_discovery_stu2_2-"
+    rename = lambda name: (discovery_of_the_suite + name.split("-", 1)[1] if name.startswith("smart_discovery_stu2_2-")
+                           else "smart_token_refresh_stu2-" + name.split("-", 1)[1] if "_refresh_without_scopes-" in name
+                           else name)
+    # The US Core launch has one refresh group (the kit's own suite has two).
+    expected = {rename(name): ends for name, ends in of_the_kit.items() if "_refresh_with_scopes-" not in name}
+    expected[f"{discovery_of_the_suite}{US_CORE_WELL_KNOWN}"] = "pass"
+    no_request = {rename(name) for name in no_request_of_the_kit} | {f"{discovery_of_the_suite}{US_CORE_WELL_KNOWN}"}
+    check_listed(path, f"{suite}-{suite}_smart_app_launch_stu2_2-{group}-", expected, no_request,
+                 f"{suite}: {'Standalone' if kind == 'standalone' else 'EHR'} Launch (SMART App Launch 2.2)",
+                 kit=f"US Core kit, {suite} with its SMART App Launch 2.2 option",
+                 group="Standalone Launch" if kind == "standalone" else "EHR Launch")
+
+
 # Token introspection (milestone A6): the SMART kit's group 4. It gets a
 # token by a standalone launch of its own (4.1), asks the introspection
 # endpoint the well-known document names about it and about a string that is
@@ -845,6 +905,10 @@ if __name__ == "__main__":
         prepare_ehr(*sys.argv[2:])
     elif len(sys.argv) in (3, 4) and sys.argv[1] == "check-ehr":
         check_ehr(*sys.argv[2:])
+    elif len(sys.argv) == 11 and sys.argv[1] == "prepare-2-2":
+        prepare_2_2(*sys.argv[2:])
+    elif len(sys.argv) == 5 and sys.argv[1] == "check-2-2" and sys.argv[2] in ("standalone", "ehr"):
+        check_2_2(*sys.argv[2:])
     elif len(sys.argv) == 8 and sys.argv[1] == "prepare-introspect":
         prepare_introspect(*sys.argv[2:])
     elif len(sys.argv) == 3 and sys.argv[1] == "check-introspect":

@@ -399,6 +399,53 @@ jobs:
           done
           exit "$failed"
 
+      # The US Core suite under its SMART App Launch 2.2 option: its Standalone
+      # Launch and its EHR Launch (the SMART kit's STU 2.2 groups, with US
+      # Core's test of the well-known document), each a session of its own.
+      # What the option asks for, its scopes and its FHIR API groups are the
+      # 2.0 option's, run above.
+      - name: The US Core suite's launches under its SMART App Launch 2.2 option
+        working-directory: ${{ runner.temp }}/us-core-test-kit
+        run: |
+          out="$RUNNER_TEMP/tokens"
+          run_kit() { # standalone or ehr
+            kind="$1"; name="$kind-2-2"
+            rm -f "$out/${name}_expected.json"
+            python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" prepare-2-2 "$URL" inferno-app inferno-ehr \
+              "launch launch/patient openid fhirUser offline_access patient/*.rs" inferno-clinician patient-example enc-example "$out" "$SUITE"
+            bundle exec inferno execute_script "$out/$name.yaml" --allow-commands \
+              --inferno-base-url http://localhost:4567 --default-poll-timeout 600 \
+              > "$out/$name-script.log" 2>&1 || true
+            if ! test -s "$out/${name}_expected.json"; then
+              tail -60 "$out/$name-script.log"
+              grep -q 'Session contained execution errors' "$out/$name-script.log" || exit 1
+              echo "The session had execution errors, and the runner wrote no results." > "$out/$name-check.txt"
+              status=2
+              return
+            fi
+            status=0
+            python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" check-2-2 "$kind" "$out/${name}_expected.json" "$SUITE" \
+              > "$out/$name-check.txt" || status=$?
+          }
+          failed=0
+          for kind in standalone ehr; do
+            run_kit "$kind"
+            if [ "$status" = 2 ]; then
+              cat "$out/$name-check.txt"
+              echo "::warning::only errors besides what is expected — running once more"
+              run_kit "$kind"
+            fi
+            grep -E 'the (login|launch|encounter|consent) page|sent to|the app answered|for patient' "$out/$name-script.log" || true
+            {
+              echo "### Inferno $SUITE — $kind launch, SMART App Launch 2.2, over TLS"
+              echo '```'
+              cat "$out/$name-check.txt"
+              echo '```'
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$status" = 0 ] || failed=1
+          done
+          exit "$failed"
+
       # Token introspection (milestone A6): the SMART kit's group, which gets
       # a token by a launch of its own, asks about it and about a string that
       # is no token, and holds the answers to the token response. The caller
@@ -449,8 +496,8 @@ jobs:
             --inferno "$RUNNER_TEMP/tokens/tokens_expected.json" --inferno "$RUNNER_TEMP/tokens/backend_expected.json" \
             --inferno "$RUNNER_TEMP/tokens/standalone_expected.json" \
             --page "$RUNNER_TEMP/conformance-smart/smart-requirements.json"
-          # The page is of a run where every group was as expected: nine of them.
-          test "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$SAZARE_SMART_SUMMARY")" = 9
+          # The page is of a run where every group was as expected: eleven of them.
+          test "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$SAZARE_SMART_SUMMARY")" = 11
 
       # Kept for the conformance page (pages.yml reads the last successful
       # run on main): no token, key or request is in these two files.
@@ -484,6 +531,12 @@ jobs:
             ${{ runner.temp }}/tokens/ehr-us-core-script.log
             ${{ runner.temp }}/tokens/ehr-us-core-check.txt
             ${{ runner.temp }}/tokens/introspect-check.txt
+            ${{ runner.temp }}/tokens/standalone-2-2_expected.json
+            ${{ runner.temp }}/tokens/standalone-2-2-script.log
+            ${{ runner.temp }}/tokens/standalone-2-2-check.txt
+            ${{ runner.temp }}/tokens/ehr-2-2_expected.json
+            ${{ runner.temp }}/tokens/ehr-2-2-script.log
+            ${{ runner.temp }}/tokens/ehr-2-2-check.txt
             ${{ runner.temp }}/tokens/standalone_expected.json
             ${{ runner.temp }}/tokens/standalone-script.log
             ${{ runner.temp }}/tokens/standalone-check.txt
