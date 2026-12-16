@@ -41,6 +41,10 @@ pub fn offer(request: &Request, app_allowed_scopes: &[String], user: &FhirUser, 
     let mut scopes = cut_to_user(&cut_to_app(&request.scopes, app_allowed_scopes), user);
     let named = |id: &String| PatientChoice { id: id.clone(), name: patients.iter().find(|p| &p.id == id).and_then(|p| p.name.clone()) };
     let patients = match (&request.launch, user) {
+        // (A launch is a practitioner's to make, and its request is its
+        // user's alone, which the server holds it to; a patient user is
+        // offered a launch's patient when it is that patient, whoever asks.)
+        (Some(launch), FhirUser::Patient(own)) if &launch.patient != own => Vec::new(),
         (Some(launch), _) => vec![named(&launch.patient)],
         (None, FhirUser::Patient(own)) => vec![named(own)],
         (None, FhirUser::Practitioner(_)) => patients.to_vec(),
@@ -207,6 +211,11 @@ mod tests {
         let with_launch = offer(&launched, &allowed, &practitioner, &everyone);
         assert_eq!(with_launch.scopes, asked);
         assert_eq!(with_launch.patients, [PatientChoice { id: "b".into(), name: Some("Bob Lee".into()) }]);
+        // A patient user: the launch's patient when it is that patient, and
+        // nobody when it is another.
+        let (amy, bob) = (FhirUser::parse("Patient/a").unwrap(), FhirUser::parse("Patient/b").unwrap());
+        assert!(offer(&launched, &allowed, &amy, &everyone).patients.is_empty());
+        assert_eq!(offer(&launched, &allowed, &bob, &everyone).patients.len(), 1);
         // The post: b is granted; a, whom the page didn't offer, is not.
         let ticked = list(&asked);
         assert_eq!(decide(&with_launch, &ticked, Some("b")), Decision::Granted { scopes: ticked.clone(), patient: Some("b".into()) });

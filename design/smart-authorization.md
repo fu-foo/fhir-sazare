@@ -1167,6 +1167,34 @@ against the code first).** Four new points:
 The same review took the first one's point on `authz.sqlite`'s transactions for
 valid; the test of a reader held open through the writes says otherwise (above).
 
+**A third review (2026-12-16; another model's, of everything since 0.33.0's review;
+each point reproduced or read before anything was changed).** Its first point is not
+the authorization server's (a patient-scoped write naming another patient by
+`Patient/<id>/x`, in the released 0.33.0: fixed by itself, CHANGELOG). The others:
+
+2. *Requests anyone can send put signed-in users out*: ten thousand sessions at most,
+   the one unused longest dropped, and a request without a cookie opens one. **So.**
+   The sessions somebody signed in to are counted by themselves now (each took a
+   password), and of the others one that keeps a request goes after those that keep
+   none. What remains: ten thousand requests in ten minutes still put out a request
+   waiting for its login, whose user starts again from the app; a bound on memory
+   that nobody can fill doesn't exist.
+3. *An `online_access` grant outlives its session's thirty idle minutes.* **So, and
+   as decided** (A3, above: it ends at the session's last moment, a sign-out, a
+   start); the README said "with the login session", which reads as more. The README
+   and STABILITY say now what ends it. (Ending it with the idle time would end every
+   such grant thirty minutes after consent, the user being in the app and not on
+   these pages; counting a refresh as use would keep a browser signed in for as long
+   as an app refreshes.)
+4. *The consent's post doesn't ask again whose launch a request names.* **So, and
+   more than the review said**: the requests a session keeps go on through a login,
+   so with Dr Smith's launch for patient b waiting at consent, a patient user who
+   signed in to the same browser allowed it and got a code for patient b (a test did).
+   It takes the same browser, between the page and its post. The post asks now, as
+   the two earlier steps do; and an offer to a patient user names a launch's patient
+   only when it is that patient.
+5. *Two hundred patients at consent.* As decided and as the README says; not changed.
+
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
 (`grant_scopes`), and stay so. §9's example gives an app `patient/*.rs`, and an app

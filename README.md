@@ -786,9 +786,11 @@ auth:
   - `offline_access`: the grant ends `refresh_token_days` after the consent (30 by
     default, 1 to 365). A refresh doesn't move that end: the user is asked again when
     it comes.
-  - `online_access`: the grant ends with the login session the consent was given in,
-    eight hours after the login at most, and at a restart of the server (sessions are
-    in memory).
+  - `online_access`: the grant ends at the last moment of the login session the
+    consent was given in (eight hours after the login), at a sign-out, and at a
+    restart of the server (sessions are in memory). The thirty unused minutes after
+    which these pages ask to sign in again don't end it: its user is in the app, not
+    on these pages.
   - At a start, a grant whose user or app is no longer in the configuration, or whose
     user has another `fhir_user`, is revoked (the log says which).
   - **Its app ends it** by giving a refresh token of it up: `POST <issuer>/revoke`

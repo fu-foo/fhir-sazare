@@ -115,8 +115,8 @@ an operator can rely on; README, Authorization, says each in full.
   `a_listed_scope_covers_a_narrower_one_for_every_pair_of_shapes`.
 - **A refresh token** is used once and replaced; an old one shown again ends its grant;
   it never gets more than was granted. An `offline_access` grant ends
-  `refresh_token_days` after its consent, an `online_access` grant with its login
-  session. *Checked by* `a_refresh_token_is_used_once_and_the_grants_outlive_a_restart`,
+  `refresh_token_days` after its consent, an `online_access` grant at its login
+  session's last moment (eight hours after the login), a sign-out or a restart. *Checked by* `a_refresh_token_is_used_once_and_the_grants_outlive_a_restart`,
   `a_refresh_token_is_its_app_s_and_never_more_than_what_was_granted`.
 - **Ending a grant** (its app at `/revoke`, its user on their page, a sign-out, a start
   that finds its user or app gone) ends its refresh tokens and makes introspection

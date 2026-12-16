@@ -19,8 +19,15 @@ pub const SESSION_IDLE_SECS: u64 = 30 * 60;
 pub const SESSION_MAX_SECS: u64 = 8 * 60 * 60;
 /// How long an authorization request waits for its login and consent.
 pub const REQUEST_LIFE_SECS: u64 = 10 * 60;
-/// The sessions kept at most; opening one more drops the one unused longest.
+/// The sessions kept at most with nobody signed in; opening one more drops
+/// the one of them unused longest, one that keeps no request before one
+/// that does. A session somebody signed in to is not among them: anyone
+/// can open a session (a request without a cookie does), and ten thousand
+/// of those put no user out.
 pub const MAX_SESSIONS: usize = 10_000;
+/// The sessions kept at most with somebody signed in (each took a
+/// password); one more drops the one of them unused longest.
+pub const MAX_SIGNED_IN: usize = 10_000;
 /// The requests one session keeps at most; one more drops its oldest.
 pub const MAX_REQUESTS: usize = 8;
 
@@ -80,10 +87,7 @@ impl Sessions {
     pub fn open(&self, now: u64) -> String {
         let mut sessions = self.sessions.lock().unwrap();
         sessions.retain(|_, s| s.alive(now));
-        while sessions.len() >= MAX_SESSIONS {
-            let Some(oldest) = sessions.iter().min_by_key(|(_, s)| s.used).map(|(id, _)| id.clone()) else { break };
-            sessions.remove(&oldest);
-        }
+        Self::make_room(&mut sessions, false, MAX_SESSIONS);
         let id = random_id();
         sessions.insert(id.clone(), Session { user: None, form_token: random_id(), opened: now, used: now, requests: Vec::new() });
         id
@@ -136,12 +140,27 @@ impl Sessions {
     pub fn login(&self, id: &str, user: &str, now: u64) -> Option<String> {
         let mut sessions = self.sessions.lock().unwrap();
         let old = sessions.remove(id).filter(|s| s.alive(now))?;
+        Self::make_room(&mut sessions, true, MAX_SIGNED_IN);
         let new_id = random_id();
         sessions.insert(
             new_id.clone(),
             Session { user: Some(user.to_string()), form_token: random_id(), opened: now, used: now, requests: old.requests },
         );
         Some(new_id)
+    }
+
+    /// Room for one more session of its kind (somebody signed in, or
+    /// nobody): while there are `most` of the kind, the one unused longest
+    /// goes, one that keeps no request first.
+    fn make_room(sessions: &mut HashMap<String, Session>, signed_in: bool, most: usize) {
+        let of_the_kind = |s: &Session| s.user.is_some() == signed_in;
+        let mut there = sessions.values().filter(|s| of_the_kind(s)).count();
+        while there >= most {
+            let oldest = sessions.iter().filter(|(_, s)| of_the_kind(s)).min_by_key(|(_, s)| (!s.requests.is_empty(), s.used)).map(|(id, _)| id.clone());
+            let Some(oldest) = oldest else { break };
+            sessions.remove(&oldest);
+            there -= 1;
+        }
     }
 
     /// End a session.
@@ -322,6 +341,33 @@ mod tests {
         assert!(sessions.view(&second, 13).is_none() && sessions.view(&first, 13).is_some());
         sessions.open(13 + SESSION_MAX_SECS);
         assert_eq!(sessions.len(), 1, "the ended ones are swept");
+
+        // Somebody signed in is not put out by sessions anyone can open:
+        // the oldest of all here, and the request it keeps, stay through
+        // more than MAX_SESSIONS of them. Of those, one waiting with a
+        // request outlasts the ones that keep none.
+        let sessions = Sessions::new();
+        let opened = sessions.open(10);
+        let signed_in = sessions.login(&opened, "drsmith", 10).unwrap();
+        let kept = sessions.keep(&signed_in, request("a"), 10).unwrap();
+        let waiting = sessions.open(11);
+        let asked = sessions.keep(&waiting, request("b"), 11).unwrap();
+        for _ in 0..MAX_SESSIONS + 50 {
+            sessions.open(12);
+        }
+        assert_eq!(sessions.len(), MAX_SESSIONS + 1);
+        assert_eq!(sessions.view(&signed_in, 13).and_then(|v| v.user).as_deref(), Some("drsmith"));
+        assert_eq!(sessions.request(&signed_in, &kept, 13), Some(request("a")));
+        assert_eq!(sessions.request(&waiting, &asked, 13), Some(request("b")));
+        // The signed in have a limit of their own, the one unused longest going.
+        let sessions = Sessions::new();
+        let mut ids = Vec::new();
+        for i in 0..MAX_SIGNED_IN + 1 {
+            let opened = sessions.open(20);
+            ids.push(sessions.login(&opened, "amy", 20 + (i as u64).min(1)).unwrap());
+        }
+        assert_eq!(sessions.len(), MAX_SIGNED_IN);
+        assert!(sessions.view(&ids[0], 22).is_none() && sessions.view(&ids[1], 22).is_some() && sessions.view(&ids[MAX_SIGNED_IN], 22).is_some());
     }
 
     #[test]
