@@ -1046,7 +1046,22 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    planned of 222). Seventeen breaks, each failing a test; one had passed (anyone
    let in on a server whose API asks no credentials) and has its test.
 2. Inferno: the SMART kit's Token Introspection group, and US Core's test of the
-   well-known document no longer listed as failing.
+   well-known document no longer listed as failing. **Done** (the tokens job). The
+   group gets a token by a standalone launch of its own, asks the endpoint the
+   well-known document names about it and about a string that is no token, and
+   holds the two answers to the token response (`client_id`, the scopes as a set,
+   `exp`, `patient`, `iss` and `sub` and `fhirUser` against the id_token's; for the
+   string, `active: false` and one member in the answer): 16 of 16 pass, at the
+   first run. The caller is an operator's API key of the job's own, given as the
+   header the kit lets a tester give; the script's file, which holds it, is removed
+   after the run, and the results (which have the header among their inputs) are
+   not uploaded. US Core's test of the well-known document passes in the suite's
+   standalone launch and in its EHR launch: of the US Core suite's launches, 58 of
+   60 and 22 of 22 pass. **What is left listed as not passing in the whole job is
+   two tests**: the read of the `fhirUser` claim's resource in each granular launch
+   (A4, part 2's decision). The change that added the endpoint (part 1) failed this
+   job by itself, as it should: the test listed as failing passed, and a listed
+   failure that passes is a stale entry. The two parts went in together.
 
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
