@@ -50,7 +50,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ### Unreleased
 
-- **Nothing on disk changes from 0.33.2** for a server without the authorization
+- **Nothing on disk changes from 0.33.3** for a server without the authorization
   server (`auth.smart.authorization`), which is off unless its `enabled` line is
   written: a configuration without it starts and answers as before. **With it on, a
   new file appears in the data directory: `authz.sqlite`** (the grants that have a
@@ -72,9 +72,11 @@ into `data_dir`, delete every `search_index*` file — the index generations
   (`?category=…`) now reads a history too, of the versions its query matched (it was a
   403).
 
+### To 0.33.3
+
+- **Nothing on disk changes from 0.33.2.**
 - **Clients with `patient/` scopes**: a transaction that names another patient by
-  the `fullUrl` of a `DELETE` entry is a 403 (CHANGELOG, Security). Nothing on disk
-  changes by it.
+  the `fullUrl` of a `DELETE` entry is a 403 (CHANGELOG, Security).
 
 ### To 0.33.2
 
