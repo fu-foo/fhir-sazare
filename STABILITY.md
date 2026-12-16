@@ -27,11 +27,7 @@ case group), the search comparison (`ci/search_compare.py`), and the tests under
   `_search`, `_history`, `$validate`, `$everything`, `$export` / `$status`, `$import`,
   `$reindex` (202: rebuilds in the background), Bundle transaction/batch, `/metadata`,
   `/health`, `/metrics`, `$apps`, SMART `/.well-known/smart-configuration` (with
-  `auth.smart`; 404 without) and `/token`). Not yet a promise: the authorization
-  server (`/authorize` and its forms and pages, `/launch`, `/revoke`, `/introspect`, `/jwks`,
-  `/.well-known/openid-configuration`, `auth.smart.authorization`, the code and refresh
-  grants at `/token`, the files `authz.sqlite` and `authz-key.pem`). It is being built (README, Authorization), and its settings, pages and
-  answers may change until the README says it is done.
+  `auth.smart`; 404 without) and `/token`). The authorization server's are below.
   *Checked by* the REST comparison's groups create, read, vread, HEAD, update, patch,
   delete, history, search, content negotiation and Bundle, and its `capability` case (the
   CapabilityStatement against the answers); `test_validate_operation`,
@@ -85,6 +81,73 @@ case group), the search comparison (`ci/search_compare.py`), and the tests under
   it signed read alike, the others refused), `granular_scopes_test.rs` (scopes with a
   query: what a read and a search show, against a model written from the scopes).
 
+### The authorization server
+
+With `auth.smart.authorization.enabled` (off by default: none of this exists without
+it, and nothing else of this page changes with it). What an app, a user's browser and
+an operator can rely on; README, Authorization, says each in full.
+
+- **The endpoints**: `GET`/`POST /authorize`, `POST /token` with `authorization_code`
+  and `refresh_token`, `POST /revoke`, `POST /introspect`, `GET /jwks`,
+  `GET /.well-known/openid-configuration`, and the authorization server's part of
+  `/.well-known/smart-configuration`; for a person at a browser, `GET /launch` and
+  `GET /authorize/grants`. *Checked by* `discovery_and_the_routes_follow_the_switch`,
+  `the_ways_to_end_a_grant_follow_the_switch`,
+  `the_signing_key_is_kept_across_a_restart_and_the_routes_follow_the_switch`.
+- **What a request needs, and is refused without**: a registered `client_id` and
+  `redirect_uri` (the whole string), `state`, `aud`, PKCE with `S256`, for every app;
+  a signed assertion from an app registered as `asymmetric`. No setting loosens these.
+  *Checked by* `what_is_wrong_is_refused_where_it_can_do_no_harm`,
+  `pkce_is_s256_and_the_verifier_is_checked_at_the_exchange`,
+  `an_asymmetric_app_authenticates_with_a_signed_assertion_at_the_token_endpoint`.
+- **The token response**: `access_token`, `token_type`, `expires_in`, `scope` (what was
+  granted), `patient` and `encounter` when the grant has them, `refresh_token` with
+  `offline_access` or `online_access`, `id_token` with `openid`. *Checked by*
+  `the_token_response_is_a_json_object_with_the_token_its_type_and_its_scope`,
+  `an_app_opened_from_the_launch_page_gets_the_patient_and_the_encounter`,
+  `openid_gives_an_id_token_signed_with_a_key_the_server_publishes`, and Inferno's
+  SMART App Launch kit in CI (`inferno-tokens.yml`).
+- **What a user can grant**: a patient user, `patient/` scopes that read their own
+  record; a practitioner user, `patient/` scopes for a patient they pick or a launch
+  names, and `user/` scopes; nobody a `system/` scope. An app is granted no more than
+  its `allowed_scopes` cover. *Checked by*
+  `a_patient_user_grants_their_own_record_and_no_other`, `the_user_s_kind_caps_the_grant`,
+  `a_listed_scope_covers_a_narrower_one_for_every_pair_of_shapes`.
+- **A refresh token** is used once and replaced; an old one shown again ends its grant;
+  it never gets more than was granted. An `offline_access` grant ends
+  `refresh_token_days` after its consent, an `online_access` grant with its login
+  session. *Checked by* `a_refresh_token_is_used_once_and_the_grants_outlive_a_restart`,
+  `a_refresh_token_is_its_app_s_and_never_more_than_what_was_granted`.
+- **Ending a grant** (its app at `/revoke`, its user on their page, a sign-out, a start
+  that finds its user or app gone) ends its refresh tokens and makes introspection
+  answer `active: false` at once; an access token already issued is taken by the API
+  until it expires (`auth.smart.token_ttl_secs`). *Checked by*
+  `a_grant_is_ended_by_its_app_by_its_user_and_by_a_sign_out`,
+  `introspection_gives_the_context_and_is_for_callers_with_the_scope`.
+- **Introspection** answers `active: false`, and nothing else, for whatever is no
+  active access token of this server's; it is for an operator's credentials or a token
+  with the scope `introspect`. *Checked by*
+  `introspection_says_of_an_active_token_what_the_token_response_said`.
+- **An `id_token`** is RS256, made out to the app, and verifies with the keys at
+  `/jwks`; an access token is not signed with that key, and neither is taken for the
+  other. *Checked by* `openid_gives_an_id_token_signed_with_a_key_the_server_publishes`.
+- **The scope names that are sazare's own**: `introspect`. The others are SMART's and
+  OpenID Connect's.
+- **The files**: `authz.sqlite` (grants and refresh tokens, hashed) and `authz-key.pem`
+  (the key `id_token`s are signed with), in the data directory, made at the first
+  start with the authorization server on; `backup` copies both. Under "Data on disk"
+  they are as `resources.sqlite` is: migrated, never rebuilt. A key in `authz-key.pem`
+  is never replaced by the server. *Checked by*
+  `a_refresh_token_is_used_once_and_the_grants_outlive_a_restart`,
+  `nothing_private_is_written_under_apps_dir` (the `backup` command).
+
+Not covered, beside what "What is not covered" lists: **the pages' looks and words**
+(the login, consent, launch and grants pages: their HTML, their texts, their
+stylesheet; that they hold no script, can't be framed and post only to this server is
+covered, *checked by* CI's `authorization-browser` job in Firefox and Chrome); how
+many patients or encounters a page lists; the lifetime of a login session and of an
+authorization code; and what is sent to the log.
+
 ### Configuration
 
 - `config.yaml` keys, their meaning and their defaults.
@@ -114,7 +177,8 @@ case group), the search comparison (`ci/search_compare.py`), and the tests under
   Migrations run automatically on start.
 - Migrations are **forward-only**: once a newer minor has opened a `data_dir`, older
   versions can't. To go back, restore the backup taken before upgrading.
-- `resources.sqlite` and `audit.sqlite` hold your data and are migrated, never rebuilt.
+- `resources.sqlite` and `audit.sqlite` hold your data and are migrated, never rebuilt
+  (and `authz.sqlite`, where the authorization server has been on).
   The search index (`search_index*.sqlite`, including its generations
   `search_index.gN.sqlite` and the full text) is derived: any release may rebuild it — in
   the background, the previous index answering searches until the switch — and you may

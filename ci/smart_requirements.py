@@ -84,7 +84,7 @@ BASELINE = os.path.join(HERE, "smart_requirements_baseline.json")
 COLUMNS = ["id", "conformance", "inferno", "url", "requirement", "answer"]
 MILESTONES = ["G1", "G2", "A1", "A2", "A3", "A4", "A5", "A6", "A7"]
 # The milestones that have ended: none of their rows is `planned` any more.
-DONE = []
+DONE = ["G1", "G2", "A1", "A2", "A3", "A4", "A5", "A6", "A7"]
 # What a row may be `n/a` for, where its text doesn't name a capability
 # ("listing the `x` capability"): by page (the id without its number), or by id.
 NA_OF = {

@@ -55,8 +55,9 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   `<issuer>/introspect` (milestone A6), for an operator or a token with the scope
   `introspect`. The well-known document's `scopes_supported` writes out, for an app's
   scope of every type (`patient/*.rs`), the scope of each type that has a US Core
-  profile. **Not built yet**: apps with a client secret; and not a promise of
-  STABILITY.md yet. A grant is ended by
+  profile. **Not built**: apps with a client secret. STABILITY.md has a
+  section for it: what of it is a promise from 1.0. A start says which users'
+  `fhir_user` is not in the store. A grant is ended by
   its app (`POST /revoke`, RFC 7009) or by its user (a page of the access they have
   given, at `<issuer>/authorize/grants`, with a sign-out). `apps.dir` together with it is refused at start
   (a page under `/apps/` would share the login page's origin). The pages hold no
