@@ -900,7 +900,20 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    sign-out that left the session at the server: the browser forgets the cookie
    either way), and has a test that sends the kept cookie again.
 5. Inferno: `offline_access` asked for in the launches, the refresh tests no longer
-   skipped.
+   skipped. **Done** (the tokens job). Each of the US Core suite's three launches
+   asks for `offline_access` (the kit's default, no longer left out) and its three
+   token refresh tests pass; the FHIR API group and the two granular parts then run
+   with the tokens the refresh gave: 544, 19 and 19 pass, as before. The SMART kit's
+   Standalone Launch group: 18 pass (the launch's twelve, and its two refresh groups,
+   without a `scope` and with the scopes received), 8 skipped for want of an
+   `id_token` (A4). Still listed as failing: US Core's test of the well-known
+   document, for `introspection_endpoint` (A6). **§12.7's question is answered:**
+   Inferno's client keeps the refresh token each answer gives and uses that one
+   next, across the groups of the US Core suite as within the SMART kit's, so
+   rotation with no grace period refused nothing of it. Not run: Inferno as an
+   asymmetric app (its launches here are a public app's; sazare's own flow test is
+   what holds an asymmetric app's exchange and refresh), and `online_access` (the
+   kit asks for it in its EHR launches, A5).
 
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
@@ -977,7 +990,8 @@ proposed, and 14 is B's finding:
 7. **Refresh tokens**: rotation with reuse revoking the grant, 30 days for
    `offline_access` (proposed; both for). If Inferno's client is found to reuse an old
    one across its groups, rotation keeps a short grace (seconds), decided with what A3
-   shows. Read since (2026-12-14, the SMART kit 1.0.2 CI loads, `token_refresh_test.rb`
+   shows (shown, 2026-12-16: it doesn't reuse one, and there is no grace; §11, A3,
+   part 5). Read since (2026-12-14, the SMART kit 1.0.2 CI loads, `token_refresh_test.rb`
    and `token_refresh_body_test.rb`): the refresh test keeps the refresh token the
    response gives (the old one only when the response has none) and hands it on as the
    session's `smart_auth_info`, so within the kit's own tests a rotated token isn't
