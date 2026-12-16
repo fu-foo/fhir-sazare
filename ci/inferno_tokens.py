@@ -491,7 +491,6 @@ EHR = {
 EHR_NO_REQUEST = {
     "smart_discovery_stu2_2-well_known_capabilities_stu2",
     "smart_ehr_launch_stu2_2-smart_app_launch",
-    "smart_ehr_launch_stu2_2-smart_launch_received",
     "smart_ehr_launch_stu2_2-ehr_auth_tls",
     "smart_ehr_launch_stu2_2-ehr_token_tls",
     "smart_ehr_launch_stu2_2-smart_app_redirect_stu2",
