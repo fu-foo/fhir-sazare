@@ -6,7 +6,34 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ## Unreleased
 
+### Security
+- **A token with `patient/` scopes could put a resource into another patient's
+  record, by a transaction** (0.33.2, and 0.33.0 and earlier; 0.33.1 refused it, by
+  the text that 0.33.2 changed). While a transaction is judged, a reference to a
+  sibling entry's `fullUrl` is read as the resource that entry will be. That was done
+  for every entry with a `fullUrl`, and the transaction itself does it for the entries
+  that write one (`POST`, `PUT`): a `DELETE` entry with the `fullUrl` `Patient/p2`
+  made every `Patient/p2` in the bundle be judged as `Observation/new`, a reference to
+  no patient, and stored as it was written. p1's token wrote an Appointment with p2 as
+  a participant so, and it was in p2's compartment: p2's searches and `$everything`
+  showed it. Nothing of p2's was read or changed by it. One function now says which
+  entries a `fullUrl` stands for, for the judging and for the writing. Found in a
+  review of 0.33.2.
+
+### Fixed
+- **What a primitive carries beside its value (`_status` and the like), for a write
+  with `patient/` scopes.** The R4 definitions were not followed into it: a
+  `valueCanonical` in an extension there was not judged as 0.33.2 says a `canonical`
+  is (no search reads one there, so nothing was found by it), and an Expression's
+  `reference` there, a link, was held to a Reference's forms and refused (403). Both
+  are read as anywhere else.
+
 ### Behavior changes
+- **A transaction with `patient/` scopes** (Security, above): 403 where a reference
+  is written as the `fullUrl` of a `DELETE` entry and names another patient. A
+  `fullUrl` of a `DELETE` entry stands for nothing in a reference, as in the
+  transaction itself; one of a `POST` or `PUT` entry as before.
+
 - **An instance's history shows the versions the token reaches, and leaves the others
   out.** For a token with `patient/` scopes, `GET /Type/id/_history` of a resource that
   was ever another patient's (moved from one patient to another, or naming two) was
