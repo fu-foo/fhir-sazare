@@ -2800,3 +2800,35 @@ async fn the_revocation_and_introspection_endpoints_are_said_whatever_the_token_
     assert_eq!(document["revocation_endpoint"], format!("{ISSUER}/revoke"));
     assert_eq!(document["introspection_endpoint"], format!("{ISSUER}/introspect"));
 }
+
+/// A launch is its user's to the end: a request that names one is consented
+/// to by the user who made the launch and nobody else, also when someone
+/// else signs in to the same browser after the consent page was shown (the
+/// requests a session keeps go on with it through a login). The request is
+/// dropped and the app told, as at the two earlier steps.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_launch_s_request_is_consented_to_by_the_launch_s_user_alone() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    // Dr Smith opens the app for patient b, and the consent page is shown.
+    let (mut browser, launch) = ehr_launch(&base, SMITH, "b", None).await;
+    let consent = browser.get(&authorize_query("launch patient/Observation.rs", &[("launch", Some(&launch))])).await;
+    assert!(consent.status == 200 && consent.body.contains("asks for access"), "{}", consent.body);
+    let request = consent.field("request");
+    // Amy (a patient user, patient a) signs in to the same browser.
+    let signed = browser.post("/authorize/login", &[("form_token", &consent.field("form_token")), ("username", AMY.0), ("password", AMY.1)]).await;
+    assert_eq!((signed.status, signed.location.as_deref()), (303, Some("/authorize/grants")), "{}", signed.body);
+    let page = browser.get("/authorize/grants").await;
+    assert!(page.body.contains("amy"), "{}", page.body);
+    // The request Dr Smith's launch left waiting, allowed by Amy.
+    let back = browser.post("/authorize/consent", &[("form_token", &page.field("form_token")), ("request", &request), ("decision", "allow"),
+        ("patient", "b"), ("scope", "launch"), ("scope", "patient/Observation.rs")]).await;
+    assert_eq!(back.status, 303, "{}", back.body);
+    let (address, query) = back.sent_to();
+    assert_eq!(address, CALLBACK);
+    assert!(value(&query, "code").is_none(), "a code for patient b, to amy: {query:?}");
+    assert_eq!(value(&query, "error").as_deref(), Some("access_denied"), "{query:?}");
+    // And it is gone: nobody consents to it later.
+    let again = browser.post("/authorize/consent", &[("form_token", &page.field("form_token")), ("request", &request), ("decision", "allow"), ("patient", "b"), ("scope", "launch")]).await;
+    assert_eq!(again.status, 400, "{}", again.body);
+}

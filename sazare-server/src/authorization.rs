@@ -540,6 +540,12 @@ pub async fn consent(State(state): State<Arc<AppState>>, headers: HeaderMap, bod
     let gone = || refused_page(StatusCode::BAD_REQUEST, "This request is no longer waiting. Start again from the app.");
     let Some(request_id) = one(&fields, "request") else { return gone() };
     let Some(request) = sessions.request(&id, request_id, now) else { return gone() };
+    // Asked again here, where the grant is made: the requests a session
+    // keeps go on with it through a login, so the user consenting may be
+    // another than the one the page was shown to.
+    if let Some(refusal) = not_the_launch_s_user(&state, &id, request_id, &request, &user, None, now) {
+        return refusal;
+    }
     let Some((offer, app, fhir_user)) = offer_for(&state, settings, &request, &user) else {
         return refused_page(StatusCode::BAD_REQUEST, "This user can't grant access.");
     };
