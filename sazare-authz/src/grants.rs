@@ -160,6 +160,15 @@ fn hash(token: &str) -> [u8; 32] {
     sha2::Sha256::digest(token.as_bytes()).into()
 }
 
+/// Why `Grants::keep` kept nothing.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NotKept {
+    /// The login session the grant was made in has ended since.
+    SessionEnded,
+    /// The grants' file couldn't be written.
+    Failed(String),
+}
+
 /// A login session's id as a grant names it: its hash, never the id.
 pub fn session_mark(session_id: &str) -> [u8; 32] {
     hash(session_id)
@@ -229,6 +238,11 @@ impl Grants {
             other => return Err(format!("schema {other}, and this version of sazare reads schema {SCHEMA}")),
         }
         conn.execute_batch("PRAGMA foreign_keys = ON;").map_err(|e| e.to_string())?;
+        // The login sessions that ended while this process ran, so a grant
+        // made in one is not kept after it (a code is exchanged up to a
+        // minute after its consent, and the sign-out may come between). Of
+        // this connection and gone with it, as the sessions are: no schema.
+        conn.execute_batch("CREATE TEMP TABLE sessions_ended (session BLOB PRIMARY KEY, ended INTEGER NOT NULL);").map_err(|e| e.to_string())?;
         Ok(Self { conn: Mutex::new(conn) })
     }
 
@@ -273,10 +287,19 @@ impl Grants {
     /// Keep a grant and give its first refresh token. `expires` is the
     /// grant's last moment; `session` the login session an `online_access`
     /// grant was made in; `app_auth` how the app authenticated when it got
-    /// it (`AppAuth::name`).
-    pub fn keep(&self, grant: &Grant, kind: Kind, session: Option<[u8; 32]>, expires: u64, app_auth: &str, now: u64) -> Result<String, String> {
+    /// it (`AppAuth::name`). A grant of a session that has ended is not
+    /// kept: its code was given before the sign-out and shown after it, and
+    /// nothing would end the grant before the session's last moment.
+    pub fn keep(&self, grant: &Grant, kind: Kind, session: Option<[u8; 32]>, expires: u64, app_auth: &str, now: u64) -> Result<String, NotKept> {
+        let failed = |e: rusqlite::Error| NotKept::Failed(e.to_string());
         let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(failed)?;
+        if let Some(mark) = session {
+            let ended: bool = tx.query_row("SELECT EXISTS (SELECT 1 FROM temp.sessions_ended WHERE session = ?1)", params![mark.to_vec()], |r| r.get(0)).map_err(failed)?;
+            if ended {
+                return Err(NotKept::SessionEnded);
+            }
+        }
         tx.execute(
             "INSERT INTO grants (id, client_id, user, fhir_user, scopes, patient, kind, session, created, expires, app_auth, encounter)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
@@ -295,11 +318,11 @@ impl Grants {
                 grant.encounter
             ],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(failed)?;
         let token = random_id();
         tx.execute("INSERT INTO refresh_tokens (hash, grant_id, issued) VALUES (?1, ?2, ?3)", params![hash(&token).to_vec(), grant.id, now as i64])
-            .map_err(|e| e.to_string())?;
-        tx.commit().map_err(|e| e.to_string())?;
+            .map_err(failed)?;
+        tx.commit().map_err(failed)?;
         Ok(token)
     }
 
@@ -402,8 +425,9 @@ impl Grants {
         Ok(Some(grant_id))
     }
 
-    /// A login session ended (logout): its `online_access` grants end. Their
-    /// ids.
+    /// A login session ended (a sign-out, or a sign-in over it): its
+    /// `online_access` grants end, the ones kept already (their ids) and
+    /// the ones a code of that session would still make.
     pub fn end_session(&self, session: [u8; 32], now: u64) -> Result<Vec<String>, String> {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
@@ -414,6 +438,11 @@ impl Grants {
         };
         tx.execute("UPDATE grants SET ended = ?1, why = ?2 WHERE session = ?3 AND ended IS NULL", params![now as i64, Why::SessionEnded.name(), session.to_vec()])
             .map_err(|e| e.to_string())?;
+        // And the ones not kept yet (`keep`). A session's mark is remembered
+        // for as long as a session lasts at most: no grant made in it would
+        // have gone on after that.
+        tx.execute("DELETE FROM temp.sessions_ended WHERE ended + ?1 <= ?2", params![crate::session::SESSION_MAX_SECS as i64, now as i64]).map_err(|e| e.to_string())?;
+        tx.execute("INSERT OR REPLACE INTO temp.sessions_ended (session, ended) VALUES (?1, ?2)", params![session.to_vec(), now as i64]).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok(ids)
     }
@@ -623,6 +652,10 @@ mod tests {
         let off = grants.keep(&grant("off", "app", "smith"), Kind::Offline, None, 10_000, "public", 100).unwrap();
         assert_eq!(grants.end_session(s1, 200).unwrap(), ["on1"]);
         assert_eq!(grants.end_session(s1, 201).unwrap(), Vec::<String>::new());
+        // A grant of the ended session isn't kept after it (its code was
+        // given before the end).
+        assert_eq!(grants.keep(&grant("late", "app", "smith"), Kind::Online, Some(s1), 10_000, "public", 202), Err(NotKept::SessionEnded));
+        assert_eq!(grants.of_user("smith", 203).unwrap().iter().filter(|k| k.id == "late").count(), 0);
         assert_eq!(grants.refresh(&on1, "app", "public", None, 300).unwrap(), Refresh::Unknown);
         let (_, _, on2) = rotated(grants.refresh(&on2, "app", "public", None, 300).unwrap());
         // A start: the sessions are gone, and the online grants with them.

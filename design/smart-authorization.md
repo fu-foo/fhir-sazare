@@ -1233,6 +1233,22 @@ after it stopped on (**so**); `check` says it too, with the same search paramete
 Not taken: looking at a backend client's `allowed_scopes` the same way (released
 configurations start today that would stop).
 
+**Two reviews of 0.33.2 and of main after it (2026-12-17; both reviewers).** One
+point is here: a code is shown up to a minute after its consent, and a sign-out (or a
+sign-in over the session) between the two ended the grants that existed, of which the
+code's was none yet. Exchanged afterwards, it made an `online_access` grant of a
+session that was over, which nothing ended before the session's eighth hour (**so**:
+a test signed out, exchanged the code and refreshed). The grants' store remembers the
+sessions that ended while the process runs (a table of its connection, gone with it as
+the sessions are; no schema change), `keep` refuses a grant of one in the transaction
+that would write it, so no order of the two leaves one, and the token endpoint answers
+`invalid_grant` with no access token. An `offline_access` grant is of no session, and
+its code is exchanged after a sign-out. The other two points are the resource
+server's (a `DELETE` entry's `fullUrl`, in 0.33.2 and before 0.33.1; what a primitive
+carries beside its value: CHANGELOG). Proposed for after 1.0 and not taken now:
+judging a patient-scoped write by what the index makes of it (`IndexBuilder`'s
+references), beside the reading of the body, so the two can't read a text two ways.
+
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
 (`grant_scopes`), and stay so. §9's example gives an app `patient/*.rs`, and an app
