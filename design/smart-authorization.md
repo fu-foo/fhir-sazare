@@ -952,6 +952,22 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    without being asked for. Part 3 shows what Inferno's test of the claim does with
    it.
 3. Inferno: `openid fhirUser` asked for, the OpenID Connect tests no longer skipped.
+   **Done** (the tokens job). The launches ask for what the kit asks for by default,
+   nothing left out. The SMART kit's Standalone Launch group passes whole: 26 of 26
+   (discovery, the launch, OpenID Connect's eight, the two refresh groups). The US
+   Core suite's three launches: 57 of 60 pass and nothing is skipped; the FHIR API
+   group and the granular parts pass as before (544, 19, 19). Three fail and are
+   listed, each with its reason: US Core's test of the well-known document
+   (`introspection_endpoint`, A6), and, in each of the two granular launches,
+   Inferno's test of the `fhirUser` claim, which reads the resource the claim names
+   with the launch's access token: a token for Condition and Observation alone, and
+   so a 403 (part 2's decision, seen at work; with the resource-level launch's
+   token, which has a scope for Practitioner, the same test passes). That group is
+   optional in the kit. The first run had that test fail in the resource-level
+   launch too, with a 404: the job's user named a Practitioner the seed doesn't have
+   (`practitioner-example` for `pract-example`, written so since A2 and read by
+   nothing until this test). sazare doesn't look at start whether a user's
+   `fhir_user` is in the store: a name that is wrong is found when an app reads it.
 
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
