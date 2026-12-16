@@ -498,6 +498,19 @@ pub async fn login(
         None => return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The login couldn't be checked."),
     };
     crate::audit::log_auth_attempt(&ip.to_string(), Some(&user), true);
+    // Somebody was signed in here: that session ends now, and the grants
+    // given for as long as it lasted with it, as at a sign-out (they keep
+    // the mark of the id that is about to go, and nothing would end them).
+    if let Some(was) = &view.user {
+        match state.authorization.grants.end_session(grants::session_mark(&id), now) {
+            Ok(ended) => {
+                for grant in &ended {
+                    tracing::info!(user = %was, grant = %grant, "Audit: grant ended with its session (signed in over)");
+                }
+            }
+            Err(_) => return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The login couldn't be finished. Try again."),
+        }
+    }
     // A new session id, with what the old one kept; the old one is gone.
     let Some(new_id) = state.authorization.sessions.login(&id, &user, now) else {
         return refused_page(StatusCode::FORBIDDEN, "This page is out of date. Start again from the app.");

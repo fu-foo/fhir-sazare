@@ -2845,3 +2845,33 @@ async fn a_launch_s_request_is_consented_to_by_the_launch_s_user_alone() {
     let again = browser.post("/authorize/consent", &[("form_token", &page.field("form_token")), ("request", &request), ("decision", "allow"), ("patient", "b"), ("scope", "launch")]).await;
     assert_eq!(again.status, 400, "{}", again.body);
 }
+
+/// A session ends when someone signs in over it, as it does at a sign-out:
+/// the `online_access` grants given in it end there. (The session got a new
+/// id and its grants kept the old one's mark: no sign-out ended them, and
+/// they went on to their eighth hour.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn signing_in_over_a_session_ends_the_grants_given_in_it() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    let scope = "launch/patient patient/Observation.rs online_access";
+    let mut browser = Browser::new(&base);
+    let login = browser.get(&authorize_query(scope, &[])).await;
+    let consent = browser.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", SMITH.0), ("password", SMITH.1)]).await;
+    assert!(consent.status == 200 && consent.body.contains("asks for access"), "{}", consent.body);
+    let back = browser.post("/authorize/consent", &[("form_token", &consent.field("form_token")), ("request", &consent.field("request")), ("decision", "allow"), ("patient", "a"),
+        ("scope", "launch/patient"), ("scope", "patient/Observation.rs"), ("scope", "online_access")]).await;
+    let code = value(&back.sent_to().1, "code").unwrap_or_else(|| panic!("no code: {:?}", back.location));
+    let (status, _, body) = exchange(&base, &code_fields(&code)).await;
+    assert_eq!(status, 200, "{body}");
+    let first: Value = serde_json::from_str(&body).unwrap();
+    // It refreshes while its session is there.
+    let (status, second) = refresh(&base, text(&first, "refresh_token"), &[]).await;
+    assert_eq!(status, 200, "{second}");
+    // Amy signs in, in the same browser, with nobody signed out.
+    let page = browser.get("/authorize/grants").await;
+    let signed = browser.post("/authorize/login", &[("form_token", &page.field("form_token")), ("username", AMY.0), ("password", AMY.1)]).await;
+    assert_eq!((signed.status, signed.location.as_deref()), (303, Some("/authorize/grants")), "{}", signed.body);
+    let (status, refused) = refresh(&base, text(&second, "refresh_token"), &[]).await;
+    assert_eq!((status, refused["error"].as_str()), (400, Some("invalid_grant")), "Dr Smith's session is over: {refused}");
+}

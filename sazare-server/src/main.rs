@@ -494,18 +494,7 @@ async fn serve(args: Vec<String>) {
     // loudly here rather than producing wrong results later. This is how JP Core
     // (or any IG) search params are supplied now — drop them in alongside the
     // matching profiles in profiles/.
-    let mut search_param_registry = SearchParamRegistry::new();
-    match ProfileLoader::load_resources_from_directory(config.ig_dir().join("searchparameters"), "SearchParameter") {
-        Ok(sps) => {
-            for sp in &sps {
-                match search_param_registry.register_search_parameter(sp) {
-                    Ok(()) => {}
-                    Err(e) => tracing::warn!("Skipping custom search parameter: {}", e),
-                }
-            }
-        }
-        Err(e) => tracing::warn!("Failed to load custom search parameters: {}", e),
-    }
+    let search_param_registry = loaded_search_parameters(&config);
 
     // Auto-reindex if the search index is empty (fresh deploy, or after an index wipe
     // following a schema change like added common params _id/_profile/_tag/etc.)
@@ -1119,10 +1108,40 @@ fn validation_registries(config: &ServerConfig) -> Result<(ProfileRegistry, Term
 /// profile — and conditional references stored unresolved. Read-only,
 /// safe while the server runs, and before an upgrade (no migration). Exit 1
 /// when any doesn't fit.
+/// The search parameters a server with this configuration has: R4's and US
+/// Core's, and the ones in the IG directory (one that can't be registered
+/// is said and left out).
+fn loaded_search_parameters(config: &ServerConfig) -> SearchParamRegistry {
+    let mut search_param_registry = SearchParamRegistry::new();
+    match ProfileLoader::load_resources_from_directory(config.ig_dir().join("searchparameters"), "SearchParameter") {
+        Ok(sps) => {
+            for sp in &sps {
+                match search_param_registry.register_search_parameter(sp) {
+                    Ok(()) => {}
+                    Err(e) => tracing::warn!("Skipping custom search parameter: {}", e),
+                }
+            }
+        }
+        Err(e) => tracing::warn!("Failed to load custom search parameters: {}", e),
+    }
+    search_param_registry
+}
+
 fn run_check(config: &ServerConfig) -> i32 {
     // What `start` would warn of, such as a setting a later version refuses.
     for note in &config.notes {
         eprintln!("warning: {note}");
+    }
+    // What stops a start once the search parameters are loaded: an app's
+    // scope whose query the API doesn't evaluate.
+    if let Some(settings) = sazare_server::authorization::settings(config) {
+        let problems = sazare_server::authorization::scopes_that_grant_nothing(settings, &loaded_search_parameters(config));
+        if !problems.is_empty() {
+            for problem in &problems {
+                eprintln!("Configuration error: {problem}");
+            }
+            return 1;
+        }
     }
     let path = config.resources_db_path();
     if !path.exists() {

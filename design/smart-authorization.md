@@ -1221,6 +1221,18 @@ token; it refuses, and reading it with `reference::written` needs the base
 compared (another server's `Patient/<id>` is not this one's). And a line in the
 README on what many requests do to a login that waits.
 
+**A review of 0.33.1 and of main after the three (2026-12-16; the second reviewer
+again).** Three points are the resource server's and in the released 0.33.1 (a
+transaction refused, a `canonical`, a base with `_history`: CHANGELOG). Two are here:
+a sign-in over a signed-in session gave the session a new id and left the
+`online_access` grants given in it with the old one's mark, so no sign-out ended them
+(**so**: a test refreshed one after another user had signed in); a session ends
+there now, and its grants with it, as at a sign-out. And `sazare-server check`
+answered 0 for an app's scope whose query the API doesn't evaluate, which the start
+after it stopped on (**so**); `check` says it too, with the same search parameters.
+Not taken: looking at a backend client's `allowed_scopes` the same way (released
+configurations start today that would stop).
+
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
 (`grant_scopes`), and stay so. §9's example gives an app `patient/*.rs`, and an app
