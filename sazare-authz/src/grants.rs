@@ -446,6 +446,7 @@ mod tests {
             fhir_user: format!("Practitioner/{user}"),
             scopes: ["launch/patient", "offline_access", "patient/Observation.rs", "patient/Condition.rs"].map(String::from).to_vec(),
             patient: Some("a".to_string()),
+            nonce: None,
             session: None,
         }
     }

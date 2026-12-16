@@ -931,6 +931,26 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
 2. `GET /jwks` and `/.well-known/openid-configuration`; `openid` and `fhirUser`
    granted, the `id_token` in the token response; `issuer`, `jwks_uri` and
    `sso-openid-connect` in the SMART document; the key in the backup; the rows.
+   **Done.** The `id_token`: `iss` the issuer as configured, `sub` the user's name,
+   `aud` the app's `client_id` (never this server: §12.3), `iat`, `exp` (the access
+   token's life), `nonce` when the request had one, and `fhirUser` only with its
+   scope, as `<FHIR base>/<Patient|Practitioner>/<id>`. None at a refresh (nobody
+   signed in). The key is opened at a start with the authorization server on, with
+   the grants' file, and neither file is made with it off. The test of §12.3: the
+   access token is HS256 and verifies with no published key; the `id_token` is a 401
+   at the API; and a token forged with the published key as an HMAC secret is a 401.
+   `backup` copies the key as it is, for its owner alone, never over one that is
+   there. The ten rows of A4 are met by two tests (48 planned of 222); twelve
+   breaks, each failing a test. **Decided here, to be confirmed: `fhirUser` names
+   the user's resource and doesn't open it.** SMART describes the scope as
+   "permission to retrieve information about the current logged-in user"; in sazare
+   reading that resource takes a scope for its type, as any read does, and an app
+   that asks `openid fhirUser` with scopes for Condition and Observation alone gets
+   the URL and a 403 behind it. Letting the scope read that one resource would be a
+   rule of the resource server's, for tokens of any issuer (§4: it doesn't ask whose
+   a token is), and so a change for servers with an identity provider too: not made
+   without being asked for. Part 3 shows what Inferno's test of the claim does with
+   it.
 3. Inferno: `openid fhirUser` asked for, the OpenID Connect tests no longer skipped.
 
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a

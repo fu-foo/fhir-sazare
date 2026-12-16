@@ -254,11 +254,17 @@ pub async fn smart_configuration(State(state): State<Arc<AppState>>) -> axum::re
     // grant its codes are exchanged by, PKCE as it is required of every app
     // (S256, never plain), and what a launch can be today: standalone, by a
     // public app, with a patient chosen at consent, and a refresh token
-    // (`offline_access`, `online_access`). Nothing of an EHR launch or
-    // OpenID Connect until they exist.
+    // (`offline_access`, `online_access`), and OpenID Connect: an
+    // `id_token` for `openid`, with `issuer` and `jwks_uri` here, which
+    // `sso-openid-connect` requires. Nothing of an EHR launch until it
+    // exists.
     if let (Some(settings), Some(endpoint)) = (crate::authorization::settings(config), crate::authorization::authorization_endpoint(config)) {
         body["authorization_endpoint"] = json!(endpoint);
         body["grant_types_supported"] = json!(["authorization_code", "client_credentials", "refresh_token"]);
+        if let (Some(issuer), Some(jwks_uri)) = (config.auth.jwt.as_ref().and_then(|j| j.issuer.as_deref()), crate::authorization::jwks_uri(config)) {
+            body["issuer"] = json!(issuer);
+            body["jwks_uri"] = json!(jwks_uri);
+        }
         // Where an app gives its refresh token up (RFC 7009), beside the
         // token endpoint.
         if let Some(token_endpoint) = body["token_endpoint"].as_str().and_then(|t| t.strip_suffix("/token")) {
@@ -267,7 +273,7 @@ pub async fn smart_configuration(State(state): State<Arc<AppState>>) -> axum::re
         body["code_challenge_methods_supported"] = json!(["S256"]);
         body["token_endpoint_auth_methods_supported"] = json!(["private_key_jwt", "none"]);
         body["capabilities"] = json!([
-            "launch-standalone", "client-public", "client-confidential-asymmetric", "context-standalone-patient",
+            "launch-standalone", "client-public", "client-confidential-asymmetric", "sso-openid-connect", "context-standalone-patient",
             "permission-patient", "permission-user", "permission-offline", "permission-online", "permission-v1", "permission-v2",
             "authorize-post"
         ]);

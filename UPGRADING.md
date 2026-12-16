@@ -55,8 +55,10 @@ into `data_dir`, delete every `search_index*` file — the index generations
   written: a configuration without it starts and answers as before. **With it on, a
   new file appears in the data directory: `authz.sqlite`** (the grants that have a
   refresh token; made at the first start with it on, for its owner alone).
-  `sazare-server backup` copies it when it is there, and a restore puts it back with
-  the other two. Going back to a version without it, the file is simply not read; it
+  Beside it, **`authz-key.pem`**: the RSA key `id_token`s are signed with, made at
+  the same start, for its owner alone. `sazare-server backup` copies both when they
+  are there (a backup with the key in it is a secret, as the data directory is), and
+  a restore puts them back with the other two. Going back to a version without it, the file is simply not read; it
   can be deleted, and every refresh token ends with it.
 - **config.yaml: what may stop sazare from starting.** Two entries of
   `auth.smart.backend_clients` with the same `client_id`. Only the first was ever
