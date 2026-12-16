@@ -142,10 +142,12 @@ Know these before you rely on sazare:
   a browser page only the dashboard's own origin with Basic credentials can open it, not
   a SMART app with a bearer token. Another way may be added.
 - **Auth:** API keys, Basic, JWT (HS256/RS256/JWKS) with SMART v1 and v2 scopes, SMART
-  Backend Services. A built-in authorization server for user login is being built
-  (Authorization, below): today a standalone launch by a public app or one that signs
-  its token requests, or a launch from sazare's own launch page (an EHR launch), with
-  refresh tokens and an `id_token`; for more, use an external IdP. SMART v2 granular scopes (`?category=...`) narrow what is read and found
+  Backend Services. A built-in authorization server for user login (SMART App Launch;
+  Authorization, below): a standalone launch or a launch from sazare's own launch page
+  (an EHR launch), by a public app or one that signs its token requests, with refresh
+  tokens, an `id_token` and token introspection. Its users and apps are in the
+  configuration file: for registration by users, password reset or MFA, use an
+  external IdP. SMART v2 granular scopes (`?category=...`) narrow what is read and found
   (US Core's, for Condition and Observation); they don't write.
 
 ---
@@ -642,16 +644,43 @@ every token kind × interaction × target, searches, Bundles, conditional intera
 operations, the dashboard, paths written otherwise and the audit entries
 ([`authz_matrix_test.rs`](sazare-server/tests/authz_matrix_test.rs)).
 
-**The authorization server (SMART App Launch), being built.** With
+**The authorization server (SMART App Launch).** With
 `auth.smart.authorization.enabled: true`, sazare has its own login and consent pages: an
 app sends the user to `<issuer>/authorize`, the user logs in and says what the app may
 do, and the app exchanges the code it gets back for an access token at `/token`. Off by
-default, and without that line no route of it exists (404). **What is built today: a
+default, and without that line no route of it exists (404). **What it does: a
 standalone launch and a launch from the EHR's side, by a public app or one that signs
 its token requests, with refresh tokens, an `id_token` and token introspection**; no
-app with a client secret. The requirements this is built to are
-`ci/smart_requirements.tsv`, some of them still planned; the README makes no claim of
-SMART App Launch conformance until they are met.
+app with a client secret.
+
+What is claimed of it, and what checks each claim in CI:
+
+- **Every requirement SMART App Launch 2.2 and US Core 8 make of a server that
+  authorizes is accounted for**, row by row, in `ci/smart_requirements.tsv` (the lists
+  Inferno's kits are built from): met by a test of sazare's that names the row, met by
+  a test of Inferno's, the operator's (said at the end of this README), or not
+  applicable with the capability it would go with. None is left open; a row once met
+  can't go back unseen (the CI `generated` and `test` jobs).
+- **Inferno's SMART App Launch kit** (STU 2.2 suite) passes, every test of these
+  groups, against sazare over TLS: Standalone Launch, EHR Launch, Backend Services,
+  Token Introspection (the CI job `us-core tokens`).
+- **Inferno's US Core kit** (the v8 suite, with its SMART App Launch 2.0 option): the
+  Standalone Launch and the EHR Launch pass; the US Core FHIR API group passes with a
+  launch's token; Granular Scopes 1 and 2 pass, each with a launch of its own. **One
+  test of an optional group doesn't pass, in each of the two granular launches**:
+  the one that reads the resource the `fhirUser` claim names, with a token whose
+  scopes are for Condition and Observation alone. In sazare `fhirUser` says who the
+  user is and reading that resource takes a scope for its type (below); the same test
+  passes in the launches whose token has one.
+- **The pages** (login, consent, launch, grants) are walked through in Firefox and
+  Chrome in CI: what only a browser enforces of them (the CI job
+  `authorization-browser`).
+
+Not claimed: ONC certification or Inferno's (g)(10) kit; the US Core v7 suite and the
+suites' SMART App Launch 2.2 option with tokens (CI runs v8 with 2.0); the EHR launches
+of the two granular groups; Inferno as an app that signs its requests (sazare's own
+tests hold that); Safari. And nothing of an identity provider: no registration by
+users, no password reset, no MFA, no federation.
 
 ```yaml
 auth:
@@ -1376,6 +1405,9 @@ see the [design document](design/search-index-v2.md) for the numbers.
 - Done: R4 conformance — every R4 resource type searchable, writes checked against the R4
   definitions (elements, types, required elements, primitive formats, choices, empty
   values), unsupported search syntax refused; security review
+- Done: a built-in authorization server (SMART App Launch: standalone and EHR launch,
+  refresh tokens, OpenID Connect, token introspection), every requirement accounted for
+  ([design](design/smart-authorization.md))
 - Stability policy: what 1.0 promises
 - End-to-end and security review before the release
 

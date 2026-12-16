@@ -2433,11 +2433,14 @@ async fn the_api_holds_a_token_to_its_scopes_patient_level_user_level_and_v1() {
 ///
 /// An update where the id is new makes the resource for a token with `c`
 /// as well as `u`, and is refused for one with `u` alone: sazare takes a
-/// create for a create, however it is asked. SMART's note reads the other
-/// way ("allowed by the update scope", scopes-and-launch-context #123):
-/// that row is not claimed by this test, and waits for a decision.
+/// create for a create, however it is asked. SMART's note on it ("some
+/// servers allow for an update operation to create a new instance, and this
+/// is allowed by the update scope", scopes-and-launch-context #123) is read
+/// as leave given to a server, not as a duty (decided 2026-12-16, the
+/// maintainer): an update that creates is under the update scope here too,
+/// with the create scope beside it.
 ///
-/// requirement: scopes-and-launch-context-119, scopes-and-launch-context-130, scopes-and-launch-context-140, scopes-and-launch-context-144
+/// requirement: scopes-and-launch-context-119, scopes-and-launch-context-123, scopes-and-launch-context-130, scopes-and-launch-context-140, scopes-and-launch-context-144
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_scope_grants_its_types_and_the_server_s_rules_stand_over_it() {
     let (base, _dir) = start(&writing_settings()).await;
@@ -2455,7 +2458,7 @@ async fn a_scope_grants_its_types_and_the_server_s_rules_stand_over_it() {
 
     // An update of an id that isn't there is a create: with `u` alone it is
     // refused, and says which permission it wants; with `c` and `u` it makes
-    // the resource. (See the comment above: SMART's #123.)
+    // the resource (the comment above, on SMART's #123).
     let updating = token_of(&base, SMITH, "user/Practitioner.u", None, None).await;
     let updating = text(&updating, "access_token");
     let new_one = json!({"resourceType": "Practitioner", "id": "new-one"});

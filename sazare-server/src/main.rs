@@ -588,6 +588,14 @@ async fn serve(args: Vec<String>) {
             std::process::exit(1);
         }
     };
+    // A user of the login page whose FHIR resource isn't in the store:
+    // said, not refused (the resource may be loaded after the start).
+    if let Some(settings) = sazare_server::authorization::settings(&config) {
+        let exists = |kind: &str, id: &str| store.get(kind, id).ok().flatten().is_some();
+        for note in sazare_server::authorization::users_not_in_the_store(settings, &exists) {
+            tracing::warn!("{note}");
+        }
+    }
     let state = Arc::new(AppState {
         store,
         index: Mutex::new(index),

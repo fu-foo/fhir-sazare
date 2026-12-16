@@ -1090,7 +1090,20 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    released, not made without being asked for. The table: 221 of 222 answered (187
    by tests, 2 by Inferno's, 26 `n/a`, 6 the operator's).
 2. What is claimed (§2): the README, STABILITY.md and sazare.dev, once the points
-   left "to confirm" in A2 to A6 are decided; then 1.0.
+   left "to confirm" in A2 to A6 are decided; then 1.0. **Decided (2026-12-16, the
+   maintainer, each as recommended; §12.15 to §12.23), and written:** the last row
+   of the table (#123) is answered, so the table has none planned and its check
+   takes every milestone for ended; STABILITY.md has a section for the
+   authorization server, each promise with what checks it, and what of it is not
+   covered (the pages' looks and words, the sizes of their lists, the lifetimes of
+   a session and a code); the README claims it, with what CI shows for each claim
+   and what is not claimed. **§2's claim is narrower than it was written:** CI runs
+   the US Core v8 suite with tokens under its SMART 2.0 option, not v7 nor the 2.2
+   option, and not the granular groups' EHR launches; and one optional test doesn't
+   pass in the two granular launches (§12.15). The README says each. A start now
+   says which users' `fhir_user` is not in the store (§12.19). Left: the SMART
+   groups on sazare.dev's conformance page, which is generated from CI's results
+   and doesn't read the tokens job's yet; then the release.
 
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
@@ -1214,3 +1227,31 @@ proposed, and 14 is B's finding:
     start, and over 300 (what SMART says an `expires_in` should not exceed) is warned
     of. A behaviour change for a configuration that says more than an hour, listed as
     one; the row is answered by a test of the bound.
+
+Decided 2026-12-16 (the maintainer), each as recommended when A2 to A7 raised it:
+
+15. **`fhirUser` names the user's resource and doesn't open it.** Reading it takes a
+    scope for its type. SMART's words for the scope ("permission to retrieve
+    information about the current logged-in user") would be met by letting it read
+    that one resource; that would be a rule of the resource server's, for tokens of
+    any issuer. Not made. One optional Inferno test doesn't pass for it in the two
+    granular launches, and the README says so.
+16. **Who may introspect is said by a scope, `introspect`**, sazare's own name, not by
+    a setting on the client (§5.4 had a setting).
+17. **The launch page is for practitioner users.** A patient's own launch from a
+    portal is not offered.
+18. **The rows of `fhirContext`, `intent` and `tenant`** are answered by a test that
+    these stay absent.
+19. **A user whose `fhir_user` is not in the store is said at start**, not refused
+    (the resource may be loaded later).
+20. **An `offline_access` grant ends `refresh_token_days` after its consent** (1 to
+    365, 30 by default); a refresh doesn't move the end.
+21. **An update that would create needs `c` as well as `u`** (as released). SMART's
+    note on it (#123) is read as leave, not duty.
+22. **As built in A2, and kept:** the pages list the first 200 patients and
+    encounters; a patient user's scope that also writes is not granted (not
+    narrowed to its reading part); a code is used up by any showing, a mismatched
+    one too; CORS allows every origin (a token is what lets a request in, and no
+    cookie of sazare's goes to the API).
+23. **The authorization server is a promise of STABILITY.md from 1.0**, as its
+    section there says.

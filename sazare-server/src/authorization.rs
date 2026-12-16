@@ -103,6 +103,29 @@ impl Authorization {
     }
 }
 
+/// The users whose `fhir_user` names a resource the store doesn't have,
+/// each as a line to say at start: nothing stops such a user from logging
+/// in, and an app that reads the `fhirUser` claim finds nothing there (the
+/// name was mistyped, or the resource is yet to be loaded). `exists` says
+/// whether the store has a resource of a type and an id.
+pub fn users_not_in_the_store(settings: &AuthorizationSettings, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String> {
+    settings
+        .users
+        .iter()
+        .enumerate()
+        .filter_map(|(i, user)| {
+            let (kind, id) = user.fhir_user.split_once('/')?;
+            (!exists(kind, id)).then(|| {
+                format!(
+                    "auth.smart.authorization.users[{i}] (`{}`): fhir_user `{}` is not in the store. The user can log in, and an \
+                     app that reads the `fhirUser` claim's address gets a 404: load the resource, or correct the name",
+                    user.username, user.fhir_user
+                )
+            })
+        })
+        .collect()
+}
+
 fn app_auth(setting: AppAuthentication) -> AppAuth {
     match setting {
         AppAuthentication::Public => AppAuth::Public,
@@ -1045,4 +1068,27 @@ pub async fn token_for_code(state: &AppState, fields: &[(String, String)], refre
         })
         .await,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_user_whose_fhir_resource_is_not_in_the_store_is_said_at_start() {
+        let settings: AuthorizationSettings = crate::config::read_yaml(
+            "enabled: true\napps: []\nusers:\n  - {username: drsmith, password_hash: x, fhir_user: Practitioner/smith}\n  \
+             - {username: amy, password_hash: x, fhir_user: Patient/a}\n  - {username: jones, password_hash: x, fhir_user: Practitioner/pract-example}\n",
+        )
+        .unwrap();
+        let in_store = |kind: &str, id: &str| matches!((kind, id), ("Practitioner", "smith") | ("Patient", "a") | ("Patient", "pract-example"));
+        let said = users_not_in_the_store(&settings, &in_store);
+        // One line, for the one whose resource isn't there (a Patient of
+        // the same id is another resource): who, what, and what to do.
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("users[2] (`jones`)") && said[0].contains("`Practitioner/pract-example` is not in the store") && said[0].contains("404"), "{}", said[0]);
+        // Nothing in the store: everyone is said; everything there: nobody.
+        assert_eq!(users_not_in_the_store(&settings, &|_, _| false).len(), 3);
+        assert!(users_not_in_the_store(&settings, &|_, _| true).is_empty());
+    }
 }
