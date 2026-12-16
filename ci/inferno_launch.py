@@ -4,6 +4,7 @@ sazare's authorization server, allow what is asked, and go where the server
 sends the browser (design/smart-authorization.md, section 10).
 
   SAZARE_LAUNCH_PASSWORD=… ci/inferno_launch.py AUTHORIZATION_URL USERNAME [PATIENT_ID]
+  SAZARE_LAUNCH_PASSWORD=… ci/inferno_launch.py --ehr SERVER_URL LAUNCH_URI APP USERNAME PATIENT_ID [ENCOUNTER_ID]
 
 AUTHORIZATION_URL is the address an app (Inferno) would send the user's
 browser to. The pages hold no script, so plain HTTP requests are the user:
@@ -14,6 +15,13 @@ browser to. The pages hold no script, so plain HTTP requests are the user:
      picked when the page offers patients (the only one offered, without it);
   4. GET the address the server answers with (the app's redirect_uri, with the
      code and the state), which is where the app takes over.
+
+With `--ehr`, the user's part of a launch from the EHR's side (section 5.5): at
+SERVER_URL/launch, log in, pick PATIENT_ID and the app APP (its `client_id`), then
+ENCOUNTER_ID or none, and go where the server sends the browser: the app's
+launch address, which must be LAUNCH_URI, with `iss` and `launch`. The app then
+makes its authorization request, which the first form of this script answers
+as the same user.
 
 A page other than the one expected ends the launch with what the page says
 (its heading and its message), exit 1. Nothing that is a secret is printed:
@@ -140,6 +148,61 @@ def main(authorization_url, username, patient=None):
     return finish(opener, location)
 
 
+def ehr(server, launch_uri, app, username, patient, encounter=None):
+    password = os.environ.get("SAZARE_LAUNCH_PASSWORD")
+    if not password:
+        sys.exit("SAZARE_LAUNCH_PASSWORD is not set")
+    opener = urllib.request.build_opener(NoRedirect)
+    cookie = None
+
+    def ask(url, form=None):
+        nonlocal cookie
+        data = urllib.parse.urlencode(form).encode() if form is not None else None
+        request = urllib.request.Request(url, data=data)
+        if cookie:
+            request.add_header("Cookie", cookie)
+        try:
+            response = opener.open(request, timeout=60)
+        except urllib.error.HTTPError as e:
+            response = e
+        set_cookie = response.headers.get("Set-Cookie")
+        if set_cookie:
+            cookie = set_cookie.split(";")[0]
+        return response.status, response.headers.get("Location"), response.read().decode("utf-8", "replace")
+
+    def stop(step, status, page):
+        sys.exit(f"{step}: {status} {page.heading.strip()!r} {(page.message or page.text).strip()!r}")
+
+    server = server.rstrip("/")
+    status, _, body = ask(f"{server}/launch")
+    page = Page(body)
+    if status != 200 or page.value("form_token") is None or not page.action:
+        stop("the launch page, before login", status, page)
+    print(f"the login page ({page.heading.strip()})")
+    status, location, body = ask(server + page.action, [("form_token", page.value("form_token")), ("username", username), ("password", password)])
+    if status != 303 or location != "/launch":
+        stop("the login", status, Page(body))
+    status, _, body = ask(f"{server}/launch")
+    page = Page(body)
+    if status != 200 or patient not in page.values("patient") or app not in page.values("app"):
+        stop(f"the launch page (patient {patient!r} and app {app!r} are to be offered)", status, page)
+    print(f"the launch page ({page.heading.strip()}): {len(page.values('patient'))} patients, {len(page.values('app'))} apps offered")
+    form_token = page.value("form_token")
+    status, _, body = ask(server + page.action, [("form_token", form_token), ("patient", patient), ("app", app), ("step", "encounter")])
+    page = Page(body)
+    offered = [e for e in page.values("encounter") if e]
+    if status != 200 or (encounter and encounter not in offered):
+        stop(f"the encounter page (encounter {encounter!r} is to be offered)", status, page)
+    print(f"the encounter page ({page.heading.strip()}): {len(offered)} encounters offered; picked: {encounter or 'none'}")
+    status, location, body = ask(server + page.action, [
+        ("form_token", form_token), ("patient", patient), ("app", app), ("encounter", encounter or ""), ("step", "launch")])
+    if status != 303 or not location:
+        stop("the launch", status, Page(body))
+    if without_query(location) != launch_uri:
+        sys.exit(f"the browser is sent to {without_query(location)}, and the app's launch address is {launch_uri}")
+    return finish(opener, location)
+
+
 def finish(opener, location):
     """Go where the server sends the browser: the app's redirect_uri."""
     query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(location).query))
@@ -159,6 +222,8 @@ def finish(opener, location):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) in (7, 8) and sys.argv[1] == "--ehr":
+        sys.exit(ehr(*sys.argv[2:]))
     if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
     sys.exit(main(*sys.argv[1:]))

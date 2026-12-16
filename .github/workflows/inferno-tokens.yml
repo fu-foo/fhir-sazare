@@ -110,7 +110,17 @@ jobs:
                     redirect_uris:
                       - "http://localhost:4567/custom/smart_stu2_2/redirect"
                       - "http://localhost:4567/custom/smart/redirect"
-                    allowed_scopes: ["launch/patient", "patient/*.rs", "user/*.rs", "offline_access", "openid", "fhirUser"]
+                    # Where sazare's launch page opens it (an EHR launch): the
+                    # SMART kit's suite's launch address.
+                    launch_uri: "http://localhost:4567/custom/smart_stu2_2/launch"
+                    allowed_scopes: ["launch", "launch/encounter", "launch/patient", "patient/*.rs", "user/*.rs", "offline_access", "openid", "fhirUser"]
+                  # The same Inferno as the US Core suite has it for an EHR
+                  # launch: another launch address, and an app has one.
+                  - client_id: inferno-ehr
+                    name: "Inferno (US Core, EHR launch)"
+                    redirect_uris: ["http://localhost:4567/custom/smart/redirect"]
+                    launch_uri: "http://localhost:4567/custom/smart/launch"
+                    allowed_scopes: ["launch", "launch/encounter", "launch/patient", "patient/*.rs", "user/*.rs", "offline_access", "openid", "fhirUser"]
                 users:
                   - username: inferno-clinician
                     password_hash: "$LAUNCH_HASH"
@@ -328,6 +338,54 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
+      # The EHR launches (milestone A5): the SMART kit's EHR Launch group,
+      # and the EHR Launch of the US Core suite's SMART App Launch 2.0 group,
+      # each a session of its own. ci/inferno_launch.py works sazare's launch
+      # page as the user (a patient, the app, an encounter), then answers the
+      # app's authorization request as the same user.
+      - name: The EHR launches of both kits, the launch page worked by a script
+        working-directory: ${{ runner.temp }}/us-core-test-kit
+        run: |
+          out="$RUNNER_TEMP/tokens"
+          scopes="launch openid fhirUser offline_access patient/*.rs"
+          run_kit() { # name, client_id, then the suite for US Core's
+            name="$1"; client="$2"; suite="${3:-}"
+            rm -f "$out/${name}_expected.json"
+            python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" prepare-ehr "$URL" "$client" \
+              "$scopes" inferno-clinician patient-example enc-example "$out" $suite
+            bundle exec inferno execute_script "$out/$name.yaml" --allow-commands \
+              --inferno-base-url http://localhost:4567 --default-poll-timeout 600 \
+              > "$out/$name-script.log" 2>&1 || true
+            if ! test -s "$out/${name}_expected.json"; then
+              tail -60 "$out/$name-script.log"
+              grep -q 'Session contained execution errors' "$out/$name-script.log" || exit 1
+              echo "The session had execution errors, and the runner wrote no results." > "$out/$name-check.txt"
+              status=2
+              return
+            fi
+            status=0
+            python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" check-ehr "$out/${name}_expected.json" $suite \
+              > "$out/$name-check.txt" || status=$?
+          }
+          failed=0
+          for launch in "ehr inferno-app" "ehr-us-core inferno-ehr $SUITE"; do
+            run_kit $launch
+            if [ "$status" = 2 ]; then
+              cat "$out/$name-check.txt"
+              echo "::warning::only errors besides what is expected — running once more"
+              run_kit $launch
+            fi
+            grep -E 'the (login|launch|encounter|consent) page|sent to|the app answered|for patient' "$out/$name-script.log" || true
+            {
+              echo "### Inferno — EHR launch ($name), over TLS"
+              echo '```'
+              cat "$out/$name-check.txt"
+              echo '```'
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$status" = 0 ] || failed=1
+          done
+          exit "$failed"
+
       # The rows of the requirements table answered `inferno <test id>` stand
       # on the runs above: each named test is in their results, passed.
       - name: The requirements table's inferno rows, against these runs
@@ -354,6 +412,12 @@ jobs:
             ${{ runner.temp }}/tokens/backend_expected.json
             ${{ runner.temp }}/tokens/backend-script.log
             ${{ runner.temp }}/tokens/backend-check.txt
+            ${{ runner.temp }}/tokens/ehr_expected.json
+            ${{ runner.temp }}/tokens/ehr-script.log
+            ${{ runner.temp }}/tokens/ehr-check.txt
+            ${{ runner.temp }}/tokens/ehr-us-core_expected.json
+            ${{ runner.temp }}/tokens/ehr-us-core-script.log
+            ${{ runner.temp }}/tokens/ehr-us-core-check.txt
             ${{ runner.temp }}/tokens/standalone_expected.json
             ${{ runner.temp }}/tokens/standalone-script.log
             ${{ runner.temp }}/tokens/standalone-check.txt

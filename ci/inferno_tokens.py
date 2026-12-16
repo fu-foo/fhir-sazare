@@ -8,6 +8,8 @@ without a browser (design/smart-authorization.md, milestone 0).
   ci/inferno_tokens.py check-backend RESULTS_JSON
   ci/inferno_tokens.py prepare-standalone URL CLIENT_ID SCOPE USER PATIENT OUT_DIR  -> OUT_DIR/standalone.yaml
   ci/inferno_tokens.py check-standalone RESULTS_JSON
+  ci/inferno_tokens.py prepare-ehr URL CLIENT_ID SCOPE USER PATIENT ENCOUNTER OUT_DIR [SUITE]  -> OUT_DIR/ehr[-SUITE].yaml
+  ci/inferno_tokens.py check-ehr RESULTS_JSON [SUITE]
 
 The other Inferno job (inferno.yml) runs the US Core FHIR API group against a
 server with auth off, over plain HTTP. This one runs, in one Inferno session
@@ -366,17 +368,19 @@ STANDALONE_NO_REQUEST = {
 }
 
 
-def check_standalone(path):
+def check_listed(path, prefix, expected_of, no_request, title):
+    """Each test of the results whose id begins with `prefix` ends as
+    `expected_of` says, by the rest of its id; and each one listed is there
+    once."""
     tests = [r for r in json.load(open(path)) if r.get("test_id")]
     wrong, errors_only, seen = [], True, collections.Counter()
-    prefix = f"{BACKEND_SUITE}-{STANDALONE_GROUP}-"
     for t in tests:
         name = t["test_id"][len(prefix):] if t["test_id"].startswith(prefix) else None
         said = (t.get("result_message") or "").replace("\n", " ").strip()
-        expected = STANDALONE.get(name)
+        expected = expected_of.get(name)
         seen[name] += 1
         if expected is None:
-            wrong.append(f"{t['result']} {t['test_id']}: not a test of the Standalone Launch group listed in STANDALONE")
+            wrong.append(f"{t['result']} {t['test_id']}: not a test listed for {title}: {said[:200]}")
             errors_only = False
         elif expected == "pass":
             if t["result"] != "pass":
@@ -386,7 +390,7 @@ def check_standalone(path):
             requests = t.get("requests") or []
             if isinstance(requests, str):
                 requests = json.loads(requests)
-            asked = len(requests) if name not in STANDALONE_NO_REQUEST else len(t.get("messages") or t.get("inputs") or [])
+            asked = len(requests) if name not in no_request else len(t.get("messages") or t.get("inputs") or [])
             if not asked:
                 wrong.append(f"pass {name}: it asked the server nothing")
                 errors_only = False
@@ -396,20 +400,137 @@ def check_standalone(path):
         elif not re.fullmatch(expected[1], said):
             wrong.append(f"{t['result']} {name}: {said[:300]} (not the reason listed)")
             errors_only = False
-    for name in STANDALONE:
+    for name in expected_of:
         if seen[name] != 1:
             wrong.append(f"{name}: {seen[name]} tests of this id in the results, not one")
             errors_only = False
     counts = collections.Counter(t["result"] for t in tests)
-    skipped = sum(1 for v in STANDALONE.values() if v != "pass")
-    print(f"SMART STU2.2 Standalone Launch group, Inferno as a public app: {len(tests)} tests, {dict(counts)} "
-          f"({skipped} listed as not passing)")
+    not_passing = sum(1 for v in expected_of.values() if v != "pass")
+    print(f"{title}: {len(tests)} tests, {dict(counts)} ({not_passing} listed as not passing)")
     for w in wrong:
         print(w)
     if wrong:
         print(f"{len(wrong)} not as expected")
         sys.exit(2 if errors_only else 1)
     print("Each as expected.")
+
+
+def check_standalone(path):
+    check_listed(path, f"{BACKEND_SUITE}-{STANDALONE_GROUP}-", STANDALONE, STANDALONE_NO_REQUEST,
+                 "SMART STU2.2 Standalone Launch group, Inferno as a public app")
+
+
+# The EHR launch (milestone A5). Inferno waits twice: for the launch (the
+# script works sazare's launch page as the user and is sent to Inferno's
+# launch address with `iss` and `launch`), then for the browser to come
+# back from the authorization request that names the launch (the same
+# script as for a standalone launch, as the same user).
+#
+# Of the SMART kit's suite: group 2, run as one group. Of a US Core suite:
+# the EHR Launch of its SMART App Launch 2.0 group (2.4: after 1.0's two
+# and 2.0's standalone), in a session of its own, so the token it ends with
+# takes no other group's place.
+EHR_OF = {
+    None: {"runnable": "2", "input": "ehr_smart_auth_info", "launch": "2.2.01", "redirect": "2.2.04", "end": "2",
+           "launch_uri": "http://localhost:4567/custom/smart_stu2_2/launch", "file": "ehr"},
+    "us_core": {"runnable": "2.4", "input": "smart_auth_info", "launch": "2.4.2.01", "redirect": "2.4.2.04", "end": "2.4",
+                "launch_uri": "http://localhost:4567/custom/smart/launch", "file": "ehr-us-core"},
+}
+
+
+def prepare_ehr(url, client_id, scope, user, patient, encounter, out, suite=None):
+    of = EHR_OF["us_core" if suite else None]
+    here = sys.path[0]
+    from_the_ehr = (f'python3 "{here}/inferno_launch.py" --ehr "{url}" "{of["launch_uri"]}" "{client_id}" '
+                    f'"{user}" "{patient}" "{encounter}"')
+    back = f'python3 "{here}/inferno_launch.py" "{{wait_outputs.authorization_url}}" "{user}" "{patient}"'
+    session = {"suite": suite, "suite_options": {"smart_app_launch_version": "smart_app_launch_2"}} if suite else {"suite": BACKEND_SUITE}
+    script = {
+        "sessions": [session],
+        "steps": [
+            {"status": "created", "start_run": {"runnable": of["runnable"], "inputs": {
+                "url": url,
+                of["input"]: {
+                    "auth_type": "public", "use_discovery": "true", "client_id": client_id,
+                    "requested_scopes": scope, "pkce_support": "enabled", "pkce_code_challenge_method": "S256"}}},
+             "timeout": 600},
+            {"status": "waiting", "last_completed": of["launch"], "command": from_the_ehr, "timeout": 600},
+            {"status": "waiting", "last_completed": of["redirect"], "command": back, "timeout": 600},
+            {"status": "done", "last_completed": of["end"], "action": "END_SCRIPT"},
+        ],
+    }
+    with open(f"{out}/{of['file']}.yaml", "w") as f:
+        json.dump(script, f, indent=1)
+
+
+EHR_GROUP = "smart_full_ehr_launch"
+EHR = {
+    "smart_discovery_stu2_2-well_known_endpoint": "pass",
+    "smart_discovery_stu2_2-well_known_capabilities_stu2": "pass",
+    "smart_discovery_stu2_2-smart_cors_well_known_endpoint": "pass",
+    "smart_discovery_stu2_2-smart_cors_metadata_request": "pass",
+    "smart_ehr_launch_stu2_2-smart_app_launch": "pass",
+    "smart_ehr_launch_stu2_2-smart_launch_received": "pass",
+    "smart_ehr_launch_stu2_2-ehr_auth_tls": "pass",
+    "smart_ehr_launch_stu2_2-smart_app_redirect_stu2": "pass",
+    "smart_ehr_launch_stu2_2-smart_code_received": "pass",
+    "smart_ehr_launch_stu2_2-ehr_token_tls": "pass",
+    "smart_ehr_launch_stu2_2-smart_token_exchange_stu2_2": "pass",
+    "smart_ehr_launch_stu2_2-smart_token_response_body_stu2_2": "pass",
+    "smart_ehr_launch_stu2_2-smart_token_response_headers": "pass",
+    "smart_ehr_launch_stu2_2-smart_cors_token_exchange": "pass",
+    **{f"smart_openid_connect_stu2_2-{name}": "pass" for name in (
+        "smart_openid_decode_id_token", "smart_openid_retrieve_configuration", "smart_openid_required_configuration_fields",
+        "smart_openid_retrieve_jwks", "smart_openid_token_header", "smart_openid_token_payload", "smart_openid_fhir_user_claim",
+        "smart_cors_openid_fhir_user_claim")},
+    **{f"smart_ehr_refresh_{scopes}-{name}": "pass" for scopes in ("without_scopes", "with_scopes") for name in (
+        "smart_token_refresh_stu2", "smart_token_refresh_body", "smart_token_response_headers")},
+}
+# As STANDALONE_NO_REQUEST: the tests that read what another got, connect by
+# themselves, or wait.
+EHR_NO_REQUEST = {
+    "smart_discovery_stu2_2-well_known_capabilities_stu2",
+    "smart_ehr_launch_stu2_2-smart_app_launch",
+    "smart_ehr_launch_stu2_2-smart_launch_received",
+    "smart_ehr_launch_stu2_2-ehr_auth_tls",
+    "smart_ehr_launch_stu2_2-ehr_token_tls",
+    "smart_ehr_launch_stu2_2-smart_app_redirect_stu2",
+    "smart_openid_connect_stu2_2-smart_openid_decode_id_token",
+    "smart_openid_connect_stu2_2-smart_openid_required_configuration_fields",
+    "smart_openid_connect_stu2_2-smart_openid_token_header",
+    "smart_openid_connect_stu2_2-smart_openid_token_payload",
+}
+
+
+def ehr_of_us_core(suite):
+    """The same for a US Core suite's EHR Launch: the STU2 groups, with the
+    suite's own test of the well-known document (which fails until an
+    introspection endpoint, as in its standalone launch)."""
+    expected = {
+        **discovery("resource", suite),
+        "smart_ehr_launch_stu2-smart_app_launch": "pass",
+        "smart_ehr_launch_stu2-smart_launch_received": "pass",
+        "smart_ehr_launch_stu2-ehr_auth_tls": "pass",
+        "smart_ehr_launch_stu2-smart_app_redirect_stu2": "pass",
+        "smart_ehr_launch_stu2-smart_code_received": "pass",
+        "smart_ehr_launch_stu2-ehr_token_tls": "pass",
+        "smart_ehr_launch_stu2-smart_token_exchange": "pass",
+        "smart_ehr_launch_stu2-smart_token_response_body": "pass",
+        "smart_ehr_launch_stu2-smart_token_response_headers": "pass",
+        **{name: "pass" for name in LAUNCH if name.startswith(("smart_openid_connect-", "smart_token_refresh-"))},
+    }
+    no_request = {name.replace("smart_ehr_launch_stu2_2-", "smart_ehr_launch_stu2-") for name in EHR_NO_REQUEST if "ehr_launch" in name}
+    no_request |= {name for name in LAUNCH_NO_REQUEST if name.startswith("smart_openid_connect-")}
+    no_request.add(f"{suite}_smart_discovery_stu2-well_known_capabilities_stu2")
+    return expected, no_request
+
+
+def check_ehr(path, suite=None):
+    if suite is None:
+        return check_listed(path, f"{BACKEND_SUITE}-{EHR_GROUP}-", EHR, EHR_NO_REQUEST, "SMART STU2.2 EHR Launch group, Inferno as a public app")
+    expected, no_request = ehr_of_us_core(suite)
+    check_listed(path, f"{suite}-{suite}_smart_app_launch_stu2-us_core_smart_ehr_launch_stu2-", expected, no_request,
+                 f"{suite}: EHR Launch (SMART App Launch 2.0)")
 
 
 # What each test of a US Core Standalone Launch (SMART 2.0) must end as, by
@@ -618,5 +739,9 @@ if __name__ == "__main__":
         prepare_standalone(*sys.argv[2:8])
     elif len(sys.argv) == 3 and sys.argv[1] == "check-standalone":
         check_standalone(sys.argv[2])
+    elif len(sys.argv) in (9, 10) and sys.argv[1] == "prepare-ehr":
+        prepare_ehr(*sys.argv[2:])
+    elif len(sys.argv) in (3, 4) and sys.argv[1] == "check-ehr":
+        check_ehr(*sys.argv[2:])
     else:
         sys.exit(__doc__)
