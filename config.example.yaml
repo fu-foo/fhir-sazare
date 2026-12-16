@@ -45,6 +45,8 @@ auth:
   #         # To open the app for a patient from <issuer>/launch (an EHR
   #         # launch); list the scope `launch` with it.
   #         # launch_uri: "https://apps.example/growth/launch"
+  #         # (The scope `introspect`, listed for an app or a backend client,
+  #         # lets its token ask <issuer>/introspect about a token.)
   #         # A listed scope covers narrower ones (patient/Observation.rs,
   #         # or that with a ?query).
   #         # offline_access (or online_access): the app may be given a

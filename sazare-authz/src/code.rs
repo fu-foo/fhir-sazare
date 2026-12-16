@@ -192,6 +192,9 @@ struct Claims<'a> {
     fhir_user: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     patient: Option<&'a str>,
+    /// The launch's encounter, when the token response says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    encounter: Option<&'a str>,
     /// The grant's id.
     grant: &'a str,
     /// This token's own id: two tokens of one grant made in the same second
@@ -439,6 +442,8 @@ impl CodeExchange<'_> {
     fn answer(&self, access: &Access<'_>, refresh_token: Option<&str>, id_token: Option<&str>, now: u64) -> Option<Response> {
         let ttl = self.token_ttl_secs.unwrap_or(crate::token::TOKEN_LIFE_DEFAULT).min(crate::token::TOKEN_LIFE_MAX);
         let scope = access.scopes.join(" ");
+        // The encounter of the launch, to a token that has a scope for it.
+        let encounter = access.encounter.filter(|_| access.scopes.iter().any(|s| s == "launch" || s == "launch/encounter"));
         let claims = Claims {
             iss: self.issuer,
             sub: access.user,
@@ -447,6 +452,7 @@ impl CodeExchange<'_> {
             client_id: access.client_id,
             fhir_user: access.fhir_user,
             patient: access.patient,
+            encounter,
             grant: access.grant_id,
             jti: &random_id(),
             iat: now,
@@ -457,8 +463,7 @@ impl CodeExchange<'_> {
         if let Some(patient) = access.patient {
             body["patient"] = json!(patient);
         }
-        // The encounter of the launch, to a token that has a scope for it.
-        if let Some(encounter) = access.encounter.filter(|_| access.scopes.iter().any(|s| s == "launch" || s == "launch/encounter")) {
+        if let Some(encounter) = encounter {
             body["encounter"] = json!(encounter);
         }
         if let Some(refresh_token) = refresh_token {

@@ -10,6 +10,8 @@ without a browser (design/smart-authorization.md, milestone 0).
   ci/inferno_tokens.py check-standalone RESULTS_JSON
   ci/inferno_tokens.py prepare-ehr URL CLIENT_ID SCOPE USER PATIENT ENCOUNTER OUT_DIR [SUITE]  -> OUT_DIR/ehr[-SUITE].yaml
   ci/inferno_tokens.py check-ehr RESULTS_JSON [SUITE]
+  ci/inferno_tokens.py prepare-introspect URL CLIENT_ID SCOPE USER PATIENT OUT_DIR  -> OUT_DIR/introspect.yaml
+  ci/inferno_tokens.py check-introspect RESULTS_JSON
 
 The other Inferno job (inferno.yml) runs the US Core FHIR API group against a
 server with auth off, over plain HTTP. This one runs, in one Inferno session
@@ -36,10 +38,9 @@ the rest: each launch's OpenID Connect tests (A4) and token refresh tests
 gave. One OpenID Connect test fails in the two granular launches and is
 listed with its reason (FHIR_USER_READ): it reads the resource the
 `fhirUser` claim names, which a token for Condition and Observation alone
-doesn't reach. US Core's test of
-the well-known document fails for want of an `introspection_endpoint` (A6),
-listed with that reason. The kit's EHR launches
-are not run (A5). `received_scopes`, which the kit has typed into each FHIR
+doesn't reach. US Core's test of the well-known document passes (an
+`introspection_endpoint` since A6). The suite's EHR Launch is run in a
+session of its own (`prepare-ehr`). `received_scopes`, which the kit has typed into each FHIR
 API part by hand, is given as what was asked, and `check` holds the launch's
 answer to it.
 
@@ -463,6 +464,67 @@ def prepare_ehr(url, client_id, scope, user, patient, encounter, out, suite=None
         json.dump(script, f, indent=1)
 
 
+# Token introspection (milestone A6): the SMART kit's group 4. It gets a
+# token by a standalone launch of its own (4.1), asks the introspection
+# endpoint the well-known document names about it and about a string that is
+# no token (4.2), and holds the two answers to the token response (4.3). The
+# caller's credentials are the tester's to give, as a header: here an
+# operator's API key of the job's own, read from the environment
+# (SAZARE_INTROSPECT_KEY), never written into the script's file by name.
+def prepare_introspect(url, client_id, scope, user, patient, out):
+    import os
+    key = os.environ.get("SAZARE_INTROSPECT_KEY")
+    if not key:
+        sys.exit("SAZARE_INTROSPECT_KEY is not set")
+    back = f'python3 "{sys.path[0]}/inferno_launch.py" "{{wait_outputs.authorization_url}}" "{user}" "{patient}"'
+    script = {
+        "sessions": [{"suite": BACKEND_SUITE}],
+        "steps": [
+            {"status": "created", "start_run": {"runnable": "4", "inputs": {
+                "url": url,
+                "custom_authorization_header": f"Authorization: Bearer {key}",
+                "standalone_smart_auth_info": {
+                    "auth_type": "public", "use_discovery": "true", "client_id": client_id,
+                    "requested_scopes": scope, "pkce_support": "enabled", "pkce_code_challenge_method": "S256"}}},
+             "timeout": 600},
+            {"status": "waiting", "last_completed": "4.1.2.02", "command": back, "timeout": 600},
+            {"status": "done", "last_completed": "4", "action": "END_SCRIPT"},
+        ],
+    }
+    with open(f"{out}/introspect.yaml", "w") as f:
+        json.dump(script, f, indent=1)
+
+
+INTROSPECT_GROUP = "smart_token_introspection_stu2_2"
+INTROSPECT = {
+    **{f"smart_token_introspection_access_token_group_stu2_2-{name}": "pass" for name in (
+        "smart_discovery_stu2_2-well_known_endpoint", "smart_discovery_stu2_2-well_known_capabilities_stu2",
+        "smart_discovery_stu2_2-smart_cors_well_known_endpoint", "smart_discovery_stu2_2-smart_cors_metadata_request",
+        "smart_standalone_launch_stu2_2-standalone_auth_tls", "smart_standalone_launch_stu2_2-smart_app_redirect_stu2",
+        "smart_standalone_launch_stu2_2-smart_code_received", "smart_standalone_launch_stu2_2-standalone_token_tls",
+        "smart_standalone_launch_stu2_2-smart_token_exchange_stu2_2", "smart_standalone_launch_stu2_2-smart_token_response_body_stu2_2",
+        "smart_standalone_launch_stu2_2-smart_token_response_headers", "smart_standalone_launch_stu2_2-smart_cors_token_exchange")},
+    "smart_token_introspection_request_group-Test01": "pass",
+    "smart_token_introspection_request_group-Test02": "pass",
+    "smart_token_introspection_response_group-Test01": "pass",
+    "smart_token_introspection_response_group-Test02": "pass",
+}
+INTROSPECT_NO_REQUEST = {
+    "smart_token_introspection_access_token_group_stu2_2-smart_discovery_stu2_2-well_known_capabilities_stu2",
+    "smart_token_introspection_access_token_group_stu2_2-smart_standalone_launch_stu2_2-standalone_auth_tls",
+    "smart_token_introspection_access_token_group_stu2_2-smart_standalone_launch_stu2_2-standalone_token_tls",
+    "smart_token_introspection_access_token_group_stu2_2-smart_standalone_launch_stu2_2-smart_app_redirect_stu2",
+    # The two that hold an answer the group before them got (their inputs).
+    "smart_token_introspection_response_group-Test01",
+    "smart_token_introspection_response_group-Test02",
+}
+
+
+def check_introspect(path):
+    check_listed(path, f"{BACKEND_SUITE}-{INTROSPECT_GROUP}-", INTROSPECT, INTROSPECT_NO_REQUEST,
+                 "SMART STU2.2 Token Introspection group, the caller an operator's key")
+
+
 EHR_GROUP = "smart_full_ehr_launch"
 EHR = {
     "smart_discovery_stu2_2-well_known_endpoint": "pass",
@@ -503,8 +565,7 @@ EHR_NO_REQUEST = {
 
 def ehr_of_us_core(suite):
     """The same for a US Core suite's EHR Launch: the STU2 groups, with the
-    suite's own test of the well-known document (which fails until an
-    introspection endpoint, as in its standalone launch)."""
+    suite's own test of the well-known document."""
     expected = {
         **discovery("resource", suite),
         "smart_ehr_launch_stu2-smart_app_launch": "pass",
@@ -521,6 +582,7 @@ def ehr_of_us_core(suite):
     no_request = {name.replace("smart_ehr_launch_stu2_2-", "smart_ehr_launch_stu2-") for name in EHR_NO_REQUEST if "ehr_launch" in name}
     no_request |= {name for name in LAUNCH_NO_REQUEST if name.startswith("smart_openid_connect-")}
     no_request.add(f"{suite}_smart_discovery_stu2-well_known_capabilities_stu2")
+    no_request.add(f"{suite}_smart_discovery_stu2-{US_CORE_WELL_KNOWN}")
     return expected, no_request
 
 
@@ -555,9 +617,10 @@ LAUNCH = {
 }
 # Discovery. A granular launch has the SMART kit's two tests; the suite's own
 # launch has them under the suite's id, with US Core's test of the document:
-# `scopes_supported` with a FHIR resource scope in it, which it has, and an
-# `introspection_endpoint`, which is milestone A6's.
-NO_INTROSPECTION = r"Well-known configuration does not include `introspection_endpoint`"
+# `scopes_supported` with a FHIR resource scope in it, and an
+# `introspection_endpoint` (since milestone A6). It reads the document the
+# test before it fetched.
+US_CORE_WELL_KNOWN = "us_core_smart_well_known_capabilities"
 
 
 def discovery(key, suite):
@@ -565,7 +628,7 @@ def discovery(key, suite):
         return {"smart_discovery_stu2-well_known_endpoint": "pass", "smart_discovery_stu2-well_known_capabilities_stu2": "pass"}
     return {f"{suite}_smart_discovery_stu2-well_known_endpoint": "pass",
             f"{suite}_smart_discovery_stu2-well_known_capabilities_stu2": "pass",
-            f"{suite}_smart_discovery_stu2-us_core_smart_well_known_capabilities": ("fail", NO_INTROSPECTION)}
+            f"{suite}_smart_discovery_stu2-{US_CORE_WELL_KNOWN}": "pass"}
 
 
 # The test of the `fhirUser` claim reads the resource the claim names, with
@@ -653,9 +716,9 @@ def check(path, suite, asked_path):
             elif listed == "pass":
                 if t["result"] != "pass":
                     not_as_expected(f"{t['result']} launch {key} {name}: {message(t)[:300]}", t["result"])
-                elif (name in LAUNCH_NO_REQUEST or name.endswith("-well_known_capabilities_stu2")) and not (t.get("messages") or t.get("inputs")):
+                elif (name in LAUNCH_NO_REQUEST or name.endswith(("-well_known_capabilities_stu2", f"-{US_CORE_WELL_KNOWN}"))) and not (t.get("messages") or t.get("inputs")):
                     not_as_expected(f"pass launch {key} {name}: it had nothing to look at", None)
-                elif name not in LAUNCH_NO_REQUEST and not name.endswith("-well_known_capabilities_stu2") and not requests_of(t):
+                elif name not in LAUNCH_NO_REQUEST and not name.endswith(("-well_known_capabilities_stu2", f"-{US_CORE_WELL_KNOWN}")) and not requests_of(t):
                     not_as_expected(f"pass launch {key} {name}: it asked the server nothing", None)
                 if name.endswith("-smart_token_response_body"):
                     got = [o.get("value") for o in outputs(t) if o.get("name", "").endswith("received_scopes")]
@@ -704,8 +767,7 @@ def check(path, suite, asked_path):
                 not_as_expected(f"granular {n} {name}: {times} tests of this name", None)
     counts = collections.Counter(t["result"] for t in launch_tests)
     print(f"Standalone Launch, three times (resource-level scopes, Granular Scopes 1 and 2): {len(launch_tests)} tests, "
-          f"{dict(counts)} (listed as failing: 1 of the first until an introspection endpoint, "
-          f"1 of each granular launch, the read of the `fhirUser` claim's resource)")
+          f"{dict(counts)} (listed as failing: 1 of each granular launch, the read of the `fhirUser` claim's resource)")
     counts = collections.Counter(t["result"] for t in api)
     print(f"FHIR API group, with the launch's token, over TLS: {len(api)} tests, {dict(counts)}")
     for n, group in granular.items():
@@ -742,5 +804,9 @@ if __name__ == "__main__":
         prepare_ehr(*sys.argv[2:])
     elif len(sys.argv) in (3, 4) and sys.argv[1] == "check-ehr":
         check_ehr(*sys.argv[2:])
+    elif len(sys.argv) == 8 and sys.argv[1] == "prepare-introspect":
+        prepare_introspect(*sys.argv[2:])
+    elif len(sys.argv) == 3 and sys.argv[1] == "check-introspect":
+        check_introspect(sys.argv[2])
     else:
         sys.exit(__doc__)

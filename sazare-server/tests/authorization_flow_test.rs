@@ -2103,3 +2103,229 @@ async fn the_capability_sets_and_every_us_core_scope_by_an_ehr_launch() {
     assert_eq!(api(&base, access, "/Observation/of-a").await.0, 200);
     assert_eq!(api(&base, access, "/Observation/of-b").await.0, 404);
 }
+
+const OPS_KEY: &str = "ops-key-0123456789-0123456789";
+
+/// `wide_settings` with an operator's API key, the scope `introspect` for
+/// the app and for the backend client, and a second backend client that
+/// may not introspect.
+fn introspection_settings() -> String {
+    let yaml = wide_settings();
+    let with_key = yaml.replacen("auth:\n  enabled: true\n", "auth:\n  enabled: true\n  api_keys:\n    - name: ops\n      key_sha256: \"1d61d4b751f12626e416ce58813c9e245c3cee2fd13815cdf782ca7bac7bc7f8\"\n", 1);
+    assert_ne!(with_key, yaml);
+    let with_app = with_key.replace("\"launch\", \"launch/encounter\"", "\"launch\", \"launch/encounter\", \"introspect\"");
+    assert_ne!(with_app, with_key);
+    let with_backend = with_app.replacen("        allowed_scopes: [\"system/", "        allowed_scopes: [\"introspect\", \"system/", 1);
+    assert_ne!(with_backend, with_app);
+    with_backend + &format!("      - client_id: reader\n        jwks: {{\"keys\": [{RS384_JWK}]}}\n        allowed_scopes: [\"system/Patient.rs\"]\n")
+}
+
+/// A backend client's token for `scope`.
+async fn backend_token(base: &str, client: &str, scope: &str, jti: &str) -> Value {
+    let assertion = assertion_of(client, jti, &[]);
+    let (status, body) = token(base, &[("grant_type", "client_credentials"), ("client_assertion_type", JWT_BEARER), ("client_assertion", &assertion), ("scope", scope)]).await;
+    assert_eq!(status, 200, "{body}");
+    body
+}
+
+/// `POST /introspect` as `caller` (a bearer credential), for `token`.
+async fn introspect(base: &str, caller: Option<&str>, fields: &[(&str, &str)]) -> (u16, reqwest::header::HeaderMap, Value) {
+    let mut request = reqwest::Client::new().post(format!("{base}/introspect")).form(fields);
+    if let Some(caller) = caller {
+        request = request.bearer_auth(caller);
+    }
+    let resp = request.send().await.unwrap();
+    let (status, headers) = (resp.status().as_u16(), resp.headers().clone());
+    (status, headers, resp.json().await.unwrap_or(Value::Null))
+}
+
+/// Token introspection as RFC 7662 has it: a form with `token`, from a
+/// caller let in, answered in JSON with `active`, a boolean; and for an
+/// active token the scope and the client as the token response had them,
+/// and `exp`, an integer that agrees with the response's `expires_in`.
+/// For anything that is no active token of this server's, `active: false`
+/// and nothing more.
+///
+/// requirement: token-introspection-271, token-introspection-272, token-introspection-273, token-introspection-274, token-introspection-275, token-introspection-276
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn introspection_says_of_an_active_token_what_the_token_response_said() {
+    let (base, _dir) = start(&introspection_settings()).await;
+    seed(&base).await;
+    let asked = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let scope = "launch/patient patient/Observation.rs offline_access";
+    let body = token_of(&base, SMITH, scope, None, Some("a")).await;
+    let access = text(&body, "access_token");
+    let (status, headers, answer) = introspect(&base, Some(OPS_KEY), &[("token", access)]).await;
+    assert_eq!(status, 200, "{answer}");
+    assert!(headers["content-type"].to_str().unwrap().starts_with("application/json"));
+    assert_eq!(headers["cache-control"], "no-store");
+    assert_eq!(answer["active"], json!(true), "a boolean: {answer}");
+    assert_eq!(answer["scope"], body["scope"]);
+    assert_eq!(answer["scope"], scope);
+    assert_eq!(answer["client_id"], "growth-chart");
+    // `exp`: an integer, the moment the response's `expires_in` counted to.
+    let exp = answer["exp"].as_u64().unwrap_or_else(|| panic!("exp, an integer: {answer}"));
+    let expires_in = body["expires_in"].as_u64().unwrap();
+    assert!((asked + expires_in..=asked + expires_in + 5).contains(&exp), "exp {exp}, asked at {asked}, expires_in {expires_in}");
+    assert_eq!(answer["iat"].as_u64().unwrap() + expires_in, exp);
+    assert_eq!(answer["token_type"], "Bearer");
+    // `token_type_hint` is taken, and changes nothing.
+    let (_, _, hinted) = introspect(&base, Some(OPS_KEY), &[("token", access), ("token_type_hint", "access_token")]).await;
+    assert_eq!(hinted, answer);
+
+    // What is no active token of this server's: one answer, with nothing
+    // in it but `active`.
+    let inactive = json!({"active": false});
+    let mut changed = access.to_string();
+    changed.replace_range(changed.len() - 4.., "AAAA");
+    let elsewhere = {
+        let now = asked;
+        let claims = json!({"iss": ISSUER, "aud": AUDIENCE, "sub": "drsmith", "scope": scope, "client_id": "growth-chart", "exp": now + 300, "iat": now});
+        jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256), &claims, &jsonwebtoken::EncodingKey::from_secret(b"another-server-secret-0123456789-0123456789")).unwrap()
+    };
+    let made = |claims: Value| jsonwebtoken::encode(&jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256), &claims, &jsonwebtoken::EncodingKey::from_secret(SECRET.as_bytes())).unwrap();
+    let expired = made(json!({"iss": ISSUER, "aud": AUDIENCE, "sub": "drsmith", "scope": scope, "exp": asked - 1, "iat": asked - 301}));
+    let just_expired = made(json!({"iss": ISSUER, "aud": AUDIENCE, "sub": "drsmith", "scope": scope, "exp": asked, "iat": asked - 300}));
+    let for_another = made(json!({"iss": ISSUER, "aud": "https://elsewhere.example/fhir", "sub": "drsmith", "scope": scope, "exp": asked + 300}));
+    let by_another = made(json!({"iss": "https://idp.example", "aud": AUDIENCE, "sub": "drsmith", "scope": scope, "exp": asked + 300}));
+    let no_exp = made(json!({"iss": ISSUER, "aud": AUDIENCE, "sub": "drsmith", "scope": scope}));
+    let not_yet = made(json!({"iss": ISSUER, "aud": AUDIENCE, "sub": "drsmith", "scope": scope, "exp": asked + 900, "nbf": asked + 600}));
+    let id_token = token_of(&base, SMITH, "openid launch/patient patient/Observation.rs", None, Some("a")).await;
+    for (what, token) in [
+        ("text that is no token", "invalid_token_value"),
+        ("a token changed after it was signed", changed.as_str()),
+        ("a token signed with another secret", elsewhere.as_str()),
+        ("an expired token", expired.as_str()),
+        ("a token at its last second", just_expired.as_str()),
+        ("a token for another server", for_another.as_str()),
+        ("a token of another issuer", by_another.as_str()),
+        ("a token with no end", no_exp.as_str()),
+        ("a token not yet good", not_yet.as_str()),
+        ("a refresh token", text(&body, "refresh_token")),
+        ("an id_token", text(&id_token, "id_token")),
+        ("the operator's key", OPS_KEY),
+    ] {
+        let (status, _, answer) = introspect(&base, Some(OPS_KEY), &[("token", token)]).await;
+        assert_eq!((status, &answer), (200, &inactive), "{what}");
+    }
+    // The request itself: a token, once, in a form.
+    assert_eq!(introspect(&base, Some(OPS_KEY), &[]).await.0, 400);
+    assert_eq!(introspect(&base, Some(OPS_KEY), &[("token", "")]).await.0, 400);
+    assert_eq!(introspect(&base, Some(OPS_KEY), &[("token", access), ("token", "invalid_token_value")]).await.0, 400);
+    let json_body = reqwest::Client::new().post(format!("{base}/introspect")).bearer_auth(OPS_KEY).json(&json!({"token": access})).send().await.unwrap();
+    assert_eq!(json_body.status(), 400);
+    assert_eq!(reqwest::Client::new().get(format!("{base}/introspect?token={access}")).bearer_auth(OPS_KEY).send().await.unwrap().status(), 405);
+}
+
+/// The launch context of the token response comes back at introspection,
+/// and the `iss` and `sub` the id_token had. A caller is let in by a bearer
+/// token of this server's with the scope for it, a backend service's or an
+/// app's, and then introspects the tokens of any client; a token without
+/// the scope, and no credentials at all, are let in for nothing. A grant
+/// ended makes its token inactive here at once.
+///
+/// requirement: token-introspection-277, token-introspection-278, token-introspection-279, token-introspection-282, token-introspection-283
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn introspection_gives_the_context_and_is_for_callers_with_the_scope() {
+    let (base, _dir) = start(&introspection_settings()).await;
+    seed(&base).await;
+    // A token from an EHR launch, with an id_token beside it.
+    let (mut browser, launch) = ehr_launch(&base, SMITH, "b", Some("enc-b")).await;
+    let scope = "launch openid fhirUser patient/Observation.rs offline_access";
+    let body = launched_token(&base, &mut browser, &launch, scope).await;
+    let (access, id_token) = (text(&body, "access_token"), text(&body, "id_token"));
+    let of_id_token = id_claims(id_token, &published_keys(&base).await, "growth-chart").unwrap();
+
+    // The callers: a backend service with the scope, an app's token with
+    // it, and the operator. Each is told the same of the same token.
+    let service = backend_token(&base, "backend", "introspect", "i-1").await;
+    assert_eq!(service["scope"], "introspect");
+    let app = token_of(&base, AMY, "launch/patient patient/Observation.rs introspect", None, Some("a")).await;
+    assert_eq!(app["scope"], "launch/patient patient/Observation.rs introspect");
+    let (status, _, answer) = introspect(&base, Some(text(&service, "access_token")), &[("token", access)]).await;
+    assert_eq!((status, &answer["active"]), (200, &json!(true)), "{answer}");
+    for caller in [text(&app, "access_token"), OPS_KEY] {
+        assert_eq!(introspect(&base, Some(caller), &[("token", access)]).await.2, answer);
+    }
+    // The context, as the token response had it.
+    assert_eq!((&answer["patient"], &answer["encounter"]), (&body["patient"], &body["encounter"]));
+    assert_eq!((&answer["patient"], &answer["encounter"]), (&json!("b"), &json!("enc-b")));
+    // `iss` and `sub`, the id_token's; and `fhirUser` as it had it.
+    assert_eq!((&answer["iss"], &answer["sub"], &answer["fhirUser"]), (&of_id_token["iss"], &of_id_token["sub"], &of_id_token["fhirUser"]));
+    assert_eq!(answer["sub"], "drsmith");
+    assert_eq!((&answer["scope"], &answer["client_id"]), (&json!(scope), &json!("growth-chart")));
+    // Tokens of any client: the backend service's own, the app's (a patient
+    // user's, of another client than the caller), another backend client's.
+    let reader = backend_token(&base, "reader", "system/Patient.rs", "i-2").await;
+    let caller = text(&service, "access_token");
+    let (_, _, of_app) = introspect(&base, Some(caller), &[("token", text(&app, "access_token"))]).await;
+    assert_eq!((&of_app["active"], &of_app["client_id"], &of_app["sub"], &of_app["patient"]), (&json!(true), &json!("growth-chart"), &json!("amy"), &json!("a")), "{of_app}");
+    assert!(of_app.get("encounter").is_none() && of_app.get("fhirUser").is_none(), "nothing the token response didn't have: {of_app}");
+    let (_, _, of_reader) = introspect(&base, Some(caller), &[("token", text(&reader, "access_token"))]).await;
+    assert_eq!((&of_reader["active"], &of_reader["client_id"], &of_reader["scope"]), (&json!(true), &json!("reader"), &json!("system/Patient.rs")), "{of_reader}");
+    assert!(of_reader.get("patient").is_none(), "{of_reader}");
+    let (_, _, of_itself) = introspect(&base, Some(caller), &[("token", caller)]).await;
+    assert_eq!((&of_itself["active"], &of_itself["client_id"]), (&json!(true), &json!("backend")));
+
+    // Who is not let in, and learns nothing: no credentials; a token of
+    // this server's without the scope (the reader's, and the launch's own
+    // token asking about itself); a bad key.
+    let (status, _, answer) = introspect(&base, None, &[("token", access)]).await;
+    assert!(status == 401 && answer.get("active").is_none(), "{answer}");
+    for (what, caller) in [("a backend client without the scope", text(&reader, "access_token")), ("the token itself", access)] {
+        let (status, _, answer) = introspect(&base, Some(caller), &[("token", access)]).await;
+        assert!(status == 403 && answer.get("active").is_none() && answer["error"] == "insufficient_scope", "{what}: {status} {answer}");
+    }
+    assert_eq!(introspect(&base, Some("not-a-key"), &[("token", access)]).await.0, 401);
+    // The scope lets a token ask, and nothing else: it reads no data.
+    assert_eq!(api(&base, caller, "/Patient/a").await.0, 403);
+
+    // A grant ended: by its app, the token is inactive at once (the API
+    // takes it until it expires, which the README says).
+    let (status, _, before) = introspect(&base, Some(OPS_KEY), &[("token", access)]).await;
+    assert_eq!((status, &before["active"]), (200, &json!(true)));
+    let revoked = reqwest::Client::new().post(format!("{base}/revoke")).form(&[("token", text(&body, "refresh_token")), ("client_id", "growth-chart")]).send().await.unwrap();
+    assert_eq!(revoked.status(), 200);
+    assert_eq!(introspect(&base, Some(OPS_KEY), &[("token", access)]).await.2, json!({"active": false}));
+    assert_eq!(api(&base, access, "/Observation/of-b").await.0, 200);
+    // A token of a grant that was never kept (no refresh token) has its time alone.
+    let brief = token_of(&base, SMITH, "launch/patient patient/Observation.rs", None, Some("a")).await;
+    assert_eq!(introspect(&base, Some(OPS_KEY), &[("token", text(&brief, "access_token"))]).await.2["active"], json!(true));
+}
+
+/// US Core: a server supports token introspection as SMART App Launch has
+/// it, and says where in its well-known document.
+///
+/// requirement: us-core-scopes-123, us-core-scopes-173
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_well_known_document_names_the_introspection_endpoint_and_it_answers() {
+    let (base, _dir) = start(&introspection_settings()).await;
+    seed(&base).await;
+    let document = well_known(&base).await;
+    assert_eq!(document["introspection_endpoint"], format!("{ISSUER}/introspect"));
+    // The endpoint the document names (the test's server is at `base`).
+    let path = document["introspection_endpoint"].as_str().unwrap().strip_prefix(ISSUER).unwrap();
+    let body = token_of(&base, AMY, "launch/patient patient/Observation.rs", None, Some("a")).await;
+    let resp = reqwest::Client::new().post(format!("{base}{path}")).bearer_auth(OPS_KEY).form(&[("token", text(&body, "access_token"))]).send().await.unwrap();
+    assert_eq!(resp.status(), 200);
+    let answer: Value = resp.json().await.unwrap();
+    assert_eq!((&answer["active"], &answer["scope"], &answer["client_id"], &answer["patient"]), (&json!(true), &body["scope"], &json!("growth-chart"), &json!("a")), "{answer}");
+    // Not open, on a server that asks no credentials of its API either
+    // (`auth.enabled: false`): nobody is told apart there, so nobody is let
+    // in, and nothing is said of the token.
+    let open_api = introspection_settings().replacen("auth:\n  enabled: true\n", "auth:\n  enabled: false\n", 1);
+    assert_ne!(open_api, introspection_settings());
+    let (open, _dir) = start(&open_api).await;
+    seed(&open).await;
+    let token = token_of(&open, AMY, "launch/patient patient/Observation.rs", None, Some("a")).await;
+    for caller in [None, Some(OPS_KEY)] {
+        let (status, _, answer) = introspect(&open, caller, &[("token", text(&token, "access_token"))]).await;
+        assert!(status == 401 && answer.get("active").is_none(), "{caller:?}: {status} {answer}");
+    }
+    // With the authorization server off: not in the document, and not there
+    // for a caller with credentials.
+    let off_yaml = settings(false).replacen("auth:\n  enabled: true\n", "auth:\n  enabled: true\n  api_keys:\n    - name: ops\n      key_sha256: \"1d61d4b751f12626e416ce58813c9e245c3cee2fd13815cdf782ca7bac7bc7f8\"\n", 1);
+    let (off, _dir) = start(&off_yaml).await;
+    assert!(well_known(&off).await.get("introspection_endpoint").is_none());
+    assert_eq!(introspect(&off, Some(OPS_KEY), &[("token", "x")]).await.0, 404);
+}

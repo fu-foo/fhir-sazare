@@ -125,7 +125,7 @@ fn the_rule_case_by_case() {
     ] {
         assert_eq!(covers(listed, asked), want, "listed `{listed}`, asked `{asked}`");
     }
-    assert_eq!(OTHER_SCOPES, ["launch/patient", "offline_access", "online_access", "openid", "fhirUser", "launch", "launch/encounter"], "a scope added here is one this server grants: with what it asks for");
+    assert_eq!(OTHER_SCOPES, ["launch/patient", "offline_access", "online_access", "openid", "fhirUser", "launch", "launch/encounter", "introspect"], "a scope added here is one this server grants: with what it asks for");
 }
 
 #[test]

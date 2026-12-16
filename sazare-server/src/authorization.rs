@@ -827,6 +827,62 @@ pub async fn launch(State(state): State<Arc<AppState>>, headers: HeaderMap, body
     }
 }
 
+/// `POST /introspect` (RFC 7662): what this server says of a token. The
+/// caller is one this server has let in for it: an operator (an API key or
+/// a Basic user), or a token of this server's with the scope `introspect`
+/// (a backend service's, or an app's). Not open: any other caller is
+/// refused, and learns nothing of the token it shows.
+pub async fn introspect(
+    State(state): State<Arc<AppState>>,
+    caller: Option<axum::extract::Extension<crate::auth::AuthUser>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    use crate::auth::AuthType;
+    let config = &state.config;
+    if settings(config).is_none() {
+        return not_here();
+    }
+    let no_store = |mut response: Response| {
+        response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        response
+    };
+    // Without `auth.enabled` nobody is told apart, so nobody is let in.
+    let Some(axum::extract::Extension(caller)) = caller else {
+        return no_store(oauth_error(StatusCode::UNAUTHORIZED, "invalid_client", "token introspection needs the caller's credentials (auth.enabled)"));
+    };
+    let allowed = match caller.auth_type {
+        AuthType::ApiKey | AuthType::BasicAuth => true,
+        AuthType::Jwt => caller.scopes.iter().any(|s| s == sazare_authz::introspect::SCOPE),
+    };
+    if !allowed {
+        tracing::warn!(caller = %caller.user_id, "Audit: token introspection refused: the caller's token has no `introspect` scope");
+        return no_store(oauth_error(StatusCode::FORBIDDEN, "insufficient_scope", "the caller's token needs the scope `introspect`"));
+    }
+    let Some(fields) = form(&headers, &body) else {
+        return no_store(oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "the body is not a form (application/x-www-form-urlencoded)"));
+    };
+    let tokens: Vec<&str> = fields.iter().filter(|(name, _)| name == "token").map(|(_, value)| value.as_str()).collect();
+    let token = match tokens.as_slice() {
+        [one] if !one.is_empty() => *one,
+        [] | [_] => return no_store(oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "token is required")),
+        _ => return no_store(oauth_error(StatusCode::BAD_REQUEST, "invalid_request", "token is there more than once")),
+    };
+    let jwt = config.auth.jwt.as_ref();
+    let (Some(secret), Some(issuer), Some(audience)) =
+        (jwt.and_then(|j| j.secret.as_deref()), jwt.and_then(|j| j.issuer.as_deref()), jwt.and_then(|j| j.audience.as_deref()))
+    else {
+        return no_store(oauth_error(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "the token endpoint is not configured"));
+    };
+    let answer = sazare_authz::introspect::Introspection { secret, issuer, audience, grants: &state.authorization.grants }.answer(Some(token), now());
+    // Who asked, and what was said; never the token.
+    tracing::info!(
+        caller = %caller.user_id, active = answer["active"].as_bool().unwrap_or(false), client_id = answer["client_id"].as_str().unwrap_or(""),
+        "Audit: a token was introspected"
+    );
+    no_store(axum::Json(answer).into_response())
+}
+
 /// `GET /jwks`: the public half of the key that signs `id_token`s, as a JWK
 /// Set (bare keys, as SMART's sso-openid-connect asks).
 pub async fn jwks(State(state): State<Arc<AppState>>) -> Response {

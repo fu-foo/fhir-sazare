@@ -71,8 +71,12 @@ fn in_order(letters: &str, all: &str) -> bool {
 /// `fhirUser` with it: the user's FHIR resource named in that token), and
 /// the context of a launch from the EHR's side (`launch`: its patient and
 /// its encounter; `launch/encounter`: its encounter), which are granted
-/// only to a request that names a launch ([`LAUNCH_SCOPES`]).
-pub const OTHER_SCOPES: &[&str] = &["launch/patient", "offline_access", "online_access", "openid", "fhirUser", "launch", "launch/encounter"];
+/// only to a request that names a launch ([`LAUNCH_SCOPES`]). And
+/// `introspect`: the token may ask this server about a token (token
+/// introspection), which is this server's own name for it (SMART asks for
+/// "an appropriately-scoped" token and names no scope).
+pub const OTHER_SCOPES: &[&str] =
+    &["launch/patient", "offline_access", "online_access", "openid", "fhirUser", "launch", "launch/encounter", crate::introspect::SCOPE];
 
 /// The scopes that ask for what only a launch has: without one there is
 /// nothing they could give, and they are not offered.

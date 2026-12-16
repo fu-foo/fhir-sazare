@@ -99,6 +99,7 @@ pub fn describe(scope: &str) -> String {
         "online_access" => return "Keep this access for as long as you stay signed in".to_string(),
         "launch" => return "Know the patient, and the encounter if one was chosen, it was opened for".to_string(),
         "launch/encounter" => return "Know which encounter it was opened for".to_string(),
+        "introspect" => return "Ask this server whether an access token is still good, and what it is for".to_string(),
         "openid" => return "Know that it is you who signed in".to_string(),
         "fhirUser" => return "Know which record in this system is yours as a user".to_string(),
         _ => {}

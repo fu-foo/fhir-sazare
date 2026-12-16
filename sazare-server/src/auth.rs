@@ -1333,6 +1333,9 @@ fn extract_resource_action(method: &Method, path: &str) -> Option<(String, char)
             | ".well-known"
             | "apps"
             | "$apps"
+            // Token introspection: its caller is let in by the handler, by
+            // the scope `introspect` or an operator's credentials.
+            | "introspect"
     ) {
         return None;
     }

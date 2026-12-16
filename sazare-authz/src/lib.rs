@@ -11,7 +11,8 @@
 //! asked for (`scopes`), consent (`consent`), the authorization code
 //! with the token it is exchanged for (`code`), the grants that outlive
 //! an access token with their refresh tokens (`grants`), the key that
-//! signs `id_token`s (`idkey`), and a launch from the EHR's side (`launch`).
+//! signs `id_token`s (`idkey`), a launch from the EHR's side (`launch`),
+//! and what is said of a token shown back to this server (`introspect`).
 
 pub mod authorize;
 pub mod code;
@@ -19,6 +20,7 @@ pub mod consent;
 pub mod endpoint;
 pub mod grants;
 pub mod idkey;
+pub mod introspect;
 pub mod keys;
 pub mod launch;
 pub mod login;

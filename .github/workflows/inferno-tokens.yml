@@ -78,6 +78,12 @@ jobs:
           echo "SAZARE_LAUNCH_PASSWORD=$LAUNCH_PASSWORD" >> "$GITHUB_ENV"
           LAUNCH_HASH=$(printf '%s\n' "$LAUNCH_PASSWORD" | target/release/sazare-server auth hash-password inferno-clinician | grep -o '\$argon2[^"]*')
           test -n "$LAUNCH_HASH"
+          # An operator's key, for the Token Introspection group's caller
+          # (below): the key to the job, its digest to the settings.
+          INTROSPECT_KEY=$(openssl rand -hex 24)
+          echo "::add-mask::$INTROSPECT_KEY"
+          echo "SAZARE_INTROSPECT_KEY=$INTROSPECT_KEY" >> "$GITHUB_ENV"
+          INTROSPECT_DIGEST=$(printf '%s' "$INTROSPECT_KEY" | sha256sum | cut -d' ' -f1)
           cat > "$D/auth.yaml" <<YAML
           server:
             host: "0.0.0.0"
@@ -87,6 +93,9 @@ jobs:
               key_file: "$D/key.pem"
           auth:
             enabled: true
+            api_keys:
+              - name: ci-operator
+                key_sha256: "$INTROSPECT_DIGEST"
             jwt:
               secret: "$SECRET"
               audience: "$URL"
@@ -386,6 +395,48 @@ jobs:
           done
           exit "$failed"
 
+      # Token introspection (milestone A6): the SMART kit's group, which gets
+      # a token by a launch of its own, asks about it and about a string that
+      # is no token, and holds the answers to the token response. The caller
+      # is the job's operator key (a header the tester gives).
+      - name: The SMART kit's Token Introspection group
+        working-directory: ${{ runner.temp }}/us-core-test-kit
+        run: |
+          out="$RUNNER_TEMP/tokens"
+          run_kit() {
+            rm -f "$out/introspect_expected.json"
+            python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" prepare-introspect "$URL" inferno-app \
+              "launch/patient openid fhirUser offline_access patient/*.rs" inferno-clinician patient-example "$out"
+            bundle exec inferno execute_script "$out/introspect.yaml" --allow-commands \
+              --inferno-base-url http://localhost:4567 --default-poll-timeout 600 \
+              > "$out/introspect-script.log" 2>&1 || true
+            # The script's file holds the operator's key: not kept.
+            rm -f "$out/introspect.yaml"
+            if ! test -s "$out/introspect_expected.json"; then
+              tail -60 "$out/introspect-script.log"
+              grep -q 'Session contained execution errors' "$out/introspect-script.log" || exit 1
+              echo "The session had execution errors, and the runner wrote no results." > "$out/introspect-check.txt"
+              status=2
+              return
+            fi
+            status=0
+            python3 "$GITHUB_WORKSPACE/ci/inferno_tokens.py" check-introspect "$out/introspect_expected.json" \
+              > "$out/introspect-check.txt" || status=$?
+          }
+          run_kit
+          if [ "$status" = 2 ]; then
+            cat "$out/introspect-check.txt"
+            echo "::warning::only errors besides what is expected — running once more"
+            run_kit
+          fi
+          {
+            echo "### Inferno smart_stu2_2 — Token Introspection, over TLS"
+            echo '```'
+            cat "$out/introspect-check.txt"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
       # The rows of the requirements table answered `inferno <test id>` stand
       # on the runs above: each named test is in their results, passed.
       - name: The requirements table's inferno rows, against these runs
@@ -418,6 +469,7 @@ jobs:
             ${{ runner.temp }}/tokens/ehr-us-core_expected.json
             ${{ runner.temp }}/tokens/ehr-us-core-script.log
             ${{ runner.temp }}/tokens/ehr-us-core-check.txt
+            ${{ runner.temp }}/tokens/introspect-check.txt
             ${{ runner.temp }}/tokens/standalone_expected.json
             ${{ runner.temp }}/tokens/standalone-script.log
             ${{ runner.temp }}/tokens/standalone-check.txt
