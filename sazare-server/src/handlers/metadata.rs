@@ -267,8 +267,10 @@ pub async fn smart_configuration(State(state): State<Arc<AppState>>) -> axum::re
         }
         // Where an app gives its refresh token up (RFC 7009), beside the
         // token endpoint.
-        if let Some(token_endpoint) = body["token_endpoint"].as_str().and_then(|t| t.strip_suffix("/token")) {
+        if let Some(token_endpoint) = body["token_endpoint"].as_str().and_then(|t| t.strip_suffix("/token")).map(str::to_string) {
             body["revocation_endpoint"] = json!(format!("{token_endpoint}/revoke"));
+            // Token introspection (RFC 7662), which US Core asks to be said here.
+            body["introspection_endpoint"] = json!(format!("{token_endpoint}/introspect"));
         }
         body["code_challenge_methods_supported"] = json!(["S256"]);
         body["token_endpoint_auth_methods_supported"] = json!(["private_key_jwt", "none"]);

@@ -1022,6 +1022,32 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    the two granular groups (their FHIR API parts run with the standalone launches'
    tokens), the suite's SMART 2.2 option, and Inferno as an asymmetric app.
 
+**A6, how it is cut (2026-12-16).**
+
+1. `POST /introspect` (§5.4). **Done.** For an access token of this server's (HS256
+   with the secret, this issuer, this audience), in its time to the second, whose
+   grant, if it was kept, has not been ended: `active: true` with `scope`,
+   `client_id` (a backend client's token is of the client itself), `exp`, `iat`,
+   `iss`, `sub`, the launch context the token response had (`patient`, and
+   `encounter`, which the access token now carries when the response says it), and
+   `fhirUser` as the id_token had it, for a token granted `openid` and `fhirUser`.
+   Anything else is `{"active": false}` with nothing beside it: twelve kinds are
+   tried (a refresh token, an id_token and the operator's key among them). A grant
+   ended makes its token inactive at once; the API takes it to its end (§5.4).
+   **Who may ask (§5.4 said "a setting on the client or the app"; built as a
+   scope):** an operator's credentials, or a token of this server's with the scope
+   `introspect`, which a backend client or an app is granted as any scope its
+   `allowed_scopes` list. A scope is what "an appropriately-scoped bearer token"
+   (token-introspection #282) says, it needs no new setting, and the token itself
+   then shows whether it may ask. It lets a token ask and reads no data. The caller
+   comes through the API's own authentication (and its lockout); on a server with
+   `auth.enabled: false` nobody is told apart, so nobody is let in. The well-known
+   document names the endpoint. A6's thirteen rows are met by three tests (19
+   planned of 222). Seventeen breaks, each failing a test; one had passed (anyone
+   let in on a server whose API asks no credentials) and has its test.
+2. Inferno: the SMART kit's Token Introspection group, and US Core's test of the
+   well-known document no longer listed as failing.
+
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
 (`grant_scopes`), and stay so. §9's example gives an app `patient/*.rs`, and an app

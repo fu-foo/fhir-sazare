@@ -643,8 +643,8 @@ app sends the user to `<issuer>/authorize`, the user logs in and says what the a
 do, and the app exchanges the code it gets back for an access token at `/token`. Off by
 default, and without that line no route of it exists (404). **What is built today: a
 standalone launch and a launch from the EHR's side, by a public app or one that signs
-its token requests, with refresh tokens and an `id_token`**; no app with a client
-secret, and no token introspection yet. The requirements this is built to are
+its token requests, with refresh tokens, an `id_token` and token introspection**; no
+app with a client secret. The requirements this is built to are
 `ci/smart_requirements.tsv`, some of them still planned; the README makes no claim of
 SMART App Launch conformance until they are met.
 
@@ -765,8 +765,23 @@ auth:
     ends the session and the `online_access` grants given in it; one given in another
     browser's session is that session's.
   - **What ends a grant doesn't end its access token**: one already issued is taken
-    until it expires (`token_ttl_secs`, five minutes by default). Shorten that if it
-    is too long for you.
+    by the API until it expires (`token_ttl_secs`, five minutes by default). Shorten
+    that if it is too long for you. Token introspection (below) says such a token is
+    inactive at once, to a caller that asks.
+- **Token introspection** (RFC 7662): `POST <issuer>/introspect` with `token` in a
+  form; the well-known document names it (`introspection_endpoint`). For an access
+  token of this server's that is in its time and whose grant hasn't been ended:
+  `active: true`, `scope`, `client_id`, `exp`, `iat`, `iss`, `sub`, the launch context
+  the token response had (`patient`, `encounter`), and `fhirUser` for a token granted
+  `openid` and `fhirUser`. For anything else (expired, changed, another server's,
+  revoked, a refresh token, an `id_token`, text that is no token): `{"active":
+  false}` and nothing more. **It is not open.** The caller is an operator (an API
+  key or a Basic user), or a token of this server's with the scope `introspect`: a
+  backend service whose `allowed_scopes` list it, or an app that lists it and was
+  granted it at consent. `introspect` is sazare's own name for that scope (SMART
+  asks for "an appropriately-scoped" token and names none); it lets a token ask, and
+  reads no data. Such a caller is told of the tokens of any client. On a server with
+  `auth.enabled: false` nobody is told apart, and so nobody is let in (401).
   - The grants are in `authz.sqlite` in the data directory, each refresh token as its
     SHA-256 only. The file is made at the first start with the authorization server
     on, and `sazare-server backup` copies it. Without it a restored server refuses

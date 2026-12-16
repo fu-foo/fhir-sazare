@@ -663,6 +663,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/authorize/grants", get(authorization::grants_page).post(authorization::end_grant))
         .route("/authorize/logout", post(authorization::logout))
         .route("/revoke", post(authorization::revoke))
+        .route("/introspect", post(authorization::introspect))
         .route("/jwks", get(authorization::jwks))
         .route("/launch", get(authorization::launch_page).post(authorization::launch))
         .route("/.well-known/openid-configuration", get(authorization::openid_configuration))
@@ -955,7 +956,7 @@ async fn prefer_return(req: axum::extract::Request, next: axum::middleware::Next
 }
 
 /// Endpoints that aren't FHIR (they keep their own content types).
-const NOT_FHIR: [&str; 15] = [
+const NOT_FHIR: [&str; 16] = [
     "/health",
     "/favicon.svg",
     "/favicon.ico",
@@ -966,6 +967,7 @@ const NOT_FHIR: [&str; 15] = [
     "/.well-known/",
     "/token",
     "/revoke",
+    "/introspect",
     "/jwks",
     "/launch",
     "/authorize",
@@ -1068,7 +1070,7 @@ async fn json_only(req: axum::extract::Request, next: axum::middleware::Next) ->
 /// type was stored, and searched as if it existed, with every search empty.
 async fn known_resource_type(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
     // The server's own top-level paths; anything else first is a type.
-    const ROUTES: [&str; 14] = ["", "health", "metrics", "metadata", "token", "revoke", "jwks", "launch", "authorize", "ws", "ui", "apps", "favicon.ico", "favicon.svg"];
+    const ROUTES: [&str; 15] = ["", "health", "metrics", "metadata", "token", "revoke", "introspect", "jwks", "launch", "authorize", "ws", "ui", "apps", "favicon.ico", "favicon.svg"];
     let mut segments = req.uri().path().trim_start_matches('/').split('/');
     let first = segments.next().unwrap_or("");
     let not_found = |msg: String| {

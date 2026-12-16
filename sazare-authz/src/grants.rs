@@ -425,6 +425,15 @@ impl Grants {
         Ok(found.is_some())
     }
 
+    /// Whether a grant of this id was kept and has been ended (revoked, or
+    /// ended with its session). False for one that is live, and for an id
+    /// that was never kept (a grant with no refresh token).
+    pub fn is_ended(&self, grant_id: &str) -> Result<bool, String> {
+        let conn = self.conn.lock().unwrap();
+        let ended: Option<Option<i64>> = conn.query_row("SELECT ended FROM grants WHERE id = ?1", params![grant_id], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+        Ok(ended.flatten().is_some())
+    }
+
     /// Why a grant ended, when it has.
     pub fn ended_why(&self, grant_id: &str) -> Result<Option<String>, String> {
         let conn = self.conn.lock().unwrap();
