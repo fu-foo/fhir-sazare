@@ -4,7 +4,7 @@ row, and how sazare meets each: ci/smart_requirements.tsv
 (design/smart-authorization.md, section 3).
 
   ci/smart_requirements.py generate SMART_CSV US_CORE_CSV
-  ci/smart_requirements.py check [--well-known FILE] [--tests FILE] [--inferno FILE]...
+  ci/smart_requirements.py check [--well-known FILE] [--tests FILE] [--inferno FILE]... [--page FILE]
 
 The rows are the Inferno kits' own requirement lists (the URLs and the pinned
 releases are in ci/regenerate.sh), which `generate` reads:
@@ -236,7 +236,7 @@ def inferno_results(paths):
     return results
 
 
-def check(well_known, tests, inferno):
+def check(well_known, tests, inferno, page=None):
     rows = read_table()
     ran = inferno_results(inferno) if inferno else None
     declared, places = declared_tests()
@@ -325,6 +325,11 @@ def check(well_known, tests, inferno):
     print(f"{len(rows)} rows: {counts}. n/a rows: {how}. test rows: {passed}. inferno rows: {by_kit}.")
     if wrong:
         sys.exit(f"{len(wrong)} wrong")
+    # For the conformance page of sazare.dev: how the rows are answered,
+    # written only by a check that found nothing wrong.
+    if page:
+        with open(page, "w") as f:
+            json.dump({"rows": len(rows), "answers": dict(sorted(kinds.items()))}, f, indent=1)
 
 
 if __name__ == "__main__":
@@ -335,8 +340,8 @@ if __name__ == "__main__":
         given = collections.defaultdict(list)
         for option, value in zip(args[1::2], args[2::2]):
             given[option].append(value)
-        if set(given) - {"--well-known", "--tests", "--inferno"} or len(given["--well-known"]) > 1 or len(given["--tests"]) > 1:
+        if set(given) - {"--well-known", "--tests", "--inferno", "--page"} or any(len(given[o]) > 1 for o in ("--well-known", "--tests", "--page")):
             sys.exit(__doc__)
-        check((given["--well-known"] or [None])[0], (given["--tests"] or [None])[0], given["--inferno"])
+        check((given["--well-known"] or [None])[0], (given["--tests"] or [None])[0], given["--inferno"], (given["--page"] or [None])[0])
     else:
         sys.exit(__doc__)
