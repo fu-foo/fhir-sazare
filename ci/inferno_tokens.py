@@ -27,13 +27,14 @@ SMART App Launch (milestone A2; until then `prepare` made the tokens):
      got, which is why all are one session.
 
 While Inferno waits for the browser, the script's step for that state runs
-ci/inferno_launch.py, the user (USER, who picks the patient). Two of the
-scopes the kit asks for by default are left out of what is asked: `openid`
-and `fhirUser` (an id_token, milestone A4), which sazare doesn't grant yet;
-so the OpenID Connect tests of each launch are skipped, each listed (LAUNCH).
-`offline_access` is asked for and granted (A3): each launch's token refresh
-tests run, and the FHIR API group that follows uses the tokens the refresh
-gave. US Core's test of
+ci/inferno_launch.py, the user (USER, who picks the patient). What is asked is what
+the kit asks for by default, `openid`, `fhirUser` and `offline_access` with
+the rest: each launch's OpenID Connect tests (A4) and token refresh tests
+(A3) run, and the FHIR API group that follows uses the tokens the refresh
+gave. One OpenID Connect test fails in the two granular launches and is
+listed with its reason (FHIR_USER_READ): it reads the resource the
+`fhirUser` claim names, which a token for Condition and Observation alone
+doesn't reach. US Core's test of
 the well-known document fails for want of an `introspection_endpoint` (A6),
 listed with that reason. The kit's EHR launches
 are not run (A5). `received_scopes`, which the kit has typed into each FHIR
@@ -78,9 +79,9 @@ configuration. Inferno makes the authorization request and waits for the
 browser to come back; the script's step for that state runs
 ci/inferno_launch.py, which is the user (the pages hold no script, so HTTP
 requests are enough), and Inferno then exchanges the code. The group runs
-whole (the kit has it so): discovery, the launch, the OpenID Connect group, whose tests are listed with
-what each ends as until the milestone that makes an id_token (A4), and the
-two token refresh groups (A3: with `offline_access` asked for and granted).
+whole (the kit has it so): discovery, the launch, the OpenID Connect group (A4: with `openid` and
+`fhirUser` asked for and granted), and the two token refresh groups (A3:
+with `offline_access`).
 """
 import collections
 import json
@@ -312,9 +313,8 @@ def prepare_standalone(url, client_id, scope, user, patient, out):
 
 # What each test of the Standalone Launch group must end as, by its id after
 # the suite and the group: "pass", or ("skip", a pattern its message matches).
-# The launch itself passes whole, and so do the refresh tests. The OpenID
-# Connect tests are skipped for want of an id_token (milestone A4): each by
-# the input it didn't get, so one that starts to run, or to fail, is seen here.
+# Every one passes since milestone A4; a skip or a failure to come is listed
+# here with its reason, so one that changes is seen.
 STANDALONE_GROUP = "smart_full_standalone_launch"
 STANDALONE = {
     "smart_discovery_stu2_2-well_known_endpoint": "pass",
@@ -403,7 +403,7 @@ def check_standalone(path):
     counts = collections.Counter(t["result"] for t in tests)
     skipped = sum(1 for v in STANDALONE.values() if v != "pass")
     print(f"SMART STU2.2 Standalone Launch group, Inferno as a public app: {len(tests)} tests, {dict(counts)} "
-          f"({skipped} listed as skipped until an id_token)")
+          f"({skipped} listed as not passing)")
     for w in wrong:
         print(w)
     if wrong:
@@ -583,10 +583,9 @@ def check(path, suite, asked_path):
             if times > 1:
                 not_as_expected(f"granular {n} {name}: {times} tests of this name", None)
     counts = collections.Counter(t["result"] for t in launch_tests)
-    skipped = sum(1 for v in LAUNCH.values() if v != "pass")
     print(f"Standalone Launch, three times (resource-level scopes, Granular Scopes 1 and 2): {len(launch_tests)} tests, "
-          f"{dict(counts)} ({skipped} of each launch listed as skipped until an id_token, "
-          f"1 of the first as failing until an introspection endpoint)")
+          f"{dict(counts)} (listed as failing: 1 of the first until an introspection endpoint, "
+          f"1 of each granular launch, the read of the `fhirUser` claim's resource)")
     counts = collections.Counter(t["result"] for t in api)
     print(f"FHIR API group, with the launch's token, over TLS: {len(api)} tests, {dict(counts)}")
     for n, group in granular.items():

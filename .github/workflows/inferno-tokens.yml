@@ -114,7 +114,9 @@ jobs:
                 users:
                   - username: inferno-clinician
                     password_hash: "$LAUNCH_HASH"
-                    fhir_user: "Practitioner/practitioner-example"
+                    # The seed's Practitioner: the `fhirUser` claim is its
+                    # URL, and Inferno reads it.
+                    fhir_user: "Practitioner/pract-example"
               # Inferno as a Backend Services client (the SMART kit's group,
               # below), by the JWKS it serves.
               backend_clients:
