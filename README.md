@@ -605,7 +605,10 @@ A grant from `patient/` scopes reaches the token's patient only:
   resource, in any element (not only the ones the compartment is read from:
   Observation.performer, Communication.recipient, an extension, a Patient's own links)
   and however written (`Patient/<id>`, an absolute URL ending so, with or without
-  `/_history/<version>`), must be the token's patient. Creating a resource that names
+  `/_history/<version>`), must be the token's patient. A reference is taken in R4's
+  forms only (`Type/id` so written, `#id`, `urn:uuid:…`, `urn:oid:…`): one with
+  anything else in it (`Patient/<id>/x`, a space, an id alone, a link that is no FHIR
+  resource) is a 403, since a search might read it as another patient's. Creating a resource that names
   another, changing one into such, and changing or deleting a stored one that does (it
   is another patient's too: the token's to read, not to write) are 403, alone and as a
   Bundle entry. A reference that is a Patient and can't be told which is refused too: a

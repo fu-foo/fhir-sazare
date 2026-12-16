@@ -4,6 +4,42 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Security
+- **A token with `patient/` scopes could still write a resource that names another
+  patient, by writing the reference with something after the id** (every version
+  through 0.33.0: 0.32.10 and 0.33.0 closed the other ways and left this one).
+  `Patient/p2/x`, `Patient/p2/`, `Patient/p2/_history` and
+  `Patient/p2/$everything` in an element outside the ones
+  the compartment is read from (Observation.performer, say) were not counted as a
+  reference to a Patient: the check read a reference's last two steps, and the search
+  index its first two, as `Patient/p2`. So p1's token created an Observation that a
+  clinician's search `Observation?performer=Patient/p2` found. (Written ` Patient/p2`,
+  `Patient//p2`, `patient/p2` or `p2` alone, it was found by `performer=p2` only, as a
+  Practitioner of that id is.) Nothing of p2's was read or changed by it; what was
+  written is in p1's compartment and shows in p2's record to who searches by that
+  element. **Now a reference is read one way** (`sazare_core::reference::written`):
+  `Type/id` with an R4 type, with or without a base before it and
+  `/_history/<version>` after it, `#id`, `urn:uuid:<uuid>` or `urn:oid:<oid>`, to the
+  letter. A write with `patient/` scopes whose resource holds a reference of any other
+  form is refused, a 403 that says which: there is nothing left to read two ways. To
+  look for what was written so before the upgrade, search the reference parameters of
+  the types such tokens write for the other patient (`Observation?performer=Patient/<id>`)
+  and compare `subject`; the audit log has each such create under the token's client.
+  Found in a review of 0.33.0.
+
+### Behavior changes
+- **A write with `patient/` scopes takes references in R4's forms only** (Security,
+  above): 403 for a resource with a reference that is not `Type/id` (an R4 type; a base
+  and `/_history/<version>` allowed), `#id`, `urn:uuid:` or `urn:oid:`. Beside the
+  forms that named another patient, that refuses a link to something that is no FHIR
+  resource, written into a Reference (`http://www.optdocs.com/prescription/12345`: 8
+  of the 1,882 references in the R4 examples of the compartment's types are such).
+  Three elements named `reference` are a `uri` of their own by R4 and take any link
+  (DetectedIssue.reference, Immunization.education.reference, Expression.reference).
+  API keys, Basic users and tokens with `user/` or `system/` scopes write as before.
+
 ## 0.33.0 — 2026-12-15
 
 ### Security

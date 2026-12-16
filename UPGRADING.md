@@ -48,6 +48,16 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Unreleased
+
+- **Nothing on disk changes from 0.33.0.**
+- **Clients with `patient/` scopes: references in R4's forms only.** A write whose
+  resource holds a reference that is not `Type/id` (with or without a base and
+  `/_history/<version>`), `#id`, `urn:uuid:` or `urn:oid:` is a 403 now (CHANGELOG,
+  Security): one written `Patient/<id>/…` named another patient to a search. A client
+  that wrote a link to a document or to another system's record into a Reference
+  writes it where a link belongs (an `Attachment.url`, an `identifier`).
+
 ### To 0.33.0
 
 - **`resources.sqlite` is unchanged from 0.32.10; the search index is rebuilt once**
