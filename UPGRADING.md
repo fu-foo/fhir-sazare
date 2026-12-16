@@ -48,7 +48,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
-### Unreleased
+### To 0.33.3
 
 - **Nothing on disk changes from 0.33.2.**
 - **Clients with `patient/` scopes**: a transaction that names another patient by
