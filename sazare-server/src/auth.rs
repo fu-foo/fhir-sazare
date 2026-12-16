@@ -487,6 +487,38 @@ pub fn scope_query(registry: &SearchParamRegistry, resource_type: &str, query: &
     Ok(parsed.parameters)
 }
 
+/// Why a resource scope would give a token nothing here, whatever the
+/// token: its type is no R4 type; it has a query and permissions beside
+/// `r` and `s` (a write narrowed by a query grants nothing, the design
+/// 12.6); or its query is not one that is evaluated ([`scope_query`]). `None`
+/// for a scope that does something, and for one that is no resource scope
+/// (`launch/patient`, `openid`: judged by who grants them).
+///
+/// The authorization server asks this before it offers a scope: granting
+/// one the API then refuses every request for is consent to nothing.
+pub fn scope_grants_nothing(registry: &SearchParamRegistry, scope: &str) -> Option<String> {
+    if let Some(why) = scope_shape_grants_nothing(scope) {
+        return Some(why);
+    }
+    let parsed = parse_scope(scope)?;
+    scope_query(registry, &parsed.resource_type, parsed.query.as_deref()?).err()
+}
+
+/// The part of [`scope_grants_nothing`] that needs no search parameters:
+/// the scope's type and, with a query, its permissions. What the
+/// configuration is checked with when it is read (the parameters a query
+/// may name are known once the server has loaded them).
+pub fn scope_shape_grants_nothing(scope: &str) -> Option<String> {
+    let parsed = parse_scope(scope)?;
+    if parsed.resource_type != "*" && !sazare_core::r4_types::is_resource_type(&parsed.resource_type) {
+        return Some(format!("`{}` is no resource type (FHIR R4)", parsed.resource_type));
+    }
+    if parsed.query.is_some() && parsed.perms.chars().any(|p| !matches!(p, 'r' | 's')) {
+        return Some("a scope with a query reads and searches (`r`, `s`): a write narrowed by a query grants nothing".to_string());
+    }
+    None
+}
+
 /// What `scopes` reach for `perm` on `resource_type`, queries evaluated: for
 /// a read and a search of the type. Each scope naming the type (or `*`) with
 /// the permission gives one term; a scope whose query is outside what is

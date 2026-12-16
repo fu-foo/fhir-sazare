@@ -983,6 +983,12 @@ fn authorization_problem(config: &mut ServerConfig) -> Option<String> {
             }
         }
         for scope in &app.allowed_scopes {
+            // A scope no token could use: said at start, not listed and
+            // granted for nothing. (A query's parameters are looked at once
+            // the server has loaded them: `authorization::scopes_that_grant_nothing`.)
+            if let Some(why) = crate::auth::scope_shape_grants_nothing(scope) {
+                return Some(format!("{here} (`{}`): the scope `{scope}` would grant nothing: {why}", app.client_id));
+            }
             let known_later = ["profile"];
             if sazare_authz::scopes::parse(scope).is_some() || sazare_authz::scopes::OTHER_SCOPES.contains(&scope.as_str()) {
                 continue;

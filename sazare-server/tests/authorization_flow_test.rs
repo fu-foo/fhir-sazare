@@ -2675,3 +2675,128 @@ async fn a_form_longer_than_these_pages_have_is_not_read() {
     let (status, _, answer) = introspect(&base, Some(OPS_KEY), &[("token", &fits)]).await;
     assert_eq!((status, &answer), (200, &json!({"active": false})));
 }
+
+/// The authorization server grants no scope the resource server would give
+/// nothing for: a type that is no R4 type, a query the API doesn't evaluate
+/// (a parameter that is no token parameter of the type, several values in
+/// one, a search modifier), a write narrowed by a query. Asked for, each is
+/// dropped as a scope this server doesn't know, before consent; listed for
+/// an app, it is refused at start. What is granted is then usable.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_scope_the_api_would_give_nothing_for_is_not_offered_or_granted() {
+    let (base, _dir) = start(&writing_settings()).await;
+    seed(&base).await;
+    let good = ["launch/patient", "patient/Observation.rs?category=laboratory", "patient/Encounter.rs", "user/Observation.cud"];
+    let nothing = [
+        "patient/NotAType.rs",
+        "user/Patients.rs",
+        "patient/Observation.rs?date=2024",
+        "patient/Observation.rs?category=laboratory,vital-signs",
+        "patient/Observation.rs?category:not=laboratory",
+        "patient/Observation.rs?no-such-parameter=x",
+        "patient/Observation.rs?_id=of-a",
+        "user/Observation.cud?category=laboratory",
+        "patient/Observation.cruds?category=laboratory",
+    ];
+    let asked: Vec<&str> = good.iter().chain(nothing.iter()).copied().collect();
+    let mut browser = Browser::new(&base);
+    let login = browser.get(&authorize_query(&asked.join(" "), &[])).await;
+    let consent = browser.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", "drsmith"), ("password", "smith-pw")]).await;
+    let offered: Vec<String> = consent.body.match_indices("name=\"scope\" value=\"").map(|(i, m)| consent.body[i + m.len()..].split('"').next().unwrap().replace("&amp;", "&")).collect();
+    assert_eq!(offered, good, "offered at consent");
+    // Ticked in a forged post, one of them is not granted either.
+    let forged = browser.post("/authorize/consent", &[("form_token", &consent.field("form_token")), ("request", &consent.field("request")),
+        ("scope", "patient/Encounter.rs"), ("scope", "patient/NotAType.rs"), ("patient", "a"), ("decision", "allow")]).await;
+    assert_eq!(forged.status, 400, "{}", forged.body);
+    // The token has the ones the API evaluates, and each does something.
+    let body = token_of(&base, SMITH, &asked.join(" "), None, Some("a")).await;
+    assert_eq!(body["scope"], good.join(" "));
+    assert_eq!(api(&base, text(&body, "access_token"), "/Encounter/enc-a").await.0, 200);
+    assert_eq!(api(&base, text(&body, "access_token"), "/Observation?category=laboratory").await.0, 200);
+    // Nothing but such scopes asked: the app is told, and nobody consents to nothing.
+    let mut browser = Browser::new(&base);
+    let login = browser.get(&authorize_query("patient/NotAType.rs patient/Observation.rs?date=2024", &[])).await;
+    let back = browser.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", "drsmith"), ("password", "smith-pw")]).await;
+    assert!(back.status == 200 || back.status == 303, "{}", back.status);
+    assert!(!back.body.contains("name=\"scope\""), "no scope to tick: {}", back.body);
+
+    // Listed for an app: refused at start, each for what it is. Its type
+    // and its permissions when the configuration is read; its query once
+    // the search parameters are loaded (a start stops on either).
+    let dir = TempDir::new().unwrap();
+    let listing = |scope: &str| {
+        let yaml = writing_settings().replace("\"patient/*.cruds\"", &format!("\"patient/*.cruds\", \"{scope}\""));
+        assert_ne!(yaml, writing_settings());
+        std::fs::write(dir.path().join("config.yaml"), format!("storage:\n  data_dir: data\n{yaml}")).unwrap();
+        ServerConfig::load(Some(dir.path().join("config.yaml").to_str().unwrap())).map_err(|e| e.to_string())
+    };
+    for (scope, said) in [("patient/NotAType.rs", "no resource type"), ("user/Observation.cud?category=laboratory", "a scope with a query reads and searches")] {
+        let refused = listing(scope).expect_err(scope);
+        assert!(refused.contains(scope) && refused.contains("would grant nothing") && refused.contains(said), "{scope}: {refused}");
+    }
+    let registry = SearchParamRegistry::new();
+    for (scope, said) in [
+        ("patient/Observation.rs?date=2024", "not a token parameter"),
+        ("patient/Observation.rs?category=laboratory,vital-signs", "one plain value"),
+        ("patient/Observation.rs?no-such-parameter=x", "token parameters of Observation"),
+    ] {
+        let config = listing(scope).unwrap_or_else(|e| panic!("{scope}: read: {e}"));
+        let settings = sazare_server::authorization::settings(&config).unwrap();
+        let problems = sazare_server::authorization::scopes_that_grant_nothing(settings, &registry);
+        assert!(problems.len() == 1 && problems[0].contains(scope) && problems[0].contains("growth-chart") && problems[0].contains(said), "{scope}: {problems:?}");
+    }
+    // A scope with a query the API evaluates, and the settings the other
+    // tests use: nothing to say.
+    let config = listing("patient/Observation.rs?category=laboratory").unwrap();
+    assert!(sazare_server::authorization::scopes_that_grant_nothing(sazare_server::authorization::settings(&config).unwrap(), &registry).is_empty());
+}
+
+/// A refresh that asks for fewer scopes gets what those scopes are for and
+/// no more of the grant: without a scope that names a patient, the patient
+/// of the launch is not said, in the answer, in the token, or at
+/// introspection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refresh_for_fewer_scopes_says_no_patient_its_scopes_don_t_name() {
+    let (base, _dir) = start(&introspection_settings()).await;
+    seed(&base).await;
+    let granted = "launch/patient patient/Observation.rs user/Practitioner.rs offline_access";
+    let first = token_of(&base, SMITH, granted, None, Some("a")).await;
+    assert_eq!(first["patient"], "a");
+    let (status, fewer) = refresh(&base, text(&first, "refresh_token"), &[("scope", "user/Practitioner.rs")]).await;
+    assert_eq!((status, fewer["scope"].as_str()), (200, Some("user/Practitioner.rs")), "{fewer}");
+    assert!(fewer.get("patient").is_none(), "{fewer}");
+    let claims: Value = {
+        use base64::Engine;
+        let payload = text(&fewer, "access_token").split('.').nth(1).unwrap();
+        serde_json::from_slice(&base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap()
+    };
+    assert!(claims.get("patient").is_none(), "{claims}");
+    let (_, _, told) = introspect(&base, Some(OPS_KEY), &[("token", text(&fewer, "access_token"))]).await;
+    assert!(told["active"] == true && told.get("patient").is_none(), "{told}");
+    // The token still does what its scope says.
+    assert_eq!(api(&base, text(&fewer, "access_token"), "/Practitioner/smith").await.0, 200);
+    // A scope that names a patient brings the patient back: the grant has it.
+    let (_, again) = refresh(&base, text(&fewer, "refresh_token"), &[("scope", "patient/Observation.rs")]).await;
+    assert_eq!(again["patient"], "a", "{again}");
+    let (_, all) = refresh(&base, text(&again, "refresh_token"), &[]).await;
+    assert_eq!((&all["patient"], &all["scope"]), (&json!("a"), &json!(granted)));
+    // A scope asked twice is one scope.
+    let (status, twice) = refresh(&base, text(&all, "refresh_token"), &[("scope", "patient/Observation.rs patient/Observation.rs launch/patient")]).await;
+    assert_eq!((status, twice["scope"].as_str()), (200, Some("patient/Observation.rs launch/patient")), "{twice}");
+}
+
+/// Where a grant is given up and where a token is asked about are said in
+/// the well-known document wherever the token endpoint is said to be: a
+/// token endpoint written otherwise than `<issuer>/token` (a proxy's path)
+/// doesn't take them out of the document.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_revocation_and_introspection_endpoints_are_said_whatever_the_token_endpoint_is() {
+    let elsewhere = wide_settings().replacen("  smart:\n", "  smart:\n    token_endpoint: \"https://proxy.example/oauth/tok\"\n", 1);
+    assert_ne!(elsewhere, wide_settings());
+    let (base, _dir) = start(&elsewhere).await;
+    let document = well_known(&base).await;
+    assert_eq!(document["token_endpoint"], "https://proxy.example/oauth/tok");
+    assert_eq!(document["authorization_endpoint"], format!("{ISSUER}/authorize"));
+    assert_eq!(document["revocation_endpoint"], format!("{ISSUER}/revoke"));
+    assert_eq!(document["introspection_endpoint"], format!("{ISSUER}/introspect"));
+}

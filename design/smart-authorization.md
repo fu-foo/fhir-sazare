@@ -1138,6 +1138,35 @@ the code before anything was changed).** Five points:
    `SAZARE_UI_DIR` isn't refused beside the authorization server as `apps.dir` is.*
    The second is §12.8's hole by another door, and is refused at start now.
 
+**A second review of the whole (2026-12-16; by another model, each point checked
+against the code first).** Four new points:
+
+1. *The authorization server offers and grants scopes the API gives nothing for*: a
+   type that is no R4 type, a query the API doesn't evaluate, a write with a query.
+   **So** (a test asked for nine such scopes and was offered all nine). Fixed where
+   the knowledge is: the resource server says whether a scope would grant nothing
+   (`auth::scope_grants_nothing`), and the authorization server drops such a scope
+   before consent, as one it doesn't know. Listed for an app, it stops the start:
+   its type and permissions when the configuration is read, its query once the
+   search parameters are loaded.
+2. *A refresh for fewer scopes still says the launch's patient.* **So**: `encounter`
+   was held to the scopes and `patient` wasn't. Fixed, in the answer, the token and
+   so at introspection; a scope asked twice at a refresh is one scope.
+3. *The consent and launch pages read every Patient id to show two hundred.* **So.**
+   One page of the type is read now.
+4. *Small ones.* The revocation and introspection endpoints were derived from the
+   token endpoint's address and left out when it didn't end in `/token`: **so**;
+   they are said beside the authorization endpoint now. *The memory of assertions
+   is keyed by `jti` alone, not by client:* **so, and meant** (a test says why: a
+   `jti` of another client's is refused too, stricter than asked, and the assertion
+   is verified before it is remembered); tried, the change failed that test, and
+   was taken back. *No single flight for a client's key set, no bound on that
+   memory:* not changed (an entry is made only for a verified assertion of a
+   registered client, and lives five minutes).
+
+The same review took the first one's point on `authz.sqlite`'s transactions for
+valid; the test of a reader held open through the writes says otherwise (above).
+
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
 (`grant_scopes`), and stay so. §9's example gives an app `patient/*.rs`, and an app

@@ -337,7 +337,14 @@ impl Grants {
         let scopes = match scope {
             None => grant.scopes.clone(),
             Some(asked) => {
-                let asked: Vec<String> = asked.split(' ').filter(|s| !s.is_empty()).map(str::to_string).collect();
+                // Each once, in the order asked (as an authorization request's).
+                let mut asked_once: Vec<String> = Vec::new();
+                for scope in asked.split(' ').filter(|s| !s.is_empty()) {
+                    if !asked_once.iter().any(|s| s == scope) {
+                        asked_once.push(scope.to_string());
+                    }
+                }
+                let asked = asked_once;
                 if asked.is_empty() || asked.iter().any(|s| !grant.scopes.contains(s)) {
                     return Ok(Refresh::ScopeNotGranted);
                 }
