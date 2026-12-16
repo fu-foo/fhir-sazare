@@ -822,13 +822,17 @@ auth:
     every refresh token (users consent again), and nothing else is lost.
 - **Login** is held back by address as Basic logins are, and by user name: after a
   failure the next attempt for that name is answered at once with a time to wait (1, 2,
-  4 … 60 seconds). Sessions and codes are in memory: a restart ends them, and a user
-  logs in again.
+  4 … 60 seconds). A password check is Argon2, CPU and memory by design: no more than
+  four run at once, the login page's and Basic logins' together, and the rest wait their
+  turn. A form sent to these pages is read up to 64 KiB. Sessions and codes are in
+  memory: a restart ends them, and a user logs in again.
 - **The pages** hold no script, can't be framed, and post only to this server. They set
   one cookie, the session's (`HttpOnly`, `SameSite=Lax`, `Secure` and the `__Host-`
   prefix when the issuer is `https`), and every form carries a token of its session.
-- **Not with `apps.dir`**: a page served from `/apps/` would share an origin with the
-  login and consent pages, and sazare doesn't start with both. Serve the apps elsewhere.
+- **Not with `apps.dir`, nor with `SAZARE_UI_DIR`**: a page served from `/apps/` or
+  `/ui/` would share an origin with the login and consent pages, and its script could
+  read their forms and post them. sazare doesn't start with either beside the
+  authorization server. Serve those pages elsewhere.
 - **Over plain HTTP** it works when configured so (a trial on one machine, a proxy that
   ends TLS in front), and says so at start when the issuer isn't a loopback address:
   passwords, codes and tokens then cross the network as they are. SMART requires TLS.

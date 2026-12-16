@@ -2608,3 +2608,70 @@ async fn a_link_between_patients_gives_a_token_nothing_of_the_other() {
     let readme = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../README.md")).unwrap();
     assert!(readme.contains("`Patient.link`") && readme.contains("joins no two records"), "the README is to say what a link between patients does for authorization");
 }
+
+/// A password is checked with Argon2, which is CPU and memory by design:
+/// the login page's checks take a place among the server's bound for all
+/// of them (four at once), as a Basic login's do. With every place taken, a
+/// login waits; it is not run beside them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_login_takes_a_place_among_the_password_checks_that_may_run_at_once() {
+    use sazare_server::auth::credentials::{verify_slot, verify_slots};
+    let (base, _dir) = start(&settings(true)).await;
+    let mut browser = Browser::new(&base);
+    let login = browser.get(&authorize_query("patient/Observation.rs", &[])).await;
+    let (form_token, request) = (login.field("form_token"), login.field("request"));
+    // Every place taken (as by that many logins being checked).
+    let mut held = Vec::new();
+    for _ in 0..verify_slots() {
+        held.push(verify_slot().await.expect("a place"));
+    }
+    let attempt = tokio::spawn({
+        let (base, cookie) = (base.clone(), browser.cookie.clone().unwrap());
+        async move {
+            let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+            http.post(format!("{base}/authorize/login")).header("cookie", cookie)
+                // (A user of the test's, whose hash is of the lowest cost: checked
+                // in a few milliseconds once it has a place.)
+                .form(&[("form_token", form_token.as_str()), ("request", request.as_str()), ("username", "drsmith"), ("password", "wrong")])
+                .send().await.unwrap().status().as_u16()
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    assert!(!attempt.is_finished(), "a login was checked with every place taken");
+    drop(held);
+    assert_eq!(tokio::time::timeout(std::time::Duration::from_secs(10), attempt).await.expect("once a place is free").unwrap(), 401);
+}
+
+/// The forms of these routes are small: one longer than 64 KiB is not read
+/// (the server's own limit on a body is for Bundles and imports), whatever
+/// route of the authorization server it is sent to, and a password in it is
+/// not hashed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_form_longer_than_these_pages_have_is_not_read() {
+    let (base, _dir) = start(&introspection_settings()).await;
+    let mut browser = Browser::new(&base);
+    let login = browser.get(&authorize_query("patient/Observation.rs", &[])).await;
+    let (form_token, request) = (login.field("form_token"), login.field("request"));
+    let long = "x".repeat(sazare_server::authorization::MAX_FORM_BYTES);
+    let started = std::time::Instant::now();
+    let refused = browser.post("/authorize/login", &[("form_token", &form_token), ("request", &request), ("username", "drsmith"), ("password", &long)]).await;
+    assert!(refused.status == 400 && refused.body.contains("The form can&#39;t be read."), "{} {}", refused.status, refused.body);
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    // The same login with its real password is as before (the long one was
+    // no failed attempt against the name).
+    let consent = browser.post("/authorize/login", &[("form_token", &form_token), ("request", &request), ("username", "drsmith"), ("password", "smith-pw")]).await;
+    assert!(consent.status == 200 && consent.body.contains("asks for access"), "{}", consent.body);
+    // The other routes that read a form.
+    let http = reqwest::Client::new();
+    for (path, field) in [("/authorize/consent", "scope"), ("/authorize/grants", "grant"), ("/authorize/logout", "x"), ("/launch", "patient"), ("/revoke", "token"), ("/introspect", "token")] {
+        let mut request = http.post(format!("{base}{path}")).form(&[(field, long.as_str()), ("client_id", "growth-chart")]);
+        if path == "/introspect" {
+            request = request.bearer_auth(OPS_KEY);
+        }
+        assert_eq!(request.send().await.unwrap().status(), 400, "{path}");
+    }
+    // A form of the size these pages have is read.
+    let fits = "y".repeat(8 * 1024);
+    let (status, _, answer) = introspect(&base, Some(OPS_KEY), &[("token", &fits)]).await;
+    assert_eq!((status, &answer), (200, &json!({"active": false})));
+}

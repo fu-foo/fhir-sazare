@@ -59,8 +59,8 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   section for it: what of it is a promise from 1.0. A start says which users'
   `fhir_user` is not in the store. A grant is ended by
   its app (`POST /revoke`, RFC 7009) or by its user (a page of the access they have
-  given, at `<issuer>/authorize/grants`, with a sign-out). `apps.dir` together with it is refused at start
-  (a page under `/apps/` would share the login page's origin). The pages hold no
+  given, at `<issuer>/authorize/grants`, with a sign-out). `apps.dir` or `SAZARE_UI_DIR` together with it is refused at start
+  (a page under `/apps/` or `/ui/` would share the login page's origin). The pages hold no
   script; the flow is tested with the user played by HTTP requests, and walked through
   in Firefox and Chrome by a CI job. See the README, Authorization.
 - **SMART v2 granular scopes, for an instance's history.** A scope with a query

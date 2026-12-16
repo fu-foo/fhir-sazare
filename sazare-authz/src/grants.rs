@@ -18,6 +18,11 @@
 //!   An `online_access` grant ends with the login session it was made in: at
 //!   the session's last moment, at its logout, and at a start of the server
 //!   (sessions are in memory, so a start ends them all).
+//! - **One writer.** The file is written through one connection, one
+//!   statement or transaction at a time; a transaction that writes takes its
+//!   write lock at its start (`BEGIN IMMEDIATE`, as the store's do), so it
+//!   never reads first and finds at its write that it can't. A reader of
+//!   another connection (a backup's `VACUUM INTO`) holds no write up.
 //! - **Revoked** by the app (RFC 7009), by the user, by a token or a code
 //!   shown twice, and at start when the grant's user or app is no longer
 //!   configured or the user is someone else in FHIR.
@@ -191,7 +196,8 @@ impl Grants {
         }
         let conn = Connection::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
         conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|e| e.to_string())?;
-        conn.execute_batch("PRAGMA journal_mode=WAL;").map_err(|e| format!("{}: {e}", path.display()))?;
+        // As the store's files: WAL, its file kept to 64 MB at most.
+        conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA journal_size_limit=67108864;").map_err(|e| format!("{}: {e}", path.display()))?;
         Self::with(conn).map_err(|e| format!("{}: {e}", path.display()))
     }
 
@@ -205,7 +211,7 @@ impl Grants {
         match version {
             0 => conn
                 .execute_batch(&format!(
-                    "BEGIN;
+                    "BEGIN IMMEDIATE;
                      CREATE TABLE grants (
                        id TEXT PRIMARY KEY, client_id TEXT NOT NULL, user TEXT NOT NULL, fhir_user TEXT NOT NULL,
                        scopes TEXT NOT NULL, patient TEXT, encounter TEXT, kind TEXT NOT NULL, session BLOB, app_auth TEXT NOT NULL,
@@ -234,7 +240,7 @@ impl Grants {
     /// authenticates (`AppAuth::name`).
     pub fn start(&self, fhir_user_of: &dyn Fn(&str) -> Option<String>, apps: &[(&str, &str)], now: u64) -> Result<Started, String> {
         let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
         let mut started = Started::default();
         let now_i = now as i64;
         tx.execute("DELETE FROM grants WHERE COALESCE(ended, expires) + ?1 <= ?2", params![KEPT_AFTER_END_SECS as i64, now_i]).map_err(|e| e.to_string())?;
@@ -270,7 +276,7 @@ impl Grants {
     /// it (`AppAuth::name`).
     pub fn keep(&self, grant: &Grant, kind: Kind, session: Option<[u8; 32]>, expires: u64, app_auth: &str, now: u64) -> Result<String, String> {
         let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
         tx.execute(
             "INSERT INTO grants (id, client_id, user, fhir_user, scopes, patient, kind, session, created, expires, app_auth, encounter)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
@@ -302,7 +308,7 @@ impl Grants {
     /// `scope` is what the request asks for, none meaning the grant's.
     pub fn refresh(&self, token: &str, client_id: &str, app_auth: &str, scope: Option<&str>, now: u64) -> Result<Refresh, String> {
         let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
         let found: Option<(String, Option<i64>)> = tx
             .query_row("SELECT grant_id, used FROM refresh_tokens WHERE hash = ?1", params![hash(token).to_vec()], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()
@@ -393,7 +399,7 @@ impl Grants {
     /// ids.
     pub fn end_session(&self, session: [u8; 32], now: u64) -> Result<Vec<String>, String> {
         let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
         let ids: Vec<String> = {
             let mut q = tx.prepare("SELECT id FROM grants WHERE session = ?1 AND ended IS NULL").map_err(|e| e.to_string())?;
             let rows = q.query_map(params![session.to_vec()], |r| r.get(0)).map_err(|e| e.to_string())?;
@@ -680,5 +686,51 @@ mod tests {
         assert_eq!(Kind::of(&s(&["launch/patient", "patient/*.rs"])), None);
         assert_eq!(Kind::of(&s(&["online_access"])), Some(Kind::Online));
         assert_eq!(Kind::of(&s(&["online_access", "offline_access"])), Some(Kind::Offline));
+    }
+}
+
+#[cfg(test)]
+mod with_a_reader {
+    use super::*;
+
+    /// A backup reads the file while the server writes it (`VACUUM INTO`, a
+    /// read transaction of another connection). In WAL a reader doesn't hold
+    /// a writer up: a refresh, a keep and a revoke go on while one is open.
+    #[test]
+    fn a_read_transaction_of_another_connection_holds_no_write_up() {
+        let dir = std::env::temp_dir().join(format!("sazare-authz-reader-{}", random_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE);
+        let grants = Grants::open(&path).unwrap();
+        let grant = |id: &str| Grant {
+            id: id.into(), client_id: "app".into(), redirect_uri: "https://a/cb".into(), code_challenge: "c".into(), user: "u".into(),
+            fhir_user: "Practitioner/u".into(), scopes: vec!["offline_access".into()], patient: None, encounter: None, nonce: None, session: None,
+        };
+        let token = grants.keep(&grant("g1"), Kind::Offline, None, 10_000, "public", 100).unwrap();
+        // The reader: a transaction that has read, and stays open.
+        let reader = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        reader.execute_batch("BEGIN").unwrap();
+        let seen: i64 = reader.query_row("SELECT COUNT(*) FROM grants", [], |r| r.get(0)).unwrap();
+        assert_eq!(seen, 1);
+        let started = std::time::Instant::now();
+        let next = match grants.refresh(&token, "app", "public", None, 200).unwrap() {
+            Refresh::Rotated { refresh_token, .. } => refresh_token,
+            other => panic!("{other:?}"),
+        };
+        grants.keep(&grant("g2"), Kind::Offline, None, 10_000, "public", 200).unwrap();
+        assert!(grants.revoke("g2", Why::User, 300).unwrap());
+        assert_eq!(grants.end_session(session_mark("none"), 300).unwrap(), Vec::<String>::new());
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "no wait for the reader: {:?}", started.elapsed());
+        // The reader still sees what it saw; a backup taken now (as `backup`
+        // takes it) has the writes.
+        assert_eq!(reader.query_row("SELECT COUNT(*) FROM grants", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        let copy = dir.join("copy.sqlite");
+        Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap().execute("VACUUM INTO ?1", [copy.to_str().unwrap()]).unwrap();
+        let copied = Grants::open(&copy).unwrap();
+        assert!(matches!(copied.refresh(&next, "app", "public", None, 400).unwrap(), Refresh::Rotated { .. }));
+        // And a backup running through a write: a VACUUM INTO while a
+        // refresh is made, the other way round.
+        drop(reader);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

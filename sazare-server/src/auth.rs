@@ -1129,13 +1129,26 @@ pub mod credentials {
 
     /// [`verify_password`] off the async worker threads (Argon2 is CPU-bound on
     /// purpose), at most [`MAX_CONCURRENT_VERIFY`] at a time.
-    pub async fn verify_password_async(user: &str, password: &str, hash: &str) -> bool {
+    /// A place among the Argon2 verifications that may run at once: held
+    /// while one runs, by whatever checks a password (a Basic login here, a
+    /// login at the authorization server's page). One bound for all of them,
+    /// since it is one machine's CPU and memory they would exhaust.
+    pub async fn verify_slot() -> Option<tokio::sync::SemaphorePermit<'static>> {
         static SLOTS: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+        SLOTS.get_or_init(|| tokio::sync::Semaphore::new(MAX_CONCURRENT_VERIFY)).acquire().await.ok()
+    }
+
+    /// How many verifications may run at once.
+    pub const fn verify_slots() -> usize {
+        MAX_CONCURRENT_VERIFY
+    }
+
+    pub async fn verify_password_async(user: &str, password: &str, hash: &str) -> bool {
         let (user, password, hash) = (user.to_string(), password.to_string(), hash.to_string());
         if remembered(&user, &password, &hash) {
             return true;
         }
-        let Ok(_slot) = SLOTS.get_or_init(|| tokio::sync::Semaphore::new(MAX_CONCURRENT_VERIFY)).acquire().await else {
+        let Some(_slot) = verify_slot().await else {
             return false;
         };
         tokio::task::spawn_blocking(move || verify_password(&user, &password, &hash))
