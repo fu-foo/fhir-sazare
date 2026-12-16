@@ -275,6 +275,13 @@ fn collect_patient_references<'a>(
             }
             collect_in_object(map, contained_patients, resource_type, keys, out)
         }
+        // A `canonical` is a string of its own, and a search parameter of
+        // type reference reads some (QuestionnaireResponse.questionnaire,
+        // the `instantiatesCanonical` of eight types, MeasureReport.measure):
+        // the index takes `Patient/b` there as a reference to that patient.
+        Value::String(canonical) if resource_type.is_some_and(|rt| crate::validation::structure::element_type(rt, keys) == Some("canonical")) => {
+            out.extend(patient_in_a_uri(canonical));
+        }
         _ => {}
     }
 }
@@ -448,6 +455,13 @@ mod tests {
         // Not a Patient.
         assert_eq!(ids(json!({"a": p("Practitioner/Patient"), "b": p("Group/g"), "c": p("urn:uuid:0f8fad5b-d9cb-469f-a165-70867728950e"), "d": p("#x"), "f": p("urn:oid:1.2.3"),
             "e": {"identifier": {"value": "1"}, "type": "Practitioner"}, "identifier": [{"value": "mrn"}]})), []);
+        // A `canonical`, which a search by reference reads: a Patient in it
+        // is found, and one of another kind is none.
+        assert_eq!(ids(json!({"resourceType": "QuestionnaireResponse", "questionnaire": "Patient/b"})), [Id("b".into())]);
+        assert_eq!(ids(json!({"resourceType": "CarePlan", "instantiatesCanonical": ["http://x/PlanDefinition/p|1.0", "Patient/b"]})), [Id("b".into())]);
+        assert_eq!(ids(json!({"resourceType": "Observation", "extension": [{"url": "http://x", "valueCanonical": "Patient/b"}]})), [Id("b".into())]);
+        assert!(matches!(ids(json!({"resourceType": "QuestionnaireResponse", "questionnaire": "Patient/b|1"})).as_slice(), [Unclear(_)]));
+        assert_eq!(ids(json!({"resourceType": "QuestionnaireResponse", "questionnaire": "http://x/Questionnaire/q|1.0"})), []);
         // A `uri` named `reference` is a link, of any form (R4 has three).
         assert_eq!(ids(json!({"resourceType": "DetectedIssue", "reference": "http://example.org/a-document.html"})), []);
         assert_eq!(ids(json!({"resourceType": "Immunization", "education": [{"reference": "http://example.org/vis.pdf?lang=en"}]})), []);
