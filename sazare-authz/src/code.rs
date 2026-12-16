@@ -45,6 +45,9 @@ pub struct Grant {
     pub scopes: Vec<String>,
     /// The patient in context, when the grant names one.
     pub patient: Option<String>,
+    /// The encounter of the launch, when the request named a launch that
+    /// had one.
+    pub encounter: Option<String>,
     /// The request's `nonce`, given back in the `id_token`.
     pub nonce: Option<String>,
     /// The login session the consent was given in: its mark
@@ -259,6 +262,8 @@ struct Access<'a> {
     fhir_user: &'a str,
     scopes: &'a [String],
     patient: Option<&'a str>,
+    /// The launch's encounter, said in the answer when a scope asks for it.
+    encounter: Option<&'a str>,
     grant_id: &'a str,
 }
 
@@ -343,6 +348,7 @@ impl CodeExchange<'_> {
             fhir_user: &grant.fhir_user,
             scopes: &grant.scopes,
             patient: grant.patient.as_deref(),
+            encounter: grant.encounter.as_deref(),
             grant_id: &grant.id,
         };
         // Who signed in, for an app granted `openid`: a token of its own,
@@ -396,6 +402,7 @@ impl CodeExchange<'_> {
             fhir_user: &grant.fhir_user,
             scopes: &scopes,
             patient: grant.patient.as_deref(),
+            encounter: grant.encounter.as_deref(),
             grant_id: &grant.id,
         };
         // No `id_token` at a refresh: nobody signed in again.
@@ -450,6 +457,10 @@ impl CodeExchange<'_> {
         if let Some(patient) = access.patient {
             body["patient"] = json!(patient);
         }
+        // The encounter of the launch, to a token that has a scope for it.
+        if let Some(encounter) = access.encounter.filter(|_| access.scopes.iter().any(|s| s == "launch" || s == "launch/encounter")) {
+            body["encounter"] = json!(encounter);
+        }
         if let Some(refresh_token) = refresh_token {
             body["refresh_token"] = json!(refresh_token);
         }
@@ -496,6 +507,7 @@ mod tests {
             fhir_user: "Patient/amy".into(),
             scopes: vec!["launch/patient".into(), "patient/Observation.rs".into()],
             patient: Some("amy".into()),
+            encounter: None,
             nonce: None,
             session: None,
         }

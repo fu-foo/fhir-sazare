@@ -5,10 +5,10 @@
 //! The form posts the request's id, the scopes ticked and the patient
 //! picked, and nothing else: the app, its `redirect_uri`, the challenge and
 //! the state are the server's copy. What is ticked and picked is checked
-//! again against what was offered. No route uses this yet.
+//! again against what was offered.
 
 use crate::authorize::Request;
-use crate::scopes::{cut_to_app, cut_to_user, needs_patient, parse, Context, FhirUser};
+use crate::scopes::{cut_to_app, cut_to_user, needs_patient, parse, Context, FhirUser, LAUNCH_SCOPES};
 
 /// A patient a grant may be for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,14 +33,21 @@ pub struct Offer {
 /// What is offered for `request` to `user`. `patients` are the patients a
 /// practitioner user may pick from (a page of the directory); for a patient
 /// user they are looked at only for the name of the user's own.
+///
+/// A request that names a launch is for the launch's patient and no other:
+/// that one is all that is offered (picked already, on the page). Without a
+/// launch, the scopes that ask for a launch's context are not offered.
 pub fn offer(request: &Request, app_allowed_scopes: &[String], user: &FhirUser, patients: &[PatientChoice]) -> Offer {
-    let scopes = cut_to_user(&cut_to_app(&request.scopes, app_allowed_scopes), user);
-    let patients = match user {
-        FhirUser::Patient(own) => {
-            vec![PatientChoice { id: own.clone(), name: patients.iter().find(|p| &p.id == own).and_then(|p| p.name.clone()) }]
-        }
-        FhirUser::Practitioner(_) => patients.to_vec(),
+    let mut scopes = cut_to_user(&cut_to_app(&request.scopes, app_allowed_scopes), user);
+    let named = |id: &String| PatientChoice { id: id.clone(), name: patients.iter().find(|p| &p.id == id).and_then(|p| p.name.clone()) };
+    let patients = match (&request.launch, user) {
+        (Some(launch), _) => vec![named(&launch.patient)],
+        (None, FhirUser::Patient(own)) => vec![named(own)],
+        (None, FhirUser::Practitioner(_)) => patients.to_vec(),
     };
+    if request.launch.is_none() {
+        scopes.retain(|s| !LAUNCH_SCOPES.contains(&s.as_str()));
+    }
     Offer { scopes, patients }
 }
 
@@ -90,6 +97,8 @@ pub fn describe(scope: &str) -> String {
         "launch/patient" => return "Know which patient is chosen".to_string(),
         "offline_access" => return "Keep this access when you are no longer here, until it ends or you end it".to_string(),
         "online_access" => return "Keep this access for as long as you stay signed in".to_string(),
+        "launch" => return "Know the patient, and the encounter if one was chosen, it was opened for".to_string(),
+        "launch/encounter" => return "Know which encounter it was opened for".to_string(),
         "openid" => return "Know that it is you who signed in".to_string(),
         "fhirUser" => return "Know which record in this system is yours as a user".to_string(),
         _ => {}
@@ -143,6 +152,7 @@ mod tests {
             code_challenge: "c".repeat(43),
             scopes: list(scopes),
             nonce: None,
+            launch: None,
         }
     }
 
@@ -174,6 +184,43 @@ mod tests {
 
     /// Consent form tampered (§7): a scope that wasn't offered, a patient
     /// that wasn't offered, a scope twice. And what an honest post comes to.
+    /// A request that names a launch is for the launch's patient alone,
+    /// whoever else the user could pick; and the scopes that ask for a
+    /// launch's context are offered with a launch and never without.
+    #[test]
+    fn a_launch_fixes_the_patient_and_brings_the_scopes_that_ask_for_it() {
+        let allowed = list(&["launch", "launch/encounter", "launch/patient", "patient/*.rs", "openid"]);
+        let asked = ["launch", "launch/encounter", "patient/Observation.rs", "openid"];
+        let practitioner = FhirUser::parse("Practitioner/smith").unwrap();
+        let everyone = [
+            PatientChoice { id: "a".into(), name: Some("Amy Shaw".into()) },
+            PatientChoice { id: "b".into(), name: Some("Bob Lee".into()) },
+        ];
+        // Standalone: the launch scopes are not offered, and any patient is.
+        let standalone = offer(&request(&asked), &allowed, &practitioner, &everyone);
+        assert_eq!(standalone.scopes, ["patient/Observation.rs", "openid"]);
+        assert_eq!(standalone.patients.len(), 2);
+        // With a launch for b: every scope asked, and b alone.
+        let mut launched = request(&asked);
+        launched.launch = Some(crate::launch::Launch { user: "drsmith".into(), client_id: "app".into(), patient: "b".into(), encounter: Some("e1".into()) });
+        let with_launch = offer(&launched, &allowed, &practitioner, &everyone);
+        assert_eq!(with_launch.scopes, asked);
+        assert_eq!(with_launch.patients, [PatientChoice { id: "b".into(), name: Some("Bob Lee".into()) }]);
+        // The post: b is granted; a, whom the page didn't offer, is not.
+        let ticked = list(&asked);
+        assert_eq!(decide(&with_launch, &ticked, Some("b")), Decision::Granted { scopes: ticked.clone(), patient: Some("b".into()) });
+        assert_eq!(decide(&with_launch, &ticked, Some("a")), Decision::Tampered);
+        // `launch` alone asks for the launch's context: its patient.
+        assert_eq!(decide(&with_launch, &list(&["launch"]), Some("b")), Decision::Granted { scopes: list(&["launch"]), patient: Some("b".into()) });
+        assert_eq!(decide(&with_launch, &list(&["launch"]), None), Decision::PickAPatient);
+        // An app that doesn't list the launch scopes isn't offered them.
+        let narrow = offer(&launched, &list(&["patient/*.rs"]), &practitioner, &everyone);
+        assert_eq!(narrow.scopes, ["patient/Observation.rs"]);
+        // A patient not in the directory's page is offered by its id.
+        launched.launch.as_mut().unwrap().patient = "z".into();
+        assert_eq!(offer(&launched, &allowed, &practitioner, &everyone).patients, [PatientChoice { id: "z".into(), name: None }]);
+    }
+
     #[test]
     fn a_post_is_held_to_what_was_offered() {
         let offered = Offer {

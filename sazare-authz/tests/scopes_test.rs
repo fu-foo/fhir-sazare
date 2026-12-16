@@ -117,12 +117,15 @@ fn the_rule_case_by_case() {
         ("offline_access", "offline_access", true),
         ("online_access", "online_access", true),
         ("offline_access", "online_access", false),
-        ("launch", "launch", false),
+        ("launch", "launch", true),
+        ("launch/encounter", "launch/encounter", true),
+        ("launch", "launch/encounter", false),
+        ("launch", "launch/patient", false),
         ("made-up", "made-up", false),
     ] {
         assert_eq!(covers(listed, asked), want, "listed `{listed}`, asked `{asked}`");
     }
-    assert_eq!(OTHER_SCOPES, ["launch/patient", "offline_access", "online_access", "openid", "fhirUser"], "a scope added here is one this server grants: with what it asks for");
+    assert_eq!(OTHER_SCOPES, ["launch/patient", "offline_access", "online_access", "openid", "fhirUser", "launch", "launch/encounter"], "a scope added here is one this server grants: with what it asks for");
 }
 
 #[test]
@@ -219,6 +222,8 @@ fn a_grant_names_a_patient_when_a_scope_is_a_patient_s_or_one_is_asked_for() {
     assert!(needs_patient(&list(&["user/Observation.rs", "patient/Observation.rs"])));
     assert!(needs_patient(&list(&["patient/Condition.rs?category=a"])));
     assert!(!needs_patient(&list(&["user/Observation.rs", "user/*.*"])));
-    assert!(!needs_patient(&list(&["openid", "launch", "made-up"])));
+    assert!(!needs_patient(&list(&["openid", "launch/encounter", "made-up"])));
+    // The context of a launch is its patient's.
+    assert!(needs_patient(&list(&["openid", "launch"])));
     assert!(!needs_patient(&[]));
 }

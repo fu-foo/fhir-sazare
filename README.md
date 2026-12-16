@@ -144,7 +144,8 @@ Know these before you rely on sazare:
 - **Auth:** API keys, Basic, JWT (HS256/RS256/JWKS) with SMART v1 and v2 scopes, SMART
   Backend Services. A built-in authorization server for user login is being built
   (Authorization, below): today a standalone launch by a public app or one that signs
-  its token requests, with refresh tokens and an `id_token`, and no EHR launch yet; for more, use an external IdP. SMART v2 granular scopes (`?category=...`) narrow what is read and found
+  its token requests, or a launch from sazare's own launch page (an EHR launch), with
+  refresh tokens and an `id_token`; for more, use an external IdP. SMART v2 granular scopes (`?category=...`) narrow what is read and found
   (US Core's, for Condition and Observation); they don't write.
 
 ---
@@ -485,7 +486,7 @@ profile is validated against that one only.
 ## Authorization
 
 With `auth.enabled`, every request needs credentials (401 without), except `/health`,
-`/metadata`, `/.well-known/smart-configuration`, `/token`, `/revoke`, `/jwks`, `/authorize` and its forms
+`/metadata`, `/.well-known/smart-configuration`, `/token`, `/revoke`, `/jwks`, `/launch`, `/authorize` and its forms
 (the authorization server's pages, below; 404 when it is off), `/$apps`, the favicon and
 static apps. A JWT is verified against `auth.jwt` (its signature, `exp` and `nbf` with 60
 seconds' leeway for clock skew, `iss`,
@@ -640,11 +641,11 @@ operations, the dashboard, paths written otherwise and the audit entries
 `auth.smart.authorization.enabled: true`, sazare has its own login and consent pages: an
 app sends the user to `<issuer>/authorize`, the user logs in and says what the app may
 do, and the app exchanges the code it gets back for an access token at `/token`. Off by
-default, and without that line no route of it exists (404). **What is built today is a
-standalone launch, by a public app or one that signs its token requests, with refresh
-tokens and an `id_token`**: no EHR launch (`launch`), no app with a client secret. An app that asks for those scopes gets its other scopes; a scope listed for an app
-and not granted yet is said at start. The requirements this is built to are
-`ci/smart_requirements.tsv`, most of them still planned; the README makes no claim of
+default, and without that line no route of it exists (404). **What is built today: a
+standalone launch and a launch from the EHR's side, by a public app or one that signs
+its token requests, with refresh tokens and an `id_token`**; no app with a client
+secret, and no token introspection yet. The requirements this is built to are
+`ci/smart_requirements.tsv`, some of them still planned; the README makes no claim of
 SMART App Launch conformance until they are met.
 
 ```yaml
@@ -661,7 +662,8 @@ auth:
         - client_id: growth-chart
           name: "Growth Chart"          # shown at consent
           redirect_uris: ["https://apps.example/growth/callback"]
-          allowed_scopes: ["launch/patient", "patient/*.rs", "offline_access"]
+          launch_uri: "https://apps.example/growth/launch"   # to open it from <issuer>/launch
+          allowed_scopes: ["launch", "launch/patient", "patient/*.rs", "offline_access"]
       users:
         - username: drsmith
           password_hash: "$argon2id$…"  # sazare-server auth hash-password drsmith
@@ -700,6 +702,21 @@ auth:
 - **A code** lives 60 seconds and is used once; shown a second time it gets nothing.
   **An access token** lives `auth.smart.token_ttl_secs` (300 by default) and can't be
   taken back before it expires.
+- **A launch from the EHR's side** (SMART's EHR launch) starts at
+  `<issuer>/launch`, the one screen of an EHR sazare has: a practitioner user signs
+  in, picks a patient, an app that has a `launch_uri`, and one of that patient's
+  encounters or none, and the browser is sent to the app's `launch_uri` with `iss`
+  (the FHIR base URL) and `launch`. The app's authorization request names the launch;
+  it is then for that patient, whom consent shows picked and offers no other, and the
+  token response has `patient`, and `encounter` when one was picked, for a grant with
+  the scope `launch` (or `launch/encounter` for the encounter). A launch is good for
+  five minutes and for one request, of the app it was made for; only the user who made
+  it goes on with it (anyone else signed in there: `access_denied`). **The page is for
+  practitioner users.** A patient user is refused there (403) and starts from the app
+  (a standalone launch), where the record is their own. Without a launch, `launch`
+  and `launch/encounter` are not offered. The page lists the first 200 Patients by
+  id and the first 200 of a patient's Encounters. sazare sends no `fhirContext`,
+  `intent`, `tenant`, `need_patient_banner` or `smart_style_url`.
 - **An `id_token`** (OpenID Connect) comes with the access token when `openid` was
   granted: a JWT signed RS256 that says who signed in (`sub`, the user's name here),
   for which app (`aud`, the `client_id`), by this server (`iss`, `auth.jwt.issuer`),

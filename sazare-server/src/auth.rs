@@ -641,6 +641,7 @@ pub async fn auth_middleware(
         || path == "/token"
         || path == "/revoke"
         || path == "/jwks"
+        || path == "/launch"
         || path == "/authorize" || path.starts_with("/authorize/")
         || path == "/favicon.svg" || path == "/favicon.ico"
         || path.starts_with("/.well-known/")

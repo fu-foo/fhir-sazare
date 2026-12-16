@@ -5,7 +5,7 @@
 //! An app's `allowed_scopes` cover narrower scopes: listed `patient/*.rs`,
 //! an app may be granted `patient/Observation.rs`, or that with a query. A
 //! backend client's are compared as whole strings, as they were
-//! (`token::grant_scopes`). No route uses this yet.
+//! (`token::grant_scopes`).
 
 /// Whose data a resource scope is of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,12 +67,16 @@ fn in_order(letters: &str, all: &str) -> bool {
 /// The scopes that aren't of a resource and that this server grants today,
 /// when an app lists them: the patient to be picked for a standalone launch,
 /// a refresh token (`offline_access`, or `online_access` for one that ends
-/// with the login session), and who the user is (`openid`: an `id_token`;
-/// `fhirUser` with it: the user's FHIR resource named in that token).
-/// `launch` (an EHR launch) comes with the milestone that makes what it asks
-/// for; until then it is dropped as a scope this server doesn't know, listed
-/// for the app or not.
-pub const OTHER_SCOPES: &[&str] = &["launch/patient", "offline_access", "online_access", "openid", "fhirUser"];
+/// with the login session), who the user is (`openid`: an `id_token`;
+/// `fhirUser` with it: the user's FHIR resource named in that token), and
+/// the context of a launch from the EHR's side (`launch`: its patient and
+/// its encounter; `launch/encounter`: its encounter), which are granted
+/// only to a request that names a launch ([`LAUNCH_SCOPES`]).
+pub const OTHER_SCOPES: &[&str] = &["launch/patient", "offline_access", "online_access", "openid", "fhirUser", "launch", "launch/encounter"];
+
+/// The scopes that ask for what only a launch has: without one there is
+/// nothing they could give, and they are not offered.
+pub const LAUNCH_SCOPES: &[&str] = &["launch", "launch/encounter"];
 
 /// Whether an app that lists `listed` may be granted `asked`.
 ///
@@ -152,7 +156,8 @@ pub fn cut_to_user(scopes: &[String], user: &FhirUser) -> Vec<String> {
 }
 
 /// Whether a grant of these scopes names a patient: a `patient/` scope's
-/// patient, or the one `launch/patient` asks to be picked.
+/// patient, the one `launch/patient` asks to be picked, or the one of the
+/// launch `launch` asks the context of.
 pub fn needs_patient(scopes: &[String]) -> bool {
-    scopes.iter().any(|s| s == "launch/patient" || parse(s).is_some_and(|s| s.context == Context::Patient))
+    scopes.iter().any(|s| s == "launch/patient" || s == "launch" || parse(s).is_some_and(|s| s.context == Context::Patient))
 }

@@ -115,6 +115,10 @@ async fn seed(base: &str) {
         ("/Practitioner/smith", json!({"resourceType": "Practitioner", "id": "smith"})),
         ("/Observation/of-a", json!({"resourceType": "Observation", "id": "of-a", "status": "final", "code": {"text": "w"}, "subject": {"reference": "Patient/a"}})),
         ("/Observation/of-b", json!({"resourceType": "Observation", "id": "of-b", "status": "final", "code": {"text": "w"}, "subject": {"reference": "Patient/b"}})),
+        ("/Encounter/enc-a", json!({"resourceType": "Encounter", "id": "enc-a", "status": "finished", "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB"},
+            "subject": {"reference": "Patient/a"}, "period": {"start": "2026-12-01T09:00:00Z"}})),
+        ("/Encounter/enc-b", json!({"resourceType": "Encounter", "id": "enc-b", "status": "finished", "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "IMP"},
+            "subject": {"reference": "Patient/b"}})),
     ] {
         let resp = reqwest::Client::new().put(format!("{base}{path}")).bearer_auth(&token).header("content-type", "application/fhir+json").body(body.to_string()).send().await.unwrap();
         assert_eq!(resp.status(), 201, "{path}");
@@ -520,7 +524,8 @@ async fn discovery_and_the_routes_follow_the_switch() {
     assert_eq!(list(&d, "code_challenge_methods_supported"), ["S256"]);
     assert_eq!(
         list(&d, "capabilities"),
-        ["launch-standalone", "client-public", "client-confidential-asymmetric", "sso-openid-connect", "context-standalone-patient",
+        ["launch-ehr", "launch-standalone", "client-public", "client-confidential-asymmetric", "sso-openid-connect",
+         "context-ehr-patient", "context-ehr-encounter", "context-standalone-patient",
          "permission-patient", "permission-user", "permission-offline", "permission-online", "permission-v1", "permission-v2",
          "authorize-post"]
     );
@@ -558,7 +563,8 @@ const RS384_JWK: &str = r#"{"kty":"RSA","alg":"RS384","use":"sig","kid":"rs384-1
 /// whole strings).
 fn wide_settings() -> String {
     let system: Vec<String> = us_core_types().into_iter().map(|(_, t)| format!("system/{t}.rs")).collect();
-    settings(true).replace("\"user/Practitioner.rs\", \"openid\"", "\"user/*.rs\", \"offline_access\", \"online_access\", \"openid\", \"fhirUser\"")
+    settings(true).replace("\"user/Practitioner.rs\", \"openid\"", "\"user/*.rs\", \"offline_access\", \"online_access\", \"openid\", \"fhirUser\", \"launch\", \"launch/encounter\"")
+        .replacen("          redirect_uris:", "          launch_uri: \"https://app.example/launch\"\n          redirect_uris:", 1)
         + &format!(
             "    backend_clients:\n      - client_id: backend\n        jwks: {{\"keys\": [{RS384_JWK}]}}\n        allowed_scopes: {}\n",
             json!(system)
@@ -957,7 +963,7 @@ async fn discovery_lists_the_standalone_capability_sets() {
     assert_eq!(listed(&document, "code_challenge_methods_supported"), ["S256"]);
     assert!(!capabilities.is_empty());
     // And nothing of what isn't built.
-    for not_yet in ["launch-ehr", "client-confidential-symmetric", "context-ehr-patient"] {
+    for not_yet in ["client-confidential-symmetric", "context-banner", "context-style", "context-standalone-encounter"] {
         assert!(!has(not_yet), "{not_yet}");
     }
     // `issuer` and `jwks_uri` are required with `sso-openid-connect`.
@@ -1801,4 +1807,299 @@ async fn the_signing_key_is_kept_across_a_restart_and_the_routes_follow_the_swit
     }
     let document = well_known(&off).await;
     assert!(document.get("issuer").is_none() && document.get("jwks_uri").is_none(), "{document}");
+}
+
+/// The launch page, as a practitioner uses it: signed in (through the login
+/// page when nobody is), a patient and the app chosen, then an encounter of
+/// that patient or none; the browser is sent to the app's `launch_uri` with
+/// `iss` and `launch`. The browser, still signed in, and the launch's id.
+async fn ehr_launch(base: &str, user: (&str, &str), patient: &str, encounter: Option<&str>) -> (Browser, String) {
+    let mut browser = Browser::new(base);
+    let login = browser.get("/launch").await;
+    assert!(login.status == 200 && login.body.contains("<h1>Sign in</h1>") && login.body.contains("action=\"/authorize/login?then=launch\""), "{}", login.body);
+    let back = browser.post("/authorize/login?then=launch", &[("form_token", &login.field("form_token")), ("username", user.0), ("password", user.1)]).await;
+    assert_eq!((back.status, back.location.as_deref()), (303, Some("/launch")), "{}", back.body);
+    let page = browser.get("/launch").await;
+    assert!(page.status == 200 && page.body.contains("<h1>Open an app for a patient</h1>"), "{}", page.body);
+    let form_token = page.field("form_token");
+    let next = browser.post("/launch", &[("form_token", &form_token), ("patient", patient), ("app", "growth-chart"), ("step", "encounter")]).await;
+    assert_eq!(next.status, 200, "{}", next.body);
+    let sent = browser.post("/launch", &[("form_token", &form_token), ("patient", patient), ("app", "growth-chart"), ("encounter", encounter.unwrap_or("")), ("step", "launch")]).await;
+    assert_eq!(sent.status, 303, "{}", sent.body);
+    let (address, query) = sent.sent_to();
+    assert_eq!(address, "https://app.example/launch");
+    assert_eq!(value(&query, "iss").as_deref(), Some(AUDIENCE), "iss is the FHIR base URL");
+    (browser, value(&query, "launch").expect("a launch"))
+}
+
+/// The app's part of an EHR launch, in the browser the launch was made in:
+/// the authorization request that names the launch, consent, the exchange.
+async fn launched_token(base: &str, browser: &mut Browser, launch: &str, scope: &str) -> Value {
+    let consent = browser.get(&authorize_query(scope, &[("launch", Some(launch))])).await;
+    assert!(consent.status == 200 && consent.body.contains("asks for access"), "{} {:?}", consent.body, consent.location);
+    let offered: Vec<String> = consent.body.match_indices("name=\"scope\" value=\"").map(|(i, m)| consent.body[i + m.len()..].split('"').next().unwrap().to_string()).collect();
+    let (form_token, request) = (consent.field("form_token"), consent.field("request"));
+    let patient = consent.field("patient");
+    let mut fields: Vec<(&str, &str)> = vec![("form_token", &form_token), ("request", &request), ("decision", "allow"), ("patient", &patient)];
+    fields.extend(offered.iter().map(|s| ("scope", s.as_str())));
+    let back = browser.post("/authorize/consent", &fields).await;
+    let code = value(&back.sent_to().1, "code").unwrap_or_else(|| panic!("no code: {:?}", back.location));
+    let (status, _, body) = exchange(base, &code_fields(&code)).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+/// `launch-ehr`, `context-ehr-patient` and `context-ehr-encounter` are
+/// listed, and are so: an app opened from the launch page for a patient and
+/// an encounter gets, for a request that names the launch, a token for that
+/// patient with nobody asked for one again, `patient` and `encounter` beside
+/// it as plain ids. With them the capabilities of Clinician Access for EHR
+/// Launch are all there.
+///
+/// requirement: scopes-and-launch-context-171, conformance-351, conformance-352, conformance-361, conformance-362
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_opened_from_the_launch_page_gets_the_patient_and_the_encounter() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    let capabilities = listed(&well_known(&base).await, "capabilities");
+    for capability in ["launch-ehr", "client-public", "context-ehr-patient", "context-ehr-encounter", "permission-user", "permission-patient"] {
+        assert!(capabilities.contains(&capability.to_string()), "{capability}: {capabilities:?}");
+    }
+    // The pages: the patients and the apps that can be opened, then the
+    // patient's own encounters and no other patient's.
+    let mut browser = Browser::new(&base);
+    let login = browser.get("/launch").await;
+    browser.post("/authorize/login?then=launch", &[("form_token", &login.field("form_token")), ("username", "drsmith"), ("password", "smith-pw")]).await;
+    let page = browser.get("/launch").await;
+    assert!(page.body.contains("value=\"a\" required> Amy Shaw (a)") && page.body.contains("Bob &lt;Lee&gt; (b)") && page.body.contains("value=\"growth-chart\" required> Growth Chart"), "{}", page.body);
+    assert_eq!(page.header("cache-control"), "no-store");
+    assert!(!page.body.contains("<script"));
+    let next = browser.post("/launch", &[("form_token", &page.field("form_token")), ("patient", "b"), ("app", "growth-chart"), ("step", "encounter")]).await;
+    assert!(next.body.contains("value=\"enc-b\"> IMP (enc-b)") && !next.body.contains("enc-a"), "{}", next.body);
+    // The redirect that answers the next post goes to the app: its origin
+    // is where this page's form may end.
+    assert!(next.header("content-security-policy").contains("form-action 'self' https://app.example;"), "{}", next.header("content-security-policy"));
+
+    // A launch for patient b and b's encounter.
+    let (mut browser, launch) = ehr_launch(&base, SMITH, "b", Some("enc-b")).await;
+    assert_eq!(launch.len(), 43);
+    // The consent page offers the launch's patient, picked, and no other.
+    let scope = "launch launch/encounter patient/Observation.rs user/Practitioner.rs openid fhirUser";
+    let consent = browser.get(&authorize_query(scope, &[("launch", Some(&launch))])).await;
+    assert!(consent.body.contains("name=\"patient\" value=\"b\" checked") && !consent.body.contains("value=\"a\""), "{}", consent.body);
+    assert!(consent.body.contains("Know the patient, and the encounter if one was chosen, it was opened for"), "{}", consent.body);
+    // (That request used the launch up; a launch is made anew for the rest.)
+    let (mut browser, launch) = ehr_launch(&base, SMITH, "b", Some("enc-b")).await;
+    let body = launched_token(&base, &mut browser, &launch, scope).await;
+    assert_eq!(body["scope"], scope);
+    assert_eq!((&body["patient"], &body["encounter"]), (&json!("b"), &json!("enc-b")), "plain ids: {body}");
+    // The token is the patient's: b's Observation, and not a's.
+    assert_eq!(api(&base, text(&body, "access_token"), "/Observation/of-b").await.0, 200);
+    assert_eq!(api(&base, text(&body, "access_token"), "/Observation/of-a").await.0, 404);
+    assert!(body.get("id_token").is_some());
+
+    // `launch` alone asks for the context: patient and encounter. With
+    // `launch/encounter` and no `launch`: the encounter, and the patient the
+    // patient scope needs. A launch with no encounter: none said.
+    let (mut browser, launch) = ehr_launch(&base, SMITH, "a", Some("enc-a")).await;
+    let body = launched_token(&base, &mut browser, &launch, "launch").await;
+    assert_eq!((&body["scope"], &body["patient"], &body["encounter"]), (&json!("launch"), &json!("a"), &json!("enc-a")), "{body}");
+    let (mut browser, launch) = ehr_launch(&base, SMITH, "a", Some("enc-a")).await;
+    let body = launched_token(&base, &mut browser, &launch, "launch/encounter patient/Observation.rs").await;
+    assert_eq!((&body["patient"], &body["encounter"]), (&json!("a"), &json!("enc-a")), "{body}");
+    let (mut browser, launch) = ehr_launch(&base, SMITH, "a", None).await;
+    let body = launched_token(&base, &mut browser, &launch, "launch patient/Observation.rs offline_access").await;
+    assert!(body["patient"] == "a" && body.get("encounter").is_none(), "{body}");
+    // The context stays with the grant at a refresh.
+    let (mut browser, launch) = ehr_launch(&base, SMITH, "b", Some("enc-b")).await;
+    let body = launched_token(&base, &mut browser, &launch, "launch patient/Observation.rs offline_access").await;
+    let (status, next) = refresh(&base, text(&body, "refresh_token"), &[]).await;
+    assert_eq!((status, &next["patient"], &next["encounter"]), (200, &json!("b"), &json!("enc-b")), "{next}");
+    // Standalone, the launch scopes are not offered: nothing to give.
+    let body = token_of(&base, SMITH, "launch launch/encounter launch/patient patient/Observation.rs", None, Some("a")).await;
+    assert_eq!(body["scope"], "launch/patient patient/Observation.rs");
+    assert!(body.get("encounter").is_none());
+}
+
+/// What a launch refuses: the launch page to a patient user and to nobody
+/// signed in; an encounter of another patient, a patient or an app that
+/// isn't there, a forged post; a launch named twice, by another user, or
+/// made up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_launch_is_its_user_s_named_once_and_holds_only_what_the_page_offered() {
+    // A second app, with no `launch_uri`: not one the page opens.
+    let no_launch = "        - client_id: no-launch\n          name: \"Not Opened From Here\"\n          redirect_uris: [\"https://other.example/cb\"]\n          \
+                     allowed_scopes: [\"patient/*.rs\"]\n      users:\n";
+    let (base, _dir) = start(&wide_settings().replacen("      users:\n", no_launch, 1)).await;
+    seed(&base).await;
+    // A patient user: no launch page, and no post to it.
+    let mut amy = Browser::new(&base);
+    let login = amy.get("/launch").await;
+    let back = amy.post("/authorize/login?then=launch", &[("form_token", &login.field("form_token")), ("username", "amy"), ("password", "amy-pw")]).await;
+    assert_eq!(back.location.as_deref(), Some("/launch"));
+    let page = amy.get("/launch").await;
+    assert!(page.status == 403 && !page.body.contains("name=\"patient\""), "{}", page.body);
+    let grants = amy.get("/authorize/grants").await;
+    let posted = amy.post("/launch", &[("form_token", &grants.field("form_token")), ("patient", "a"), ("app", "growth-chart"), ("step", "launch")]).await;
+    assert_eq!(posted.status, 403, "{}", posted.body);
+    // Nobody signed in posts nothing.
+    let mut nobody = Browser::new(&base);
+    let login = nobody.get("/launch").await;
+    assert_eq!(nobody.post("/launch", &[("form_token", &login.field("form_token")), ("patient", "a"), ("app", "growth-chart"), ("step", "launch")]).await.status, 403);
+    // The login's `then` is a word of the server's, not an address.
+    let mut elsewhere = Browser::new(&base);
+    let login = elsewhere.get("/launch").await;
+    let back = elsewhere.post("/authorize/login?then=https://evil.example/", &[("form_token", &login.field("form_token")), ("username", "drsmith"), ("password", "smith-pw")]).await;
+    assert_eq!(back.location.as_deref(), Some("/authorize/grants"));
+
+    // The practitioner's posts, held to what the page offers.
+    let mut browser = Browser::new(&base);
+    let login = browser.get("/launch").await;
+    browser.post("/authorize/login?then=launch", &[("form_token", &login.field("form_token")), ("username", "drsmith"), ("password", "smith-pw")]).await;
+    let page = browser.get("/launch").await;
+    assert!(page.body.contains("Growth Chart") && !page.body.contains("Not Opened From Here"), "{}", page.body);
+    let form_token = page.field("form_token");
+    for (what, fields) in [
+        ("another patient's encounter", vec![("patient", "a"), ("app", "growth-chart"), ("encounter", "enc-b"), ("step", "launch")]),
+        ("an encounter that isn't there", vec![("patient", "a"), ("app", "growth-chart"), ("encounter", "none"), ("step", "launch")]),
+        ("a patient that isn't there", vec![("patient", "zz"), ("app", "growth-chart"), ("step", "launch")]),
+        ("a patient that is no id", vec![("patient", "../Practitioner/smith"), ("app", "growth-chart"), ("step", "launch")]),
+        ("an app that isn't there", vec![("patient", "a"), ("app", "stranger"), ("step", "launch")]),
+        ("an app with no launch_uri", vec![("patient", "a"), ("app", "no-launch"), ("step", "launch")]),
+        ("an app with no launch_uri, at the first step", vec![("patient", "a"), ("app", "no-launch"), ("step", "encounter")]),
+        ("no app", vec![("patient", "a"), ("step", "launch")]),
+        ("no step", vec![("patient", "a"), ("app", "growth-chart")]),
+    ] {
+        let mut all = vec![("form_token", form_token.as_str())];
+        all.extend(fields);
+        let answer = browser.post("/launch", &all).await;
+        assert!(answer.status == 400 && answer.location.is_none(), "{what}: {} {:?}", answer.status, answer.location);
+    }
+    let forged = browser.post("/launch", &[("form_token", "not-the-token"), ("patient", "a"), ("app", "growth-chart"), ("step", "launch")]).await;
+    assert_eq!(forged.status, 403);
+
+    // A launch is named once; one made up names nothing: each told to the
+    // app, at its redirect_uri.
+    let refused = |answer: &Answer| {
+        let (address, query) = answer.sent_to();
+        (address, value(&query, "error"))
+    };
+    let (mut browser, launch) = ehr_launch(&base, SMITH, "a", None).await;
+    assert_eq!(browser.get(&authorize_query("launch", &[("launch", Some(&launch))])).await.status, 200);
+    let again = browser.get(&authorize_query("launch", &[("launch", Some(&launch))])).await;
+    assert_eq!(refused(&again), (CALLBACK.to_string(), Some("invalid_request".to_string())));
+    let made_up = browser.get(&authorize_query("launch", &[("launch", Some("not-a-launch"))])).await;
+    assert_eq!(refused(&made_up), (CALLBACK.to_string(), Some("invalid_request".to_string())));
+
+    // Another user signed in where the launch is named: refused, whether
+    // they were signed in before the request or sign in for it.
+    let (_, launch) = ehr_launch(&base, SMITH, "a", None).await;
+    let mut other = Browser::new(&base);
+    let login = other.get(&authorize_query("launch patient/Observation.rs", &[("launch", Some(&launch))])).await;
+    assert!(login.body.contains("<h1>Sign in</h1>"), "{}", login.body);
+    let back = other.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", "amy"), ("password", "amy-pw")]).await;
+    assert_eq!(refused(&back), (CALLBACK.to_string(), Some("access_denied".to_string())), "{}", back.body);
+    let (_, launch) = ehr_launch(&base, SMITH, "b", None).await;
+    let before = other.get(&authorize_query("launch patient/Observation.rs", &[("launch", Some(&launch))])).await;
+    assert_eq!(refused(&before), (CALLBACK.to_string(), Some("access_denied".to_string())), "amy, signed in already: {}", before.body);
+    // The launch's own user, signing in for it in another browser, goes on.
+    let (_, launch) = ehr_launch(&base, SMITH, "b", None).await;
+    let mut second = Browser::new(&base);
+    let login = second.get(&authorize_query("launch patient/Observation.rs", &[("launch", Some(&launch))])).await;
+    let consent = second.post("/authorize/login", &[("form_token", &login.field("form_token")), ("request", &login.field("request")), ("username", "drsmith"), ("password", "smith-pw")]).await;
+    assert!(consent.body.contains("name=\"patient\" value=\"b\" checked"), "{}", consent.body);
+    // The consent form can't be turned to another patient.
+    let turned = second.post("/authorize/consent", &[("form_token", &consent.field("form_token")), ("request", &consent.field("request")),
+        ("scope", "launch"), ("scope", "patient/Observation.rs"), ("patient", "a"), ("decision", "allow")]).await;
+    assert_eq!(turned.status, 400, "{}", turned.body);
+}
+
+/// The launch context sazare gives is a patient and an encounter, as
+/// top-level parameters. It sends no `fhirContext`, no `intent` and no
+/// `tenant`: what SMART asks of their contents is asked of nothing here, and
+/// this test holds that they stay absent (one that appears must meet those
+/// rows). A launch scope for another resource type is not granted, so no
+/// context that was granted is left unsaid.
+///
+/// requirement: scopes-and-launch-context-172, scopes-and-launch-context-174, scopes-and-launch-context-176, scopes-and-launch-context-177, scopes-and-launch-context-178, scopes-and-launch-context-188
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_launch_s_context_is_a_patient_and_an_encounter_and_nothing_else() {
+    let more = "\"launch\", \"launch/encounter\", \"launch/ImagingStudy\", \"launch/Location\"";
+    let yaml = wide_settings().replace("\"launch\", \"launch/encounter\"", more);
+    // A scope the server doesn't grant isn't one an app may list.
+    assert!(sazare_server::config::read_yaml::<ServerConfig>(&yaml).is_ok(), "the text parses");
+    let dir = TempDir::new().unwrap();
+    std::fs::write(dir.path().join("config.yaml"), format!("storage:\n  data_dir: data\n{yaml}")).unwrap();
+    let refused = ServerConfig::load(Some(dir.path().join("config.yaml").to_str().unwrap())).expect_err("launch/ImagingStudy is no scope here").to_string();
+    assert!(refused.contains("launch/ImagingStudy") && refused.contains("is not a scope"), "{refused}");
+
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    // Asked for with the rest, it is dropped; what is granted is said.
+    let (mut browser, launch) = ehr_launch(&base, SMITH, "a", Some("enc-a")).await;
+    let scope = "launch launch/encounter launch/ImagingStudy launch/Location patient/Observation.rs offline_access";
+    let body = launched_token(&base, &mut browser, &launch, scope).await;
+    assert_eq!(body["scope"], "launch launch/encounter patient/Observation.rs offline_access");
+    assert_eq!((&body["patient"], &body["encounter"]), (&json!("a"), &json!("enc-a")));
+    let context = |body: &Value| {
+        let mut keys: Vec<String> = body.as_object().unwrap().keys().filter(|k| !["access_token", "token_type", "expires_in", "scope", "refresh_token", "id_token"].contains(&k.as_str())).cloned().collect();
+        keys.sort();
+        keys
+    };
+    assert_eq!(context(&body), ["encounter", "patient"], "{body}");
+    for absent in ["fhirContext", "intent", "tenant", "need_patient_banner", "smart_style_url"] {
+        assert!(body.get(absent).is_none(), "{absent}: {body}");
+    }
+    // The same at a refresh, and for a standalone launch (a patient alone).
+    let (_, next) = refresh(&base, text(&body, "refresh_token"), &[]).await;
+    assert_eq!(context(&next), ["encounter", "patient"], "{next}");
+    let standalone = token_of(&base, SMITH, "launch/patient patient/Observation.rs", None, Some("a")).await;
+    assert_eq!(context(&standalone), ["patient"], "{standalone}");
+}
+
+/// The capability sets US Core asks of a certified system, both: Patient
+/// Access for Standalone Apps and Clinician Access for EHR Launch, with
+/// Patient Access for EHR Launch's capabilities among them; by SMART App
+/// Launch's own flow; and every scope US Core requires, granted through an
+/// EHR launch. No `intent` is sent, so none has a meaning to agree on.
+///
+/// requirement: scopes-and-launch-context-194, conformance-349, us-core-scopes-119, us-core-scopes-124, us-core-security-570
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_capability_sets_and_every_us_core_scope_by_an_ehr_launch() {
+    let (base, _dir) = start(&wide_settings()).await;
+    seed(&base).await;
+    let document = well_known(&base).await;
+    let capabilities = listed(&document, "capabilities");
+    let sets = [
+        ("Patient Access for Standalone Apps", vec!["launch-standalone", "client-public", "context-standalone-patient", "permission-patient"]),
+        ("Patient Access for EHR Launch", vec!["launch-ehr", "client-public", "context-ehr-patient", "permission-patient"]),
+        ("Clinician Access for EHR Launch", vec!["launch-ehr", "client-public", "context-ehr-patient", "context-ehr-encounter", "permission-user", "permission-patient"]),
+    ];
+    for (set, needs) in &sets {
+        for capability in needs {
+            assert!(capabilities.contains(&capability.to_string()), "{set}: {capability}");
+        }
+    }
+    // SMART App Launch's flow, from the EHR's side: `iss` and `launch` to
+    // the app (`ehr_launch` holds them), discovery from `iss`, the request
+    // with `launch` and `aud`, PKCE, the code, the token; with every scope
+    // US Core requires for a patient, each granted and each used.
+    let types = us_core_types();
+    assert!(types.len() >= 20, "{types:?}");
+    let scopes: Vec<String> = types.iter().map(|(_, t)| format!("patient/{t}.rs")).collect();
+    let (mut browser, launch) = ehr_launch(&base, SMITH, "a", Some("enc-a")).await;
+    let discovered: Value = reqwest::get(format!("{base}/.well-known/smart-configuration")).await.unwrap().json().await.unwrap();
+    assert_eq!(discovered["authorization_endpoint"], format!("{ISSUER}/authorize"));
+    let scope = format!("launch openid fhirUser {}", scopes.join(" "));
+    let body = launched_token(&base, &mut browser, &launch, &scope).await;
+    assert_eq!(body["scope"], scope, "every one granted");
+    assert_eq!((&body["patient"], &body["encounter"]), (&json!("a"), &json!("enc-a")));
+    assert!(body.get("intent").is_none());
+    let access = text(&body, "access_token");
+    for (_, kind) in &types {
+        let (status, bundle) = api(&base, access, &format!("/{kind}?_count=1")).await;
+        assert_eq!(status, 200, "{kind}: {bundle}");
+    }
+    assert_eq!(api(&base, access, "/Observation/of-a").await.0, 200);
+    assert_eq!(api(&base, access, "/Observation/of-b").await.0, 404);
 }

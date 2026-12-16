@@ -109,12 +109,16 @@ pub struct Kept {
     pub fhir_user: String,
     pub scopes: Vec<String>,
     pub patient: Option<String>,
+    /// The encounter of the launch the grant came from, when it had one.
+    pub encounter: Option<String>,
     pub kind: Kind,
     pub created: u64,
     pub expires: u64,
 }
 
 /// What a refresh came to.
+// One is made a request and looked at once: the grant is not boxed for it.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refresh {
     /// The grant, the scopes for this access token, and the token that
@@ -169,10 +173,11 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Kept> {
         kind: if kind == "online" { Kind::Online } else { Kind::Offline },
         created: r.get::<_, i64>(7)? as u64,
         expires: r.get::<_, i64>(8)? as u64,
+        encounter: r.get(9)?,
     })
 }
 
-const COLUMNS: &str = "id, client_id, user, fhir_user, scopes, patient, kind, created, expires";
+const COLUMNS: &str = "id, client_id, user, fhir_user, scopes, patient, kind, created, expires, encounter";
 
 impl Grants {
     /// Open the file, made if it isn't there (for its owner alone, as the
@@ -203,7 +208,7 @@ impl Grants {
                     "BEGIN;
                      CREATE TABLE grants (
                        id TEXT PRIMARY KEY, client_id TEXT NOT NULL, user TEXT NOT NULL, fhir_user TEXT NOT NULL,
-                       scopes TEXT NOT NULL, patient TEXT, kind TEXT NOT NULL, session BLOB, app_auth TEXT NOT NULL,
+                       scopes TEXT NOT NULL, patient TEXT, encounter TEXT, kind TEXT NOT NULL, session BLOB, app_auth TEXT NOT NULL,
                        created INTEGER NOT NULL, expires INTEGER NOT NULL, ended INTEGER, why TEXT);
                      CREATE TABLE refresh_tokens (
                        hash BLOB PRIMARY KEY, grant_id TEXT NOT NULL REFERENCES grants(id) ON DELETE CASCADE,
@@ -267,8 +272,8 @@ impl Grants {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         tx.execute(
-            "INSERT INTO grants (id, client_id, user, fhir_user, scopes, patient, kind, session, created, expires, app_auth)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO grants (id, client_id, user, fhir_user, scopes, patient, kind, session, created, expires, app_auth, encounter)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 grant.id,
                 grant.client_id,
@@ -280,7 +285,8 @@ impl Grants {
                 session.map(|s| s.to_vec()),
                 now as i64,
                 expires as i64,
-                app_auth
+                app_auth,
+                grant.encounter
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -303,7 +309,7 @@ impl Grants {
             .map_err(|e| e.to_string())?;
         let Some((grant_id, used)) = found else { return Ok(Refresh::Unknown) };
         let (grant, ended, made_for): (Kept, Option<i64>, String) = tx
-            .query_row(&format!("SELECT {COLUMNS}, ended, app_auth FROM grants WHERE id = ?1"), params![grant_id], |r| Ok((row(r)?, r.get(9)?, r.get(10)?)))
+            .query_row(&format!("SELECT {COLUMNS}, ended, app_auth FROM grants WHERE id = ?1"), params![grant_id], |r| Ok((row(r)?, r.get(10)?, r.get(11)?)))
             .map_err(|e| e.to_string())?;
         // Whose token it is comes first: another app learns nothing of it,
         // and changes nothing. Nor does the app itself authenticated another
@@ -446,6 +452,7 @@ mod tests {
             fhir_user: format!("Practitioner/{user}"),
             scopes: ["launch/patient", "offline_access", "patient/Observation.rs", "patient/Condition.rs"].map(String::from).to_vec(),
             patient: Some("a".to_string()),
+            encounter: None,
             nonce: None,
             session: None,
         }

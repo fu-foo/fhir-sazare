@@ -21,6 +21,7 @@ use sazare_authz::authorize::{self, App, Refusal};
 use sazare_authz::code::{code_location, AppAuth, CodeExchange, CodeRequest, Codes, Exchanged, Grant, RefreshRequest, Refreshed};
 use sazare_authz::grants::{self, Grants};
 use sazare_authz::idkey::IdKey;
+use sazare_authz::launch::{Launch, Launches};
 use sazare_authz::consent::{self, Decision, Offer, PatientChoice};
 use sazare_authz::login::{Logins, Outcome, User};
 use sazare_authz::scopes::FhirUser;
@@ -38,6 +39,8 @@ pub struct Authorization {
     sessions: Sessions,
     logins: Logins,
     codes: Codes,
+    /// The launches made at the launch page and not yet named.
+    launches: Launches,
     grants: Grants,
     /// The key of the data directory; none for a server built without a
     /// start (`Default`).
@@ -49,7 +52,14 @@ pub struct Authorization {
 /// for tests.
 impl Default for Authorization {
     fn default() -> Self {
-        Self { sessions: Sessions::default(), logins: Logins::default(), codes: Codes::default(), grants: Grants::in_memory(), id_key: None }
+        Self {
+            sessions: Sessions::default(),
+            logins: Logins::default(),
+            codes: Codes::default(),
+            launches: Launches::default(),
+            grants: Grants::in_memory(),
+            id_key: None,
+        }
     }
 }
 
@@ -239,6 +249,14 @@ const LOGIN_PATH: &str = "/authorize/login";
 const CONSENT_PATH: &str = "/authorize/consent";
 const GRANTS_PATH: &str = "/authorize/grants";
 const LOGOUT_PATH: &str = "/authorize/logout";
+const LAUNCH_PATH: &str = "/launch";
+/// The login form's action when the login is for the launch page: the
+/// query says where the login goes on to (a word of this server's, never an
+/// address).
+const THEN_LAUNCH: &str = "then=launch";
+const LOGIN_THEN_LAUNCH: &str = "/authorize/login?then=launch";
+/// The encounters of a patient the launch page offers, at most.
+const ENCOUNTERS_OFFERED: usize = 200;
 
 #[allow(clippy::too_many_arguments)]
 fn consent_page(form_token: &str, request_id: &str, request: &authorize::Request, app: &str, user: &str, offer: &Offer, message: Option<&str>, cookie: Option<String>) -> Response {
@@ -275,7 +293,8 @@ pub async fn authorize(State(state): State<Arc<AppState>>, RawQuery(query): RawQ
             None => return refused_page(StatusCode::BAD_REQUEST, "The request's form can't be read."),
         }
     }
-    let request = match authorize::check(&params, &apps(settings), audience) {
+    let now = now();
+    let request = match authorize::check(&params, &apps(settings), audience, &state.authorization.launches, now) {
         Ok(request) => request,
         Err(Refusal::Page(text)) => return refused_page(StatusCode::BAD_REQUEST, &text),
         Err(refusal) => {
@@ -286,7 +305,6 @@ pub async fn authorize(State(state): State<Arc<AppState>>, RawQuery(query): RawQ
         }
     };
     let authz = &state.authorization;
-    let now = now();
     // The session the browser has, or a new one.
     let existing = session_id(config, &headers).filter(|id| authz.sessions.view(id, now).is_some());
     let (id, cookie) = match existing {
@@ -302,11 +320,46 @@ pub async fn authorize(State(state): State<Arc<AppState>>, RawQuery(query): RawQ
     };
     match &view.user {
         None => page(StatusCode::OK, pages::login(LOGIN_PATH, &view.form_token, Some(&request_id), None), None, cookie),
-        Some(user) => match offer_for(&state, settings, &request, user) {
-            Some((offer, app, _)) => consent_page(&view.form_token, &request_id, &request, &app, user, &offer, None, cookie),
-            None => refused_page(StatusCode::BAD_REQUEST, "This user can't grant access any more; sign in again."),
-        },
+        Some(user) => {
+            if let Some(refusal) = not_the_launch_s_user(&state, &id, &request_id, &request, user, cookie.clone(), now) {
+                return refusal;
+            }
+            match offer_for(&state, settings, &request, user) {
+                Some((offer, app, _)) => consent_page(&view.form_token, &request_id, &request, &app, user, &offer, None, cookie),
+                None => refused_page(StatusCode::BAD_REQUEST, "This user can't grant access any more; sign in again."),
+            }
+        }
     }
+}
+
+/// A request that names a launch goes on only for the user who made the
+/// launch: for anyone else the request is dropped and its app told
+/// (`access_denied`). `None` when there is no launch, or it is this user's.
+// (`cookie`: the session's, when this answer is the one that must set it:
+// the user has just signed in, whatever becomes of the request.)
+#[allow(clippy::too_many_arguments)]
+fn not_the_launch_s_user(
+    state: &AppState,
+    session_id: &str,
+    request_id: &str,
+    request: &authorize::Request,
+    user: &str,
+    cookie: Option<String>,
+    now: u64,
+) -> Option<Response> {
+    let launch = request.launch.as_ref().filter(|launch| launch.user != user)?;
+    state.authorization.sessions.take_request(session_id, request_id, now);
+    tracing::warn!(user = %user, client_id = %request.client_id, made_by = %launch.user, "Audit: an authorization request named a launch another user made; refused");
+    let refusal = Refusal::Redirect {
+        redirect_uri: request.redirect_uri.clone(),
+        error: "access_denied",
+        description: "the launch was made by another user".to_string(),
+        state: Some(request.state.clone()),
+    };
+    Some(match refusal.location() {
+        Some(location) => see_other(&location, cookie),
+        None => refused_page(StatusCode::BAD_REQUEST, "The app's address can't be used."),
+    })
 }
 
 /// A form of this server's: its session and its token, or why not.
@@ -324,7 +377,13 @@ fn own_form(state: &AppState, headers: &HeaderMap, fields: &[(String, String)], 
 }
 
 /// `POST /authorize/login`.
-pub async fn login(State(state): State<Arc<AppState>>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, body: Bytes) -> Response {
+pub async fn login(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     use crate::auth::failed_logins;
     let config = &state.config;
     let Some(settings) = settings(config) else { return not_here() };
@@ -388,10 +447,14 @@ pub async fn login(State(state): State<Arc<AppState>>, ConnectInfo(addr): Connec
         return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The session couldn't be kept; start again from the app.");
     };
     let kept = request_id.as_deref().and_then(|rid| state.authorization.sessions.request(&new_id, rid, now).map(|r| (rid, r)));
-    // A login that no app asked for is one for the user's own page.
+    // A login that no app asked for is one for a page of this server's:
+    // the launch page when it came from there, the user's own page else.
     let Some((request_id, request)) = kept else {
-        return see_other(GRANTS_PATH, cookie);
+        return see_other(if query.as_deref() == Some(THEN_LAUNCH) { LAUNCH_PATH } else { GRANTS_PATH }, cookie);
     };
+    if let Some(refusal) = not_the_launch_s_user(&state, &new_id, request_id, &request, &user, cookie.clone(), now) {
+        return refusal;
+    }
     match offer_for(&state, settings, &request, &user) {
         Some((offer, app, _)) => consent_page(&view.form_token, request_id, &request, &app, &user, &offer, None, cookie),
         None => refused_page(StatusCode::BAD_REQUEST, "This user can't grant access."),
@@ -468,6 +531,7 @@ pub async fn consent(State(state): State<Arc<AppState>>, headers: HeaderMap, bod
                 fhir_user,
                 scopes,
                 patient,
+                encounter: request.launch.as_ref().and_then(|launch| launch.encounter.clone()),
                 nonce: request.nonce.clone(),
                 session: Some((grants::session_mark(&id), view.ends)),
             };
@@ -614,6 +678,153 @@ pub async fn revoke(State(state): State<Arc<AppState>>, ConnectInfo(addr): Conne
         failed_logins::record(ip);
     }
     response
+}
+
+/// The apps the launch page offers: the ones with a `launch_uri`.
+fn launchable(settings: &AuthorizationSettings) -> Vec<pages::AppChoice> {
+    settings.apps.iter().filter(|a| a.launch_uri.is_some()).map(|a| pages::AppChoice { client_id: a.client_id.clone(), name: a.name.clone() }).collect()
+}
+
+/// Who may use the launch page: a practitioner user, signed in. A patient
+/// user is refused (a launch names a patient, and theirs to name is their
+/// own: they start from the app).
+// Both arms are full HTTP responses by design.
+#[allow(clippy::result_large_err)]
+fn launch_user(settings: &AuthorizationSettings, user: &str) -> Result<FhirUser, Response> {
+    match settings.users.iter().find(|u| u.username == user).and_then(|u| FhirUser::parse(&u.fhir_user)) {
+        Some(practitioner @ FhirUser::Practitioner(_)) => Ok(practitioner),
+        Some(FhirUser::Patient(_)) => Err(refused_page(StatusCode::FORBIDDEN, "This page is for staff who open an app for a patient. To use an app with your own record, start from the app.")),
+        None => Err(refused_page(StatusCode::FORBIDDEN, "This user can't open an app; sign in again.")),
+    }
+}
+
+/// `GET /launch`: the page an app is opened from for a patient (an EHR
+/// launch, §5.5). Nobody signed in: the login page, which comes back here.
+pub async fn launch_page(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    let config = &state.config;
+    let Some(settings) = settings(config) else { return not_here() };
+    let authz = &state.authorization;
+    let now = now();
+    let existing = session_id(config, &headers).filter(|id| authz.sessions.view(id, now).is_some());
+    let (id, cookie) = match existing {
+        Some(id) => (id, None),
+        None => {
+            let id = authz.sessions.open(now);
+            let cookie = session::set_cookie(&id, tls(config));
+            (id, Some(cookie))
+        }
+    };
+    let Some(view) = authz.sessions.view(&id, now) else {
+        return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The session couldn't be kept; try again.");
+    };
+    let Some(user) = &view.user else {
+        return page(StatusCode::OK, pages::login(LOGIN_THEN_LAUNCH, &view.form_token, None, None), None, cookie);
+    };
+    let practitioner = match launch_user(settings, user) {
+        Ok(practitioner) => practitioner,
+        Err(refusal) => return refusal,
+    };
+    page(StatusCode::OK, pages::launch(LAUNCH_PATH, &view.form_token, user, &patients(&state, &practitioner), &launchable(settings), None), None, None)
+}
+
+/// What an Encounter is told by on the page: when it began, and its class.
+fn encounter_label(encounter: &serde_json::Value) -> Option<String> {
+    let start = encounter.pointer("/period/start").and_then(|v| v.as_str());
+    let class = encounter.pointer("/class/code").and_then(|v| v.as_str());
+    match (start, class) {
+        (None, None) => None,
+        (start, class) => Some([start, class].into_iter().flatten().collect::<Vec<_>>().join(", ")),
+    }
+}
+
+/// `POST /launch`: the patient and the app chosen (`step=encounter`: the
+/// page to choose an encounter on), then the launch made (`step=launch`)
+/// and the browser sent to the app's `launch_uri` with `iss` and `launch`.
+/// What the form holds is checked at each step against what the page
+/// offered: a patient of the store, an app with a `launch_uri`, an
+/// encounter of that patient.
+pub async fn launch(State(state): State<Arc<AppState>>, headers: HeaderMap, body: Bytes) -> Response {
+    let config = &state.config;
+    let Some(settings) = settings(config) else { return not_here() };
+    let Some(fields) = form(&headers, &body) else {
+        return refused_page(StatusCode::BAD_REQUEST, "The form can't be read.");
+    };
+    let now = now();
+    let (_, view) = match own_form(&state, &headers, &fields, now) {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let Some(user) = view.user.clone() else {
+        return refused_page(StatusCode::FORBIDDEN, "Nobody is signed in.");
+    };
+    let practitioner = match launch_user(settings, &user) {
+        Ok(practitioner) => practitioner,
+        Err(refusal) => return refusal,
+    };
+    let offered = patients(&state, &practitioner);
+    let again = |message: &str| {
+        page(StatusCode::BAD_REQUEST, pages::launch(LAUNCH_PATH, &view.form_token, &user, &offered, &launchable(settings), Some(message)), None, None)
+    };
+    let (Some(patient_id), Some(client_id)) = (one(&fields, "patient"), one(&fields, "app")) else {
+        return again("Choose a patient and an app.");
+    };
+    // The patient is one of the store's, by its id, whether or not the page
+    // listed it (the page lists a first part of them).
+    let patient = match offered.iter().find(|p| p.id == patient_id) {
+        Some(patient) => patient.clone(),
+        None => match FhirUser::parse(&format!("Patient/{patient_id}")).and_then(|p| patients(&state, &p).into_iter().next()) {
+            Some(patient) if state.store.get("Patient", patient_id).ok().flatten().is_some() => patient,
+            _ => return again("That patient is not in this server."),
+        },
+    };
+    let Some((app, launch_uri)) = settings.apps.iter().find(|a| a.client_id == client_id).and_then(|a| Some((a, a.launch_uri.as_deref()?))) else {
+        return again("That app can't be opened from here.");
+    };
+    let app_choice = pages::AppChoice { client_id: app.client_id.clone(), name: app.name.clone() };
+    // The patient's encounters: the ones of the patient's compartment.
+    let of_patient = {
+        let patient_id = patient.id.clone();
+        let mut ids = crate::with_index_reader(&state, move |st, index| crate::compartment_members(st, index, "Encounter", &patient_id)).await;
+        ids.sort();
+        ids
+    };
+    match one(&fields, "step") {
+        Some("encounter") => {
+            let encounters: Vec<pages::EncounterChoice> = of_patient
+                .iter()
+                .take(ENCOUNTERS_OFFERED)
+                .map(|id| {
+                    let resource = state.store.get("Encounter", id).ok().flatten().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+                    pages::EncounterChoice { id: id.clone(), label: resource.as_ref().and_then(encounter_label) }
+                })
+                .collect();
+            // The next post ends in a redirect to the app: its origin is
+            // where this page's form may end (Chromium holds the redirect
+            // after a post to `form-action`).
+            page(StatusCode::OK, pages::launch_encounter(LAUNCH_PATH, &view.form_token, &patient, &app_choice, &encounters), Some(launch_uri), None)
+        }
+        Some("launch") => {
+            let encounter = one(&fields, "encounter").filter(|e| !e.is_empty());
+            if encounter.is_some_and(|e| !of_patient.iter().any(|id| id == e)) {
+                return again("That encounter is not one of this patient's.");
+            }
+            let launch = Launch { user: user.clone(), client_id: app.client_id.clone(), patient: patient.id.clone(), encounter: encounter.map(str::to_string) };
+            tracing::info!(
+                user = %user, client_id = %launch.client_id, patient = %launch.patient, encounter = launch.encounter.as_deref().unwrap_or(""),
+                "Audit: a launch was made at the launch page"
+            );
+            let id = state.authorization.launches.make(launch, now);
+            let iss = config.auth.jwt.as_ref().and_then(|j| j.audience.as_deref()).unwrap_or("");
+            match url::Url::parse(launch_uri) {
+                Ok(mut url) => {
+                    url.query_pairs_mut().append_pair("iss", iss).append_pair("launch", &id);
+                    see_other(url.as_str(), None)
+                }
+                Err(_) => refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The app's launch address can't be used."),
+            }
+        }
+        _ => again("Choose a patient and an app."),
+    }
 }
 
 /// `GET /jwks`: the public half of the key that signs `id_token`s, as a JWK

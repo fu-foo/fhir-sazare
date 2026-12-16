@@ -21,6 +21,11 @@ plays the user by plain HTTP; what that can't show is checked here:
   - Back doesn't decide the same request twice;
   - the user's page of grants lists the one given, ends it by its button
     (its refresh token is refused after), and signs out;
+  - the launch page (an EHR launch): signed in there, a patient, the app and
+    an encounter picked, the browser is taken to the app's launch address
+    with `iss` and `launch` (a redirect after a post, to another origin
+    again); the app's request that names the launch shows consent with that
+    patient picked, and the token says the patient and the encounter;
   - the pages are not shown in a frame of another site (two headers say so,
     frame-ancestors and X-Frame-Options, and either alone stops it: the walk
     shows the frame refused, a test of the headers shows each is sent).
@@ -177,7 +182,8 @@ def main():
             "smart": {"authorization": {
                 "enabled": True,
                 "apps": [{"client_id": "growth-chart", "name": "Growth Chart", "redirect_uris": [callback],
-                          "allowed_scopes": ["launch/patient", "patient/*.rs", "user/Practitioner.rs", "offline_access"]}],
+                          "launch_uri": f"http://localhost:{app_port}/launch",
+                          "allowed_scopes": ["launch/patient", "patient/*.rs", "user/Practitioner.rs", "offline_access", "launch", "launch/encounter"]}],
                 "users": [{"username": "drsmith", "password_hash": hashed("drsmith"), "fhir_user": "Practitioner/smith"},
                           {"username": "amy", "password_hash": hashed("amy"), "fhir_user": "Patient/a"}],
             }},
@@ -219,6 +225,8 @@ def main():
             ("Practitioner/smith", {"resourceType": "Practitioner", "id": "smith"}),
             ("Observation/of-a", {"resourceType": "Observation", "id": "of-a", "status": "final", "code": {"text": "weight"}, "subject": {"reference": "Patient/a"}}),
             ("Observation/of-b", {"resourceType": "Observation", "id": "of-b", "status": "final", "code": {"text": "weight"}, "subject": {"reference": "Patient/b"}}),
+            ("Encounter/enc-b", {"resourceType": "Encounter", "id": "enc-b", "status": "finished", "subject": {"reference": "Patient/b"},
+                                 "class": {"system": "http://terminology.hl7.org/CodeSystem/v3-ActCode", "code": "AMB"}}),
         ]:
             status, answer = http_json("PUT", f"{base}/{path}", resource, {**admin, "Content-Type": "application/fhir+json"})
             if status not in (200, 201):
@@ -362,6 +370,53 @@ def main():
               str([c["name"] for c in driver.do("GET", "/cookie")]))
         driver.go(f"{base}/authorize/grants")
         check("and the page asks to sign in again", driver.js(HEADING) == "Sign in", driver.js(HEADING))
+
+        # An EHR launch: from the launch page to the app, and back for a token.
+        driver.go(f"{base}/launch")
+        check("the launch page asks who is there first", driver.js(HEADING) == "Sign in", driver.js(HEADING))
+        driver.type("input[name=username]", "drsmith")
+        driver.type("input[name=password]", passwords["drsmith"])
+        driver.click("button[type=submit]")
+        driver.until("return ((document.querySelector('h1') || {}).textContent || '') === 'Open an app for a patient'")
+        check("and then offers the patients and the app, styled, with no script",
+              driver.js(HEADING) == "Open an app for a patient" and driver.js("return getComputedStyle(document.body).maxWidth") == "448px"
+              and driver.js("return document.scripts.length") == 0 and driver.url().endswith("/launch"), f"{driver.js(HEADING)} at {driver.url()}")
+        driver.click("input[name=patient][value=b]")
+        driver.click("input[name=app][value=growth-chart]")
+        driver.click("button[value=encounter]")
+        driver.until("return !!document.querySelector('input[name=encounter]')")
+        offered = driver.js("return Array.from(document.querySelectorAll('input[name=encounter]')).map(i => i.value)")
+        check("the next page offers that patient's encounters, and none", offered == ["", "enc-b"], str(offered))
+        driver.click("input[name=encounter][value=enc-b]")
+        driver.click("button[value=launch]")
+        driver.until(f"return location.host === 'localhost:{app_port}'")
+        parts = urllib.parse.urlsplit(driver.url())
+        sent = dict(urllib.parse.parse_qsl(parts.query))
+        check("Open the app takes the browser to the app's launch address (the redirect after the post is let through)",
+              parts.netloc == f"localhost:{app_port}" and parts.path == "/launch", driver.url().split("?")[0])
+        check("with iss, this server's FHIR base, and a launch", sent.get("iss") == base and bool(sent.get("launch")),
+              f"iss: {sent.get('iss')}, a launch: {bool(sent.get('launch'))}")
+        # The app's request, naming the launch.
+        launched = urllib.parse.urlencode({
+            "response_type": "code", "client_id": "growth-chart", "redirect_uri": callback, "launch": sent.get("launch", ""),
+            "scope": "launch patient/Observation.rs", "state": STATE, "aud": base,
+            "code_challenge": CHALLENGE, "code_challenge_method": "S256"})
+        driver.go(f"{base}/authorize?{launched}")
+        picked = driver.js("return Array.from(document.querySelectorAll('input[name=patient]')).map(i => i.value + ':' + i.checked)")
+        check("the app's request that names the launch shows consent for the launch's patient, picked, and no other",
+              driver.js(HEADING) == "Growth Chart asks for access" and picked in (["b:True"], ["b:true"]), f"{driver.js(HEADING)} {picked}")
+        driver.click("button[value=allow]")
+        driver.until(f"return location.host === 'localhost:{app_port}' && location.pathname === '/callback'")
+        answer = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(driver.url()).query))
+        form = urllib.parse.urlencode({"grant_type": "authorization_code", "code": answer.get("code", ""), "redirect_uri": callback,
+                                       "code_verifier": VERIFIER, "client_id": "growth-chart"}).encode()
+        try:
+            launched_token = json.load(urllib.request.urlopen(urllib.request.Request(f"{base}/token", data=form), timeout=30))
+        except urllib.error.HTTPError as e:
+            launched_token = {"error": e.code, "body": e.read().decode(errors="replace")[:200]}
+        check("and the token says the patient and the encounter of the launch",
+              launched_token.get("patient") == "b" and launched_token.get("encounter") == "enc-b" and launched_token.get("scope") == "launch patient/Observation.rs",
+              str({k: v for k, v in launched_token.items() if k != "access_token"}))
 
         name = driver.capabilities.get("browserName")
         version = driver.capabilities.get("browserVersion")

@@ -969,6 +969,43 @@ setting (`refresh_token_days`) and the scopes come with the route that uses them
    nothing until this test). sazare doesn't look at start whether a user's
    `fhir_user` is in the store: a name that is wrong is found when an app reads it.
 
+**A5, how it is cut (2026-12-16).**
+
+1. The launch page and the launch's context (§5.5), in one change: nothing of it
+   could be released apart (a `launch` scope granted with nothing to make a launch,
+   or a `launch_uri` nothing reads). **Done.** `launch`: a launch is 256 bits kept as
+   a hash, five minutes, one request; named by another app it is left as it was, by
+   its own it is used up at step 9 of §5.2, whatever comes of the request. The
+   request then carries it; once somebody is signed in, they must be the launch's
+   user, or the request is dropped and its app told `access_denied`. Consent offers
+   the launch's patient alone, picked (the form's post is held to it as to any
+   offer); the grant has the launch's encounter, and the token response says it to
+   a grant with `launch` or `launch/encounter`, at a refresh too. `launch` and
+   `launch/encounter` are granted only to a request that names a launch. `/launch`:
+   two pages with no script (the patient and the app, then one of that patient's
+   encounters or none), each post checked against what the page offered (a patient
+   of the store, an app with a `launch_uri`, an encounter of that patient's
+   compartment), for a practitioner user alone; the second page's CSP names the
+   app's origin, where its post's redirect ends. A login for the page says so in
+   its form's action (`?then=launch`: a word, never an address). New setting:
+   `launch_uri` on an app (https, or http on a loopback address). The capabilities
+   `launch-ehr`, `context-ehr-patient` and `context-ehr-encounter` are listed.
+   A5's sixteen rows are met by three tests (32 planned of 222). Seven of them are
+   of `fhirContext`, `intent` and `tenant`, which sazare doesn't send: the test
+   holds that they stay absent (what the rows ask of their contents is asked of
+   nothing), and that a launch scope for another type (`launch/ImagingStudy`) is no
+   scope here, refused at start and dropped from a request. The walk through a
+   browser goes on to the launch (34 checks, Firefox 162 here). Nineteen breaks,
+   each failing a test; one had passed (an app without a `launch_uri` opened by a
+   post that named it) and has its test. **Found by a test of this change:** a
+   refusal that follows a login (another user's launch) answered without the new
+   session's cookie, so the user was signed in at the server and not in their
+   browser; the cookie goes with it now. **To confirm:** the launch page is for
+   practitioner users (§5.5); a patient user's own launch from a portal is not
+   offered, though the capabilities of "Patient Access for EHR Launch" are all
+   listed (they are the clinician set's too).
+2. Inferno: the EHR launches of both kits, the launch page worked by the script.
+
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
 (`grant_scopes`), and stay so. §9's example gives an app `patient/*.rs`, and an app

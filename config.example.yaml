@@ -42,6 +42,9 @@ auth:
   #       - client_id: "growth-chart"
   #         name: "Growth Chart"                        # shown at consent
   #         redirect_uris: ["https://apps.example/growth/callback"]
+  #         # To open the app for a patient from <issuer>/launch (an EHR
+  #         # launch); list the scope `launch` with it.
+  #         # launch_uri: "https://apps.example/growth/launch"
   #         # A listed scope covers narrower ones (patient/Observation.rs,
   #         # or that with a ?query).
   #         # offline_access (or online_access): the app may be given a

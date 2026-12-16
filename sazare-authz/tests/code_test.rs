@@ -26,6 +26,7 @@ fn grant(patient: Option<&str>) -> Grant {
         fhir_user: "Practitioner/smith".into(),
         scopes: vec!["launch/patient".into(), "patient/Observation.rs".into(), "user/Practitioner.r".into()],
         patient: patient.map(str::to_string),
+        encounter: None,
         nonce: None,
         session: Some((session_mark("session-1"), 1_800_000_000 + 8 * 3600)),
     }
@@ -386,4 +387,33 @@ async fn an_online_refresh_token_ends_with_the_session() {
     let code = codes.issue(grant, now);
     let (_, body, ..) = read(exchanged(&exchange, &request(&code), now).await.0).await;
     assert!(matches!(refreshed(&exchange, &refresh(body["refresh_token"].as_str().unwrap()), session_ends + 1).await.1, Refreshed::Issued { .. }));
+}
+
+/// The encounter of a launch is said in the token response to a grant that
+/// has a scope for it (`launch` or `launch/encounter`), at the exchange and
+/// at a refresh, and not to one without.
+#[tokio::test]
+async fn the_encounter_of_a_launch_comes_with_a_scope_that_asks_for_it() {
+    let (codes, grants) = (Codes::new(), Grants::in_memory());
+    let now = 1_800_000_000;
+    let exchange = exchange_with(&codes, &grants, None);
+    for (n, (scopes, said)) in [(vec!["launch"], true), (vec!["launch/encounter", "patient/Observation.rs"], true), (vec!["launch/patient", "patient/Observation.rs"], false)].into_iter().enumerate() {
+        let mut grant = grant(Some("p1"));
+        grant.id = format!("g{n}");
+        grant.encounter = Some("e1".into());
+        grant.scopes = scopes.iter().map(|s| s.to_string()).chain(["offline_access".to_string()]).collect();
+        let code = codes.issue(grant, now);
+        let (status, body, ..) = read(exchanged(&exchange, &request(&code), now).await.0).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body.get("encounter").and_then(Value::as_str), said.then_some("e1"), "{scopes:?}: {body}");
+        assert_eq!(body["patient"], "p1");
+        let (_, body, ..) = read(refreshed(&exchange, &refresh(body["refresh_token"].as_str().unwrap()), now + 10).await.0).await;
+        assert_eq!(body.get("encounter").and_then(Value::as_str), said.then_some("e1"), "at a refresh, {scopes:?}: {body}");
+    }
+    // A launch with no encounter: none said, whatever the scope.
+    let mut grant = grant(Some("p1"));
+    grant.scopes = vec!["launch".into()];
+    let code = codes.issue(grant, now);
+    let (_, body, ..) = read(exchanged(&exchange, &request(&code), now).await.0).await;
+    assert!(body.get("encounter").is_none(), "{body}");
 }

@@ -256,8 +256,8 @@ pub async fn smart_configuration(State(state): State<Arc<AppState>>) -> axum::re
     // public app, with a patient chosen at consent, and a refresh token
     // (`offline_access`, `online_access`), and OpenID Connect: an
     // `id_token` for `openid`, with `issuer` and `jwks_uri` here, which
-    // `sso-openid-connect` requires. Nothing of an EHR launch until it
-    // exists.
+    // `sso-openid-connect` requires; and a launch from the EHR's side, made
+    // at the launch page for a patient and perhaps an encounter.
     if let (Some(settings), Some(endpoint)) = (crate::authorization::settings(config), crate::authorization::authorization_endpoint(config)) {
         body["authorization_endpoint"] = json!(endpoint);
         body["grant_types_supported"] = json!(["authorization_code", "client_credentials", "refresh_token"]);
@@ -273,7 +273,8 @@ pub async fn smart_configuration(State(state): State<Arc<AppState>>) -> axum::re
         body["code_challenge_methods_supported"] = json!(["S256"]);
         body["token_endpoint_auth_methods_supported"] = json!(["private_key_jwt", "none"]);
         body["capabilities"] = json!([
-            "launch-standalone", "client-public", "client-confidential-asymmetric", "sso-openid-connect", "context-standalone-patient",
+            "launch-ehr", "launch-standalone", "client-public", "client-confidential-asymmetric", "sso-openid-connect",
+            "context-ehr-patient", "context-ehr-encounter", "context-standalone-patient",
             "permission-patient", "permission-user", "permission-offline", "permission-online", "permission-v1", "permission-v2",
             "authorize-post"
         ]);

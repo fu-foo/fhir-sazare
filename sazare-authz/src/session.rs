@@ -7,7 +7,7 @@
 //! (a login can't be forged into someone's browser). At login the session
 //! gets a new id, and everything it held moves to it: nothing is found by
 //! the old one after (no fixation). All in memory: a restart ends every
-//! session. No route uses this yet.
+//! session.
 
 use crate::authorize::Request;
 use std::collections::HashMap;
@@ -206,6 +206,7 @@ mod tests {
             code_challenge: "c".repeat(43),
             scopes: vec!["openid".into()],
             nonce: None,
+            launch: None,
         }
     }
 

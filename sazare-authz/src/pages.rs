@@ -159,6 +159,82 @@ pub fn consent(
     page("Allow access", &body)
 }
 
+/// An app the launch page offers.
+pub struct AppChoice {
+    pub client_id: String,
+    pub name: String,
+}
+
+/// An encounter the launch page offers: its id, and what the directory has
+/// to tell it by (its period's start, its class or type).
+pub struct EncounterChoice {
+    pub id: String,
+    pub label: Option<String>,
+}
+
+/// The launch page's first step: the patient the app is to be opened for,
+/// and the app. `action` is this server's path the form posts to.
+pub fn launch(action: &str, form_token: &str, user: &str, patients: &[crate::consent::PatientChoice], apps: &[AppChoice], message: Option<&str>) -> String {
+    let mut body = String::from("<h1>Open an app for a patient</h1>\n");
+    body += &format!("<p>Signed in as {}.</p>\n", escape(user));
+    if let Some(message) = message {
+        body += &format!("<p class=\"message\" role=\"alert\">{}</p>\n", escape(message));
+    }
+    body += &format!("<form method=\"post\" action=\"{}\">\n", escape(action));
+    body += &format!("<input type=\"hidden\" name=\"form_token\" value=\"{}\">\n", escape(form_token));
+    body += "<fieldset>\n<legend>The patient</legend>\n";
+    for patient in patients {
+        let shown = match &patient.name {
+            Some(name) => format!("{} ({})", escape(name), escape(&patient.id)),
+            None => escape(&patient.id),
+        };
+        body += &format!("<label><input type=\"radio\" name=\"patient\" value=\"{}\" required> {shown}</label>\n", escape(&patient.id));
+    }
+    if patients.is_empty() {
+        body += "<p>No patient to choose.</p>\n";
+    }
+    body += "</fieldset>\n<fieldset>\n<legend>The app</legend>\n";
+    for app in apps {
+        body += &format!("<label><input type=\"radio\" name=\"app\" value=\"{}\" required> {}</label>\n", escape(&app.client_id), escape(&app.name));
+    }
+    if apps.is_empty() {
+        body += "<p>No app can be opened from here (none has a launch_uri).</p>\n";
+    }
+    body += "</fieldset>\n<button type=\"submit\" name=\"step\" value=\"encounter\">Next</button>\n</form>\n";
+    page("Open an app", &body)
+}
+
+/// The launch page's second step: the patient and the app as chosen (kept
+/// in the form, and checked again when it is posted), and the encounter:
+/// none, or one of the patient's.
+pub fn launch_encounter(
+    action: &str,
+    form_token: &str,
+    patient: &crate::consent::PatientChoice,
+    app: &AppChoice,
+    encounters: &[EncounterChoice],
+) -> String {
+    let patient_shown = match &patient.name {
+        Some(name) => format!("{} ({})", escape(name), escape(&patient.id)),
+        None => escape(&patient.id),
+    };
+    let mut body = format!("<h1>Open {} for {patient_shown}</h1>\n", escape(&app.name));
+    body += &format!("<form method=\"post\" action=\"{}\">\n", escape(action));
+    body += &format!("<input type=\"hidden\" name=\"form_token\" value=\"{}\">\n", escape(form_token));
+    body += &format!("<input type=\"hidden\" name=\"patient\" value=\"{}\">\n", escape(&patient.id));
+    body += &format!("<input type=\"hidden\" name=\"app\" value=\"{}\">\n", escape(&app.client_id));
+    body += "<fieldset>\n<legend>The encounter</legend>\n<label><input type=\"radio\" name=\"encounter\" value=\"\" checked> None</label>\n";
+    for encounter in encounters {
+        let shown = match &encounter.label {
+            Some(label) => format!("{} ({})", escape(label), escape(&encounter.id)),
+            None => escape(&encounter.id),
+        };
+        body += &format!("<label><input type=\"radio\" name=\"encounter\" value=\"{}\"> {shown}</label>\n", escape(&encounter.id));
+    }
+    body += "</fieldset>\n<button type=\"submit\" name=\"step\" value=\"launch\">Open the app</button>\n</form>\n";
+    page("Open an app", &body)
+}
+
 /// One grant on the user's page.
 pub struct GrantRow {
     pub id: String,
@@ -237,6 +313,28 @@ pub fn message(title: &str, text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_launch_pages_offer_patients_apps_and_encounters_escaped() {
+        use crate::consent::PatientChoice;
+        let patients = [PatientChoice { id: "a".into(), name: Some("Amy <Shaw>".into()) }, PatientChoice { id: "b\"c".into(), name: None }];
+        let apps = [AppChoice { client_id: "growth".into(), name: "Growth & Chart".into() }];
+        let html = launch("/launch", "tok", "dr<smith>", &patients, &apps, Some("a <message>"));
+        assert!(html.contains("<form method=\"post\" action=\"/launch\">") && html.contains("name=\"form_token\" value=\"tok\""), "{html}");
+        assert!(html.contains("value=\"a\" required> Amy &lt;Shaw&gt; (a)") && html.contains("value=\"b&quot;c\" required> b&quot;c"), "{html}");
+        assert!(html.contains("value=\"growth\" required> Growth &amp; Chart"), "{html}");
+        assert!(html.contains("Signed in as dr&lt;smith&gt;.") && html.contains("a &lt;message&gt;") && !html.contains("<script"));
+        let none = launch("/launch", "tok", "u", &[], &[], None);
+        assert!(none.contains("No patient to choose.") && none.contains("No app can be opened from here"));
+
+        let encounters = [EncounterChoice { id: "e1".into(), label: Some("2026-12-01 <AMB>".into()) }, EncounterChoice { id: "e2".into(), label: None }];
+        let html = launch_encounter("/launch", "tok", &patients[0], &apps[0], &encounters);
+        assert!(html.contains("<h1>Open Growth &amp; Chart for Amy &lt;Shaw&gt; (a)</h1>"), "{html}");
+        assert!(html.contains("name=\"patient\" value=\"a\"") && html.contains("name=\"app\" value=\"growth\""));
+        assert!(html.contains("name=\"encounter\" value=\"\" checked> None"), "no encounter unless one is picked: {html}");
+        assert!(html.contains("value=\"e1\"> 2026-12-01 &lt;AMB&gt; (e1)") && html.contains("value=\"e2\"> e2"), "{html}");
+        assert!(html.contains("name=\"step\" value=\"launch\""));
+    }
 
     #[test]
     fn a_day_is_the_civil_date_in_utc() {

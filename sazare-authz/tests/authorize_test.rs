@@ -44,7 +44,7 @@ fn ask(params: &[(String, String)]) -> Result<Request, Refusal> {
     let uris = uris();
     let other = vec!["https://other.example/cb".to_string()];
     let apps = [App { client_id: "app", redirect_uris: &uris }, App { client_id: "other", redirect_uris: &other }];
-    check(params, &apps, BASE)
+    check(params, &apps, BASE, &sazare_authz::launch::Launches::new(), 1_800_000_000)
 }
 
 /// The error code a refusal sends back to the app, or `page` for one shown
@@ -72,6 +72,7 @@ fn a_request_that_passes_is_kept_as_asked() {
             code_challenge: CHALLENGE.into(),
             scopes: ["launch/patient", "openid", "fhirUser", "patient/Observation.rs"].map(String::from).to_vec(),
             nonce: None,
+            launch: None,
         }
     );
     // In any order, with a nonce, a scope asked twice, more than one space,
@@ -183,6 +184,7 @@ fn what_is_wrong_past_the_address_goes_back_to_the_app_as_an_error() {
         ("invalid_scope", "no scope", with("scope", None)),
         ("invalid_scope", "an empty scope", with("scope", Some("  "))),
         ("invalid_request", "a launch this server didn't make", with("launch", Some("xyz"))),
+        ("invalid_request", "an empty launch", with("launch", Some(""))),
     ] {
         assert_eq!(outcome(&params), want, "{what}");
     }
@@ -266,4 +268,49 @@ fn the_verifier_is_the_one_the_challenge_was_made_from() {
     assert!(!pkce_matches(&challenge_of(&too_long), &too_long));
     let with_slash = format!("{}/", &VERIFIER[..42]);
     assert!(!pkce_matches(&challenge_of(&with_slash), &with_slash));
+}
+
+/// A request that names a launch: one this server made, for this app,
+/// within its five minutes, once. The request then carries what the launch
+/// is for. Named by another app it is refused and the launch stays for its
+/// own; every refusal goes to the app's `redirect_uri`.
+#[test]
+fn a_launch_is_named_by_its_app_once_and_the_request_is_for_what_it_holds() {
+    use sazare_authz::launch::{Launch, Launches, LAUNCH_LIFE_SECS};
+    let (uris, other) = (uris(), vec!["https://other.example/cb".to_string()]);
+    let apps = [App { client_id: "app", redirect_uris: &uris }, App { client_id: "other", redirect_uris: &other }];
+    let launches = Launches::new();
+    let now = 1_800_000_000;
+    let made = Launch { user: "drsmith".into(), client_id: "app".into(), patient: "a".into(), encounter: Some("e1".into()) };
+    let id = launches.make(made.clone(), now);
+    let naming = |id: &str| with("launch", Some(id));
+    // Another app names it: refused, at that app's own address.
+    let mut theirs = naming(&id);
+    for (name, value) in theirs.iter_mut() {
+        match name.as_str() {
+            "client_id" => *value = "other".into(),
+            "redirect_uri" => *value = "https://other.example/cb".into(),
+            _ => {}
+        }
+    }
+    match check(&theirs, &apps, BASE, &launches, now + 1) {
+        Err(Refusal::Redirect { redirect_uri, error, .. }) => assert_eq!((redirect_uri.as_str(), error), ("https://other.example/cb", "invalid_request")),
+        other => panic!("another app's: {other:?}"),
+    }
+    // Its own app: the request is for the launch's patient and encounter.
+    let request = check(&naming(&id), &apps, BASE, &launches, now + 2).expect("its own app");
+    assert_eq!(request.launch, Some(made.clone()));
+    // Once.
+    assert!(matches!(check(&naming(&id), &apps, BASE, &launches, now + 3), Err(Refusal::Redirect { error: "invalid_request", .. })));
+    // A request refused before the launch is looked at (step 7) leaves it.
+    let id = launches.make(made.clone(), now);
+    let mut no_pkce = naming(&id);
+    no_pkce.retain(|(n, _)| n != "code_challenge");
+    assert!(check(&no_pkce, &apps, BASE, &launches, now).is_err());
+    assert_eq!(check(&naming(&id), &apps, BASE, &launches, now).unwrap().launch, Some(made.clone()));
+    // Past its five minutes.
+    let id = launches.make(made, now);
+    assert!(check(&naming(&id), &apps, BASE, &launches, now + LAUNCH_LIFE_SECS).is_err());
+    // No launch named: none in the request.
+    assert_eq!(check(&good(), &apps, BASE, &launches, now).unwrap().launch, None);
 }
