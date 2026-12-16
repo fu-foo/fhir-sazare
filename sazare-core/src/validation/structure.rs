@@ -465,6 +465,15 @@ fn element_at(resource_type: &str, keys: &[&str]) -> Option<(String, &'static st
     let mut base = resource_type.to_string();
     let mut at = None;
     for key in keys {
+        // `_status`: what a primitive carries beside its value (its id and
+        // extensions), an Element whatever the primitive is.
+        if let Some(primitive) = key.strip_prefix('_')
+            && resolve(&base, primitive).is_some()
+        {
+            base = "Element".to_string();
+            at = Some((base.clone(), "Element"));
+            continue;
+        }
         let (path, types, _) = resolve(&base, key)?;
         let [t] = types.as_slice() else { return None };
         base = if matches!(*t, "BackboneElement" | "Element") { path.clone() } else { t.to_string() };
@@ -867,6 +876,11 @@ mod tests {
         assert_eq!(element_type("DocumentReference", &["date"]), Some("instant"));
         assert_eq!(element_type("Composition", &["date"]), Some("dateTime"));
         assert_eq!(element_type("Patient", &["birthDate"]), Some("date"));
+        // Beside a primitive's value: an Element, and what it holds.
+        assert_eq!(element_type("Observation", &["_status"]), Some("Element"));
+        assert_eq!(element_type("Observation", &["_status", "extension", "valueCanonical"]), Some("canonical"));
+        assert_eq!(element_type("Observation", &["_status", "extension", "valueExpression", "reference"]), Some("uri"));
+        assert_eq!(element_type("Observation", &["_nothing"]), None);
         assert_eq!(element_type("Patient", &["nope"]), None);
     }
 

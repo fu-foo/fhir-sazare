@@ -461,6 +461,11 @@ mod tests {
         assert_eq!(ids(json!({"resourceType": "CarePlan", "instantiatesCanonical": ["http://x/PlanDefinition/p|1.0", "Patient/b"]})), [Id("b".into())]);
         assert_eq!(ids(json!({"resourceType": "Observation", "extension": [{"url": "http://x", "valueCanonical": "Patient/b"}]})), [Id("b".into())]);
         assert!(matches!(ids(json!({"resourceType": "QuestionnaireResponse", "questionnaire": "Patient/b|1"})).as_slice(), [Unclear(_)]));
+        // Beside a primitive's value (`_status`), as anywhere: a canonical
+        // is judged, and an Expression's `reference` there is a link.
+        assert_eq!(ids(json!({"resourceType": "Observation", "_status": {"extension": [{"url": "http://x", "valueCanonical": "Patient/b"}]}})), [Id("b".into())]);
+        assert_eq!(ids(json!({"resourceType": "Patient", "name": [{"_given": [null, {"extension": [{"url": "http://x", "valueCanonical": "Patient/b"}]}]}]})), [Id("b".into())]);
+        assert_eq!(ids(json!({"resourceType": "Observation", "_status": {"extension": [{"url": "http://x", "valueExpression": {"language": "text/fhirpath", "reference": "http://example.org/x.fp"}}]}})), []);
         assert_eq!(ids(json!({"resourceType": "QuestionnaireResponse", "questionnaire": "http://x/Questionnaire/q|1.0"})), []);
         // A `uri` named `reference` is a link, of any form (R4 has three).
         assert_eq!(ids(json!({"resourceType": "DetectedIssue", "reference": "http://example.org/a-document.html"})), []);

@@ -311,6 +311,15 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEnt
         .filter_map(|e| {
             let full = e.full_url.clone()?;
             let rt = e.resource_type.clone();
+            // The entries a transaction resolves references to, and no
+            // other (`named_by_its_full_url`): a DELETE's or a GET's
+            // fullUrl stood for `Type/new` here and for nothing when the
+            // transaction was written, so `Patient/b` written as a
+            // DELETE entry's fullUrl was judged as that and stored as it
+            // was.
+            if !named_by_its_full_url(e) {
+                return None;
+            }
             match (e.method.as_str(), &e.id) {
                 ("PUT", Some(id)) => Some((full, format!("{rt}/{id}"))),
                 _ => {
@@ -405,6 +414,18 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEnt
 }
 
 /// Recursively resolve urn:uuid references in a JSON value.
+/// Whether a transaction resolves references to this entry by its
+/// `fullUrl`: one that creates (POST) or writes a resource it names (PUT
+/// with an id). The one answer for the transaction and for what judges it
+/// beforehand (`authorize_entries`).
+pub(crate) fn named_by_its_full_url(entry: &BundleEntry) -> bool {
+    match entry.method.as_str() {
+        "POST" => true,
+        "PUT" => entry.id.is_some(),
+        _ => false,
+    }
+}
+
 pub(crate) fn resolve_references(value: &mut Value, ref_map: &HashMap<String, String>) {
     match value {
         Value::Object(map) => {
