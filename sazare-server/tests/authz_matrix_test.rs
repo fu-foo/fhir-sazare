@@ -1410,6 +1410,11 @@ async fn a_patient_scoped_write_names_no_other_patient() {
         ("an absolute URL with something after the id", observation(json!({"reference": "https://elsewhere.example/fhir/Patient/p2/x"})), "Observation?performer="),
         ("a query after the id", observation(json!({"reference": "Patient/p2?x=1"})), "Observation?performer="),
         ("a fragment after the id", observation(json!({"reference": "Patient/p2#x"})), "Observation?performer="),
+        // A version cut off at the first `/_history/` leaves `…/Patient/p2`.
+        ("a base with _history in it", observation(json!({"reference": "https://x.example/Patient/p2/_history/Practitioner/b"})), "Observation?performer="),
+        // A `canonical`, which a search by reference reads as one.
+        ("a canonical", json!({"resourceType": "QuestionnaireResponse", "status": "completed", "subject": own, "questionnaire": "Patient/p2"}), "QuestionnaireResponse?questionnaire="),
+        ("a canonical in a list", json!({"resourceType": "Procedure", "status": "completed", "subject": own, "instantiatesCanonical": ["Patient/p2"]}), "Procedure?instantiates-canonical="),
         ("Observation.performer", observation(other.clone()), "Observation?performer="),
         ("Communication.recipient", json!({"resourceType": "Communication", "status": "completed", "subject": own, "recipient": [other]}), "Communication?recipient="),
         ("AllergyIntolerance.recorder", json!({"resourceType": "AllergyIntolerance", "patient": own, "recorder": other,
@@ -1503,4 +1508,40 @@ async fn found(c: &reqwest::Client, base: &str, search: &str) -> Vec<String> {
     let bundle: Value = r.json().await.unwrap();
     assert!(status.is_success(), "{search}: {status} {bundle}");
     bundle["entry"].as_array().map(|e| e.iter().filter_map(|x| x["resource"]["id"].as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+/// A transaction with `patient/` scopes whose entries name each other by
+/// `urn:uuid:` is written, as before references were held to R4's forms: an
+/// entry created in the bundle has no id while the bundle is judged, and
+/// what stands for it there is a reference like any other (it wasn't: a
+/// DiagnosticReport naming the Observation posted beside it was a 403, in
+/// 0.33.1). A Patient created beside it is still nobody the token may name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_patient_scoped_transaction_names_what_it_creates() {
+    let server = start().await;
+    seed(&server.base).await;
+    let base = &server.base;
+    let c = reqwest::Client::new();
+    let fhir = "application/fhir+json";
+    let p1 = jwt("patient/*.cruds", Some("p1"));
+    let own = json!({"reference": "Patient/p1"});
+    let (observation, patient) = ("urn:uuid:0f8fad5b-d9cb-469f-a165-70867728950e", "urn:uuid:1f8fad5b-d9cb-469f-a165-70867728950e");
+    let report = |result: &str| json!({"resourceType": "DiagnosticReport", "status": "final", "code": {"text": "x"}, "subject": own, "result": [{"reference": result}]});
+    let posted = |full: &str, resource: Value| json!({"fullUrl": full, "resource": resource, "request": {"method": "POST", "url": resource["resourceType"]}});
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
+        posted(observation, json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": own})),
+        posted("urn:uuid:2f8fad5b-d9cb-469f-a165-70867728950e", report(observation)),
+    ]});
+    let (status, answer) = sent(c.post(base.to_string()), &p1, bundle, fhir).await;
+    assert_eq!(status, 200, "{answer}");
+    let made: Vec<&str> = answer["entry"].as_array().unwrap().iter().map(|e| e["response"]["location"].as_str().unwrap()).collect();
+    let observation_id = made[0].split('/').nth(1).unwrap();
+    let stored = found(&c, base, &format!("DiagnosticReport?result=Observation/{observation_id}")).await;
+    assert_eq!(stored.len(), 1, "the report names the observation made beside it: {made:?}");
+    // A Patient made in the bundle and named there: not the token's patient.
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
+        posted(patient, json!({"resourceType": "Patient"})),
+        posted("urn:uuid:3f8fad5b-d9cb-469f-a165-70867728950e", json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": own, "performer": [{"reference": patient}]})),
+    ]});
+    assert_eq!(sent(c.post(base.to_string()), &p1, bundle, fhir).await.0, 403);
 }

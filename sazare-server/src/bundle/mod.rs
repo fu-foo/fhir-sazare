@@ -301,6 +301,10 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEnt
     // A body's urn:uuid references to sibling entries, resolved as a
     // transaction will (a batch stores them as they are): a PUT entry is its
     // Type/id; a POST entry gets a new id (so it is nobody's compartment yet).
+    // What stands for that id is a reference of R4's form, as the one stored
+    // will be (`Observation/new`: the check reads no id but a Patient's);
+    // for a Patient it is none (`Patient/(new)`), so a Patient made in the
+    // bundle is one the check can't tell, and no patient token names it.
     let refs: HashMap<String, String> = entries
         .iter()
         .filter(|_| transaction)
@@ -309,7 +313,10 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEnt
             let rt = e.resource_type.clone();
             match (e.method.as_str(), &e.id) {
                 ("PUT", Some(id)) => Some((full, format!("{rt}/{id}"))),
-                _ => Some((full, format!("{rt}/(new)"))),
+                _ => {
+                    let rt = rt.split('?').next().unwrap_or("");
+                    Some((full, if rt == "Patient" { "Patient/(new)".to_string() } else { format!("{rt}/new") }))
+                }
             }
         })
         .collect();
