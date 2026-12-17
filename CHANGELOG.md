@@ -94,9 +94,10 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
 
 ### Behavior changes
 - **A transaction with `patient/` scopes** (Security, above): 403 where a reference
-  is written as the `fullUrl` of a `DELETE` entry and names another patient. A
-  `fullUrl` of a `DELETE` entry stands for nothing in a reference, as in the
-  transaction itself; one of a `POST` or `PUT` entry as before.
+  is written as the `fullUrl` of an entry that writes no resource (a `DELETE`, a
+  `GET`) and names another patient. Such an entry's `fullUrl` stands for nothing in a
+  reference, as in the transaction itself; one of a `POST` or `PUT` entry as before
+  (reworded in NEXT; 0.33.3 said "a `DELETE` entry", and a `GET` entry's was the same).
 
 ## 0.33.2 — 2026-12-16
 

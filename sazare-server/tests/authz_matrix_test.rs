@@ -1594,6 +1594,19 @@ async fn a_patient_scoped_transaction_names_what_it_creates() {
             assert_eq!(status, 403, "{method} {url} with the fullUrl Patient/p2, then {}: {answer}", resource["resourceType"]);
         }
     }
-    let after = found(&c, base, "Appointment?actor=Patient/p2").await.len() + found(&c, base, "Observation?performer=Patient/p2").await.len();
+    // One fullUrl on a POST and on a DELETE, in either order: it stands for
+    // what the POST makes, for the judging and in what is stored.
+    for delete_first in [true, false] {
+        let made = json!({"fullUrl": "Patient/p2", "request": {"method": "POST", "url": "Observation"}, "resource": observation_of(None, None)});
+        let deleted = json!({"fullUrl": "Patient/p2", "request": {"method": "DELETE", "url": "Observation/no-such-id"}});
+        let naming = json!({"request": {"method": "POST", "url": "Observation"}, "resource": observation_of(None, Some("Patient/p2"))});
+        let entries = if delete_first { json!([deleted, made, naming]) } else { json!([made, deleted, naming]) };
+        let at = if delete_first { 1 } else { 0 };
+        let (status, answer) = sent(c.post(base.to_string()), &p1, json!({"resourceType": "Bundle", "type": "transaction", "entry": entries}), fhir).await;
+        assert_eq!(status, 200, "one fullUrl on a POST and a DELETE: {answer}");
+        let made_id = answer["entry"][at]["response"]["location"].as_str().unwrap().split('/').nth(1).unwrap().to_string();
+        assert_eq!(found(&c, base, &format!("Observation?has-member=Observation/{made_id}")).await.len(), 1, "the reference is to what the POST made: {answer}");
+    }
+    let after = found(&c, base, "Appointment?actor=Patient/p2").await.len() + found(&c, base, "Observation?performer=Patient/p2").await.len() + found(&c, base, "Observation?has-member=Patient/p2").await.len();
     assert_eq!(before, after, "nothing names p2 that didn't");
 }
