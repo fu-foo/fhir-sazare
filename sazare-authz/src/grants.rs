@@ -447,6 +447,24 @@ impl Grants {
         Ok(ids)
     }
 
+    /// A session's end at these pages, a sign-out or a sign-in over it:
+    /// its grants end when somebody (`user`) was signed in to it. A session
+    /// nobody signed in to has no grant and no code (a consent needs a user,
+    /// and a sign-in gives the session a new id), and is not remembered: such
+    /// a session costs no password to open, and each remembered one is a row
+    /// for eight hours.
+    pub fn end_session_of(&self, user: Option<&str>, session: [u8; 32], now: u64) -> Result<Vec<String>, String> {
+        match user {
+            Some(_) => self.end_session(session, now),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    #[cfg(test)]
+    fn sessions_remembered(&self) -> i64 {
+        self.conn.lock().unwrap().query_row("SELECT COUNT(*) FROM temp.sessions_ended", [], |r| r.get(0)).unwrap()
+    }
+
     /// A user's live grants, newest first: what their page lists.
     pub fn of_user(&self, user: &str, now: u64) -> Result<Vec<Kept>, String> {
         let conn = self.conn.lock().unwrap();
@@ -655,6 +673,19 @@ mod tests {
         // A grant of the ended session isn't kept after it (its code was
         // given before the end).
         assert_eq!(grants.keep(&grant("late", "app", "smith"), Kind::Online, Some(s1), 10_000, "public", 202), Err(NotKept::SessionEnded));
+        // The end of a session nobody signed in to ends nothing and is not
+        // remembered; one somebody signed in to is, once.
+        assert_eq!(grants.sessions_remembered(), 1);
+        assert_eq!(grants.end_session_of(None, session_mark("anonymous"), 202).unwrap(), Vec::<String>::new());
+        assert_eq!(grants.sessions_remembered(), 1);
+        grants.end_session_of(Some("smith"), session_mark("session-3"), 202).unwrap();
+        grants.end_session_of(Some("smith"), session_mark("session-3"), 203).unwrap();
+        assert_eq!(grants.sessions_remembered(), 2);
+        // And for as long as a session lasts at most.
+        grants.end_session_of(Some("smith"), session_mark("session-4"), 202 + crate::session::SESSION_MAX_SECS).unwrap();
+        assert_eq!(grants.sessions_remembered(), 2, "session-3 (ended at 203) and session-4");
+        grants.end_session_of(Some("smith"), session_mark("session-5"), 203 + crate::session::SESSION_MAX_SECS).unwrap();
+        assert_eq!(grants.sessions_remembered(), 2, "session-4 and session-5");
         assert_eq!(grants.of_user("smith", 203).unwrap().iter().filter(|k| k.id == "late").count(), 0);
         assert_eq!(grants.refresh(&on1, "app", "public", None, 300).unwrap(), Refresh::Unknown);
         let (_, _, on2) = rotated(grants.refresh(&on2, "app", "public", None, 300).unwrap());
