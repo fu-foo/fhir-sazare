@@ -85,7 +85,11 @@ jobs:
             curl -sfL --retry 5 --retry-delay 15 -o "$jar" https://github.com/synthetichealth/synthea/releases/download/v4.0.0/synthea-with-dependencies.jar
           fi
           echo "ed43c20ad40ba5c3bc724503a5af032715fe3c491620b766148e7c2361e6ecc1  $jar" | sha256sum -c -
-          java -jar "$jar" -p 20 -s 42 -cs 42 -r 20260301 --exporter.baseDirectory "$RUNNER_TEMP/synthea-out" \
+          # -e: Synthea writes each patient's record up to the day it runs
+          # unless told where to end, so the same release and seeds gave
+          # more resources every day (23586 on 2026-12-16, 23628 the day
+          # after), and other searches with them.
+          java -jar "$jar" -p 20 -s 42 -cs 42 -r 20260301 -e 20261216 --exporter.baseDirectory "$RUNNER_TEMP/synthea-out" \
             --exporter.fhir.use_us_core_ig false --exporter.csv.export false --exporter.ccda.export false > /dev/null
           python3 ci/synthea_ndjson.py "$RUNNER_TEMP/synthea-out/fhir" > "$RUNNER_TEMP/synthea.ndjson"
           echo "### Synthea" >> "$GITHUB_STEP_SUMMARY"
