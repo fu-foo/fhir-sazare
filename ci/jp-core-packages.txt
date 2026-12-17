@@ -6,5 +6,5 @@
 # cache (keyed by this file) so that the site being away doesn't fail the job
 # while the cache lives. To change a package: its line here, with the hash of
 # the file you read.
-PENDING-until-jpfhir.jp-answers  jp-core-1.2.0.tgz  https://jpfhir.jp/fhir/core/1.2.0/package.tgz
-PENDING-until-jpfhir.jp-answers  jpfhir-terminology.r4-2.2611.0.tgz  https://jpfhir.jp/fhir/core/terminology/jpfhir-terminology.r4-2.2611.0.tgz
+6094c8b9ebd975cb738c66cc999774c06a0aacf4480c068a8465e597117e52a3  jp-core-1.2.0.tgz  https://jpfhir.jp/fhir/core/1.2.0/package.tgz
+2834698c83c9115446428a1d2592f87461ed48bf80b89f8133378e3840cc3095  jpfhir-terminology.r4-2.2611.0.tgz  https://jpfhir.jp/fhir/core/terminology/jpfhir-terminology.r4-2.2611.0.tgz
