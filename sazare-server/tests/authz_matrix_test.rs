@@ -109,6 +109,7 @@ async fn start() -> Server {
         webhook: Arc::new(sazare_server::webhook::WebhookManager::new(Default::default())),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
         seen_jti: Default::default(),
+        authorization: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });
@@ -256,10 +257,12 @@ fn expected(tok: &Token, case: &Case) -> Option<u16> {
     if scopes.is_empty() {
         return None;
     }
-    // A read of a resource or of one version of it (not a history or an
+    // A read of a resource, of one version of it or of its history (not an
     // operation).
     let segments: Vec<&str> = case.path.trim_start_matches('/').split('/').collect();
-    let read = case.method == reqwest::Method::GET && case.perm == 'r' && matches!(segments.as_slice(), [_, _] | [_, _, "_history", _]);
+    let read = case.method == reqwest::Method::GET
+        && case.perm == 'r'
+        && matches!(segments.as_slice(), [_, _] | [_, _, "_history", _] | [_, _, "_history"]);
     let Some(r) = reach_for(scopes, case.rt, case.perm, read) else { return Some(403) };
     // A patch reads what it changes (and answers with it): `r` as well as `u`.
     if case.method == reqwest::Method::PATCH && reach_for(scopes, case.rt, 'r', true).is_none() {
@@ -1388,6 +1391,30 @@ async fn a_patient_scoped_write_names_no_other_patient() {
                 "target": [own, {"reference": format!("{base}/Patient/p2")}]}), "Provenance?target="),
         ("another server's base", observation(json!({"reference": "https://elsewhere.example/fhir/Patient/p2"})), "Observation?performer="),
         ("a version", observation(json!({"reference": "Patient/p2/_history/1"})), "Observation?performer="),
+        // Written so that a reader counting from the end finds no Patient
+        // and one counting from the front finds `Patient/p2` (the index
+        // does): something after the id, or around the type.
+        ("something after the id", observation(json!({"reference": "Patient/p2/x"})), "Observation?performer="),
+        ("a slash after the id", observation(json!({"reference": "Patient/p2/"})), "Observation?performer="),
+        ("two slashes after the id", observation(json!({"reference": "Patient/p2//"})), "Observation?performer="),
+        ("_history and no version", observation(json!({"reference": "Patient/p2/_history"})), "Observation?performer="),
+        ("an operation after the id", observation(json!({"reference": "Patient/p2/$everything"})), "Observation?performer="),
+        ("a version and more", observation(json!({"reference": "Patient/p2/_history/1/x"})), "Observation?performer="),
+        ("a space before", observation(json!({"reference": " Patient/p2"})), "Observation?performer="),
+        ("a space after", observation(json!({"reference": "Patient/p2 "})), "Observation?performer="),
+        ("an empty step", observation(json!({"reference": "Patient//p2"})), "Observation?performer="),
+        ("a dot step", observation(json!({"reference": "Patient/./p2"})), "Observation?performer="),
+        ("the type in small letters", observation(json!({"reference": "patient/p2"})), "Observation?performer="),
+        ("the type in capitals", observation(json!({"reference": "PATIENT/p2"})), "Observation?performer="),
+        ("the id alone", observation(json!({"reference": "p2"})), "Observation?performer="),
+        ("an absolute URL with something after the id", observation(json!({"reference": "https://elsewhere.example/fhir/Patient/p2/x"})), "Observation?performer="),
+        ("a query after the id", observation(json!({"reference": "Patient/p2?x=1"})), "Observation?performer="),
+        ("a fragment after the id", observation(json!({"reference": "Patient/p2#x"})), "Observation?performer="),
+        // A version cut off at the first `/_history/` leaves `…/Patient/p2`.
+        ("a base with _history in it", observation(json!({"reference": "https://x.example/Patient/p2/_history/Practitioner/b"})), "Observation?performer="),
+        // A `canonical`, which a search by reference reads as one.
+        ("a canonical", json!({"resourceType": "QuestionnaireResponse", "status": "completed", "subject": own, "questionnaire": "Patient/p2"}), "QuestionnaireResponse?questionnaire="),
+        ("a canonical in a list", json!({"resourceType": "Procedure", "status": "completed", "subject": own, "instantiatesCanonical": ["Patient/p2"]}), "Procedure?instantiates-canonical="),
         ("Observation.performer", observation(other.clone()), "Observation?performer="),
         ("Communication.recipient", json!({"resourceType": "Communication", "status": "completed", "subject": own, "recipient": [other]}), "Communication?recipient="),
         ("AllergyIntolerance.recorder", json!({"resourceType": "AllergyIntolerance", "patient": own, "recorder": other,
@@ -1481,4 +1508,105 @@ async fn found(c: &reqwest::Client, base: &str, search: &str) -> Vec<String> {
     let bundle: Value = r.json().await.unwrap();
     assert!(status.is_success(), "{search}: {status} {bundle}");
     bundle["entry"].as_array().map(|e| e.iter().filter_map(|x| x["resource"]["id"].as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+/// A transaction with `patient/` scopes whose entries name each other by
+/// `urn:uuid:` is written, as before references were held to R4's forms: an
+/// entry created in the bundle has no id while the bundle is judged, and
+/// what stands for it there is a reference like any other (it wasn't: a
+/// DiagnosticReport naming the Observation posted beside it was a 403, in
+/// 0.33.1). A Patient created beside it is still nobody the token may name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_patient_scoped_transaction_names_what_it_creates() {
+    let server = start().await;
+    seed(&server.base).await;
+    let base = &server.base;
+    let c = reqwest::Client::new();
+    let fhir = "application/fhir+json";
+    let p1 = jwt("patient/*.cruds", Some("p1"));
+    let own = json!({"reference": "Patient/p1"});
+    let (observation, patient) = ("urn:uuid:0f8fad5b-d9cb-469f-a165-70867728950e", "urn:uuid:1f8fad5b-d9cb-469f-a165-70867728950e");
+    let report = |result: &str| json!({"resourceType": "DiagnosticReport", "status": "final", "code": {"text": "x"}, "subject": own, "result": [{"reference": result}]});
+    let posted = |full: &str, resource: Value| json!({"fullUrl": full, "resource": resource, "request": {"method": "POST", "url": resource["resourceType"]}});
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
+        posted(observation, json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": own})),
+        posted("urn:uuid:2f8fad5b-d9cb-469f-a165-70867728950e", report(observation)),
+    ]});
+    let (status, answer) = sent(c.post(base.to_string()), &p1, bundle, fhir).await;
+    assert_eq!(status, 200, "{answer}");
+    let made: Vec<&str> = answer["entry"].as_array().unwrap().iter().map(|e| e["response"]["location"].as_str().unwrap()).collect();
+    let observation_id = made[0].split('/').nth(1).unwrap();
+    let stored = found(&c, base, &format!("DiagnosticReport?result=Observation/{observation_id}")).await;
+    assert_eq!(stored.len(), 1, "the report names the observation made beside it: {made:?}");
+    // A Patient made in the bundle and named there: not the token's patient.
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
+        posted(patient, json!({"resourceType": "Patient"})),
+        posted("urn:uuid:3f8fad5b-d9cb-469f-a165-70867728950e", json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": own, "performer": [{"reference": patient}]})),
+    ]});
+    assert_eq!(sent(c.post(base.to_string()), &p1, bundle, fhir).await.0, 403);
+
+    // The other ways entries name each other, each written. A PUT of the
+    // token's own, named by a POST; a create on a condition, new and found;
+    // two POSTs naming each other; and a batch, which stores `urn:uuid:` as
+    // written.
+    let observation_of = |id: Option<&str>, based_on: Option<&str>| {
+        let mut o = json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": own});
+        if let Some(id) = id { o["id"] = json!(id); }
+        if let Some(named) = based_on { o["hasMember"] = json!([{"reference": named}]); }
+        o
+    };
+    let (a, b) = ("urn:uuid:4f8fad5b-d9cb-469f-a165-70867728950e", "urn:uuid:5f8fad5b-d9cb-469f-a165-70867728950e");
+    let put = json!({"fullUrl": a, "resource": observation_of(Some("o-p1"), None), "request": {"method": "PUT", "url": "Observation/o-p1"}});
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [put, posted(b, report(a))]});
+    let (status, answer) = sent(c.post(base.to_string()), &p1, bundle, fhir).await;
+    assert_eq!(status, 200, "a PUT named by a POST: {answer}");
+    assert_eq!(found(&c, base, "DiagnosticReport?result=Observation/o-p1").await.len(), 1);
+    for round in ["new", "found"] {
+        let mut conditional = posted(a, json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": own, "identifier": [{"system": "http://x", "value": "once"}]}));
+        conditional["request"]["ifNoneExist"] = json!("identifier=http://x|once");
+        let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [conditional, posted(b, report(a))]});
+        let (status, answer) = sent(c.post(base.to_string()), &p1, bundle, fhir).await;
+        assert_eq!(status, 200, "a create on a condition ({round}) named by a POST: {answer}");
+    }
+    assert_eq!(found(&c, base, "Observation?identifier=http://x|once").await.len(), 1);
+    let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [posted(a, observation_of(None, Some(b))), posted(b, observation_of(None, Some(a)))]});
+    let (status, answer) = sent(c.post(base.to_string()), &p1, bundle, fhir).await;
+    assert_eq!(status, 200, "two POSTs naming each other: {answer}");
+    let bundle = json!({"resourceType": "Bundle", "type": "batch", "entry": [posted(a, observation_of(None, None)), posted(b, report(a))]});
+    let (status, answer) = sent(c.post(base.to_string()), &p1, bundle, fhir).await;
+    let each: Vec<&str> = answer["entry"].as_array().unwrap().iter().map(|e| e["response"]["status"].as_str().unwrap_or("")).collect();
+    assert!(status == 200 && each.iter().all(|s| s.starts_with("201")), "a batch: {answer}");
+
+    // A fullUrl stands for a resource where the transaction will put one
+    // (a POST, a PUT), and nowhere else: `Patient/p2` as a DELETE's or a
+    // GET's fullUrl was judged as `Observation/new` and stored as written
+    // (0.33.2), in p2's compartment where the type has one for it.
+    let before = found(&c, base, "Appointment?actor=Patient/p2").await.len() + found(&c, base, "Observation?performer=Patient/p2").await.len();
+    let appointment = json!({"resourceType": "Appointment", "status": "booked", "participant": [{"actor": own, "status": "accepted"}, {"actor": {"reference": "Patient/p2"}, "status": "accepted"}]});
+    let performed = json!({"resourceType": "Observation", "status": "final", "code": {"text": "x"}, "subject": own, "performer": [{"reference": "Patient/p2"}]});
+    for (method, url) in [("DELETE", "Observation/no-such-id"), ("DELETE", "Observation/o-p1"), ("GET", "Observation/o-p1")] {
+        for resource in [&appointment, &performed] {
+            let bundle = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
+                {"fullUrl": "Patient/p2", "request": {"method": method, "url": url}},
+                {"request": {"method": "POST", "url": resource["resourceType"]}, "resource": resource},
+            ]});
+            let (status, answer) = sent(c.post(base.to_string()), &p1, bundle, fhir).await;
+            assert_eq!(status, 403, "{method} {url} with the fullUrl Patient/p2, then {}: {answer}", resource["resourceType"]);
+        }
+    }
+    // One fullUrl on a POST and on a DELETE, in either order: it stands for
+    // what the POST makes, for the judging and in what is stored.
+    for delete_first in [true, false] {
+        let made = json!({"fullUrl": "Patient/p2", "request": {"method": "POST", "url": "Observation"}, "resource": observation_of(None, None)});
+        let deleted = json!({"fullUrl": "Patient/p2", "request": {"method": "DELETE", "url": "Observation/no-such-id"}});
+        let naming = json!({"request": {"method": "POST", "url": "Observation"}, "resource": observation_of(None, Some("Patient/p2"))});
+        let entries = if delete_first { json!([deleted, made, naming]) } else { json!([made, deleted, naming]) };
+        let at = if delete_first { 1 } else { 0 };
+        let (status, answer) = sent(c.post(base.to_string()), &p1, json!({"resourceType": "Bundle", "type": "transaction", "entry": entries}), fhir).await;
+        assert_eq!(status, 200, "one fullUrl on a POST and a DELETE: {answer}");
+        let made_id = answer["entry"][at]["response"]["location"].as_str().unwrap().split('/').nth(1).unwrap().to_string();
+        assert_eq!(found(&c, base, &format!("Observation?has-member=Observation/{made_id}")).await.len(), 1, "the reference is to what the POST made: {answer}");
+    }
+    let after = found(&c, base, "Appointment?actor=Patient/p2").await.len() + found(&c, base, "Observation?performer=Patient/p2").await.len() + found(&c, base, "Observation?has-member=Patient/p2").await.len();
+    assert_eq!(before, after, "nothing names p2 that didn't");
 }

@@ -494,18 +494,7 @@ async fn serve(args: Vec<String>) {
     // loudly here rather than producing wrong results later. This is how JP Core
     // (or any IG) search params are supplied now — drop them in alongside the
     // matching profiles in profiles/.
-    let mut search_param_registry = SearchParamRegistry::new();
-    match ProfileLoader::load_resources_from_directory(config.ig_dir().join("searchparameters"), "SearchParameter") {
-        Ok(sps) => {
-            for sp in &sps {
-                match search_param_registry.register_search_parameter(sp) {
-                    Ok(()) => {}
-                    Err(e) => tracing::warn!("Skipping custom search parameter: {}", e),
-                }
-            }
-        }
-        Err(e) => tracing::warn!("Failed to load custom search parameters: {}", e),
-    }
+    let search_param_registry = loaded_search_parameters(&config);
 
     // Auto-reindex if the search index is empty (fresh deploy, or after an index wipe
     // following a schema change like added common params _id/_profile/_tag/etc.)
@@ -578,6 +567,36 @@ async fn serve(args: Vec<String>) {
             tracing::warn!("Search index readers unavailable ({e}); searches share the writer connection");
             sazare_store::IndexReaders::none()
         });
+    // The authorization server's grants (authz.sqlite), when it is on: a
+    // file that can't be opened or is of another version stops the start,
+    // as the store's would.
+    let authorization = match sazare_server::authorization::Authorization::open(&config) {
+        Ok(authorization) => authorization,
+        Err(e) => {
+            eprintln!("Cannot open the authorization server's grants: {e}");
+            std::process::exit(1);
+        }
+    };
+    // An app's scope whose query the API doesn't evaluate, with the search
+    // parameters loaded: nothing could be done with it, so the start says so
+    // and stops, as it does for the rest of what an app is registered with.
+    if let Some(settings) = sazare_server::authorization::settings(&config) {
+        let problems = sazare_server::authorization::scopes_that_grant_nothing(settings, &search_param_registry);
+        if !problems.is_empty() {
+            for problem in &problems {
+                eprintln!("Configuration error: {problem}");
+            }
+            std::process::exit(1);
+        }
+    }
+    // A user of the login page whose FHIR resource isn't in the store:
+    // said, not refused (the resource may be loaded after the start).
+    if let Some(settings) = sazare_server::authorization::settings(&config) {
+        let exists = |kind: &str, id: &str| store.get(kind, id).ok().flatten().is_some();
+        for note in sazare_server::authorization::users_not_in_the_store(settings, &exists) {
+            tracing::warn!("{note}");
+        }
+    }
     let state = Arc::new(AppState {
         store,
         index: Mutex::new(index),
@@ -600,6 +619,7 @@ async fn serve(args: Vec<String>) {
         )),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::in_dir(config.storage.data_dir.join("exports"))),
         seen_jti: sazare_server::smart::SeenAssertions::starting_now(),
+        authorization,
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });
@@ -931,7 +951,9 @@ async fn shutdown_signal(stop_requested: Arc<tokio::sync::Notify>) {
     }
 }
 
-/// Back up the databases that hold data — resources and audit — into `dir`
+/// Back up the databases that hold data — resources and audit, and the
+/// authorization server's grants and its signing key where it has been on —
+/// into `dir`
 /// (created if missing; existing backup files are never overwritten). The
 /// search index is left out: derived, rebuilt from the resources on restore
 /// (6 GB at 10M resources). Returns the process exit code.
@@ -966,7 +988,12 @@ fn run_backup(config: &ServerConfig, dir: &std::path::Path) -> i32 {
         eprintln!("Cannot create backup directory {}: {e}", dir.display());
         return 1;
     }
-    let dbs = [config.resources_db_path(), config.audit_db_path()];
+    let mut dbs = vec![config.resources_db_path(), config.audit_db_path()];
+    // The grants and refresh tokens, where the authorization server has
+    // been on: without them a restored server refuses every refresh token.
+    if config.authz_db_path().exists() {
+        dbs.push(config.authz_db_path());
+    }
     for src in &dbs {
         let Some(name) = src.file_name() else { continue };
         let dest = dir.join(name);
@@ -982,6 +1009,36 @@ fn run_backup(config: &ServerConfig, dir: &std::path::Path) -> i32 {
             Ok(()) => println!("{} -> {}", src.display(), dest.display()),
             Err(e) => {
                 eprintln!("Backup of {} failed: {e}", src.display());
+                return 1;
+            }
+        }
+    }
+    // The key id_tokens are signed with, where the authorization server has
+    // been on: with it a restored server signs with the key apps already
+    // have. It is a secret: the copy is for its owner alone, as the key is.
+    let key = config.authz_key_path();
+    if key.exists()
+        && let Some(name) = key.file_name()
+    {
+        let dest = dir.join(name);
+        if dest.exists() {
+            eprintln!("Refusing to overwrite existing {}", dest.display());
+            return 1;
+        }
+        let copied = std::fs::read(&key).and_then(|bytes| {
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            use std::io::Write;
+            let mut file = options.open(&dest)?;
+            file.write_all(&bytes)?;
+            file.sync_all()
+        });
+        match copied {
+            Ok(()) => println!("{} -> {}", key.display(), dest.display()),
+            Err(e) => {
+                eprintln!("Backup of {} failed: {e}", key.display());
                 return 1;
             }
         }
@@ -1051,10 +1108,40 @@ fn validation_registries(config: &ServerConfig) -> Result<(ProfileRegistry, Term
 /// profile — and conditional references stored unresolved. Read-only,
 /// safe while the server runs, and before an upgrade (no migration). Exit 1
 /// when any doesn't fit.
+/// The search parameters a server with this configuration has: R4's and US
+/// Core's, and the ones in the IG directory (one that can't be registered
+/// is said and left out).
+fn loaded_search_parameters(config: &ServerConfig) -> SearchParamRegistry {
+    let mut search_param_registry = SearchParamRegistry::new();
+    match ProfileLoader::load_resources_from_directory(config.ig_dir().join("searchparameters"), "SearchParameter") {
+        Ok(sps) => {
+            for sp in &sps {
+                match search_param_registry.register_search_parameter(sp) {
+                    Ok(()) => {}
+                    Err(e) => tracing::warn!("Skipping custom search parameter: {}", e),
+                }
+            }
+        }
+        Err(e) => tracing::warn!("Failed to load custom search parameters: {}", e),
+    }
+    search_param_registry
+}
+
 fn run_check(config: &ServerConfig) -> i32 {
     // What `start` would warn of, such as a setting a later version refuses.
     for note in &config.notes {
         eprintln!("warning: {note}");
+    }
+    // What stops a start once the search parameters are loaded: an app's
+    // scope whose query the API doesn't evaluate.
+    if let Some(settings) = sazare_server::authorization::settings(config) {
+        let problems = sazare_server::authorization::scopes_that_grant_nothing(settings, &loaded_search_parameters(config));
+        if !problems.is_empty() {
+            for problem in &problems {
+                eprintln!("Configuration error: {problem}");
+            }
+            return 1;
+        }
     }
     let path = config.resources_db_path();
     if !path.exists() {

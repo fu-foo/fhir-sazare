@@ -184,6 +184,47 @@ fn nothing_private_is_written_under_apps_dir() {
     let (code, err) = run(&["backup", dir.path().join("bk").to_str().unwrap()], None);
     assert_eq!(code, Some(0), "{err}");
     assert!(dir.path().join("bk/resources.sqlite").is_file());
+    // The authorization server's file isn't there (it was never on):
+    // nothing of it in the backup, and nothing said of it.
+    assert!(!dir.path().join("bk/authz.sqlite").exists() && !err.contains("authz"), "{err}");
+    // Where it is, the backup takes it, and the copy opens as the original.
+    let kept = sazare_authz::code::Grant {
+        id: "g1".into(),
+        client_id: "app".into(),
+        redirect_uri: "https://app.example/cb".into(),
+        code_challenge: "c".into(),
+        user: "smith".into(),
+        fhir_user: "Practitioner/smith".into(),
+        scopes: vec!["offline_access".into()],
+        patient: None,
+        encounter: None,
+        nonce: None,
+        session: None,
+    };
+    let token = {
+        let grants = sazare_authz::grants::Grants::open(&dir.path().join("data/authz.sqlite")).unwrap();
+        grants.keep(&kept, sazare_authz::grants::Kind::Offline, None, 2_000_000_000, "public", 1_800_000_000).unwrap()
+    };
+    let (code, err) = run(&["backup", dir.path().join("bk2").to_str().unwrap()], None);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!dir.path().join("bk2/authz-key.pem").exists(), "no key in the data directory, none in the backup");
+    // The key id_tokens are signed with: copied as it is, for its owner
+    // alone, and never over one that is there.
+    let key = sazare_authz::idkey::IdKey::open(&dir.path().join("data/authz-key.pem")).unwrap();
+    let (code, err) = run(&["backup", dir.path().join("bk3").to_str().unwrap()], None);
+    assert_eq!(code, Some(0), "{err}");
+    let copied = dir.path().join("bk3/authz-key.pem");
+    assert_eq!(std::fs::read(&copied).unwrap(), std::fs::read(dir.path().join("data/authz-key.pem")).unwrap());
+    assert_eq!(sazare_authz::idkey::IdKey::open(&copied).unwrap().kid(), key.kid());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&copied).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let (code, err) = run(&["backup", dir.path().join("bk3").to_str().unwrap()], None);
+    assert_eq!(code, Some(1), "a second backup into the same directory: {err}");
+    let copy = sazare_authz::grants::Grants::open(&dir.path().join("bk2/authz.sqlite")).unwrap();
+    assert!(matches!(copy.refresh(&token, "app", "public", None, 1_800_000_001).unwrap(), sazare_authz::grants::Refresh::Rotated { .. }));
 
     // apps.dir set but missing: refused, nothing written (it can't be
     // compared by identity, and the backup could create it).
@@ -203,4 +244,114 @@ fn nothing_private_is_written_under_apps_dir() {
     assert!(err.contains("holds the log file"), "{err}");
     let (code, err) = run(&["check"], Some(&dir.path().join("logs/s.log")));
     assert_eq!(code, Some(0), "{err}");
+}
+
+/// A UI served from SAZARE_UI_DIR is on the login page's origin, with
+/// scripts of its own, as apps under `apps.dir` are: with the authorization
+/// server on, a start is refused for it as for `apps.dir`. Without the
+/// authorization server, and with a directory that isn't there, it starts.
+#[test]
+fn a_ui_directory_and_the_authorization_server_are_not_served_together() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    std::fs::create_dir_all(dir.path().join("ui")).unwrap();
+    {
+        let store = sazare_store::SqliteStore::open(dir.path().join("data/resources.sqlite")).unwrap();
+        store.put("Patient", "p", br#"{"resourceType":"Patient","id":"p"}"#).unwrap();
+    }
+    let hash = {
+        use argon2::password_hash::{rand_core::OsRng, PasswordHasher, SaltString};
+        let params = argon2::Params::new(8, 1, 1, None).unwrap();
+        argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params)
+            .hash_password(b"a-password-of-the-test", &SaltString::generate(&mut OsRng))
+            .unwrap()
+            .to_string()
+    };
+    let storage = "storage:\n  data_dir: data\n";
+    let authorization = |enabled: bool| {
+        format!(
+            "{storage}auth:\n  enabled: true\n  jwt:\n    issuer: \"https://fhir.example\"\n    audience: \"https://fhir.example\"\n    \
+             secret: \"0123456789abcdef0123456789abcdef\"\n  smart:\n    authorization:\n      enabled: {enabled}\n      apps:\n        \
+             - client_id: app\n          name: \"App\"\n          redirect_uris: [\"https://app.example/cb\"]\n          allowed_scopes: [\"patient/*.rs\"]\n      \
+             users:\n        - username: amy\n          password_hash: \"{hash}\"\n          fhir_user: \"Patient/p\"\n"
+        )
+    };
+    let check = |yaml: &str, ui: Option<&std::path::Path>| {
+        let config = dir.path().join("config.yaml");
+        std::fs::write(&config, yaml).unwrap();
+        let mut command = Command::new(BIN);
+        command.args(["check", "--config", config.to_str().unwrap()]).env_remove("SAZARE_UI_DIR");
+        if let Some(ui) = ui {
+            command.env("SAZARE_UI_DIR", ui);
+        }
+        let out = command.output().unwrap();
+        (out.status.code(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    let ui = dir.path().join("ui");
+    // Both: refused, and it says which two.
+    let (code, said) = check(&authorization(true), Some(&ui));
+    assert!(code != Some(0) && said.contains("SAZARE_UI_DIR") && said.contains("auth.smart.authorization.enabled") && said.contains("/ui/"), "{code:?} {said}");
+    // Either alone, and a UI directory that isn't there (nothing is served
+    // from it): the configuration is taken.
+    for (what, yaml, ui) in [
+        ("the authorization server alone", authorization(true), None),
+        ("a UI alone", storage.to_string(), Some(ui.clone())),
+        ("the authorization server off", authorization(false), Some(ui.clone())),
+        ("a UI directory that isn't there", authorization(true), Some(dir.path().join("no-such-ui"))),
+    ] {
+        let (code, said) = check(&yaml, ui.as_deref());
+        assert_eq!(code, Some(0), "{what}: {said}");
+        assert!(!said.contains("SAZARE_UI_DIR and"), "{what}: {said}");
+    }
+}
+
+/// `check` says what a start would stop on, also what a start can only say
+/// with the search parameters loaded: an app's scope whose query the API
+/// doesn't evaluate. (It answered 0, and the start that followed stopped.)
+#[test]
+fn check_says_an_app_s_scope_that_would_grant_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    std::fs::create_dir_all(dir.path().join("ui")).unwrap();
+    {
+        let store = sazare_store::SqliteStore::open(dir.path().join("data/resources.sqlite")).unwrap();
+        store.put("Patient", "p", br#"{"resourceType":"Patient","id":"p"}"#).unwrap();
+    }
+    let hash = {
+        use argon2::password_hash::{rand_core::OsRng, PasswordHasher, SaltString};
+        let params = argon2::Params::new(8, 1, 1, None).unwrap();
+        argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params)
+            .hash_password(b"a-password-of-the-test", &SaltString::generate(&mut OsRng))
+            .unwrap()
+            .to_string()
+    };
+    let storage = "storage:\n  data_dir: data\n";
+    let authorization = |enabled: bool| {
+        format!(
+            "{storage}auth:\n  enabled: true\n  jwt:\n    issuer: \"https://fhir.example\"\n    audience: \"https://fhir.example\"\n    \
+             secret: \"0123456789abcdef0123456789abcdef\"\n  smart:\n    authorization:\n      enabled: {enabled}\n      apps:\n        \
+             - client_id: app\n          name: \"App\"\n          redirect_uris: [\"https://app.example/cb\"]\n          allowed_scopes: [\"patient/*.rs\"]\n      \
+             users:\n        - username: amy\n          password_hash: \"{hash}\"\n          fhir_user: \"Patient/p\"\n"
+        )
+    };
+    let check = |yaml: &str, ui: Option<&std::path::Path>| {
+        let config = dir.path().join("config.yaml");
+        std::fs::write(&config, yaml).unwrap();
+        let mut command = Command::new(BIN);
+        command.args(["check", "--config", config.to_str().unwrap()]).env_remove("SAZARE_UI_DIR");
+        if let Some(ui) = ui {
+            command.env("SAZARE_UI_DIR", ui);
+        }
+        let out = command.output().unwrap();
+        (out.status.code(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    let (code, said) = check(&authorization(true), None);
+    assert_eq!(code, Some(0), "{said}");
+    for (scope, why) in [("patient/Observation.rs?date=2024", "not a token parameter"), ("patient/Observation.rs?category=a,b", "one plain value")] {
+        let yaml = authorization(true).replace("[\"patient/*.rs\"]", &format!("[\"patient/*.rs\", \"{scope}\"]"));
+        let (code, said) = check(&yaml, None);
+        assert!(code == Some(1) && said.contains(scope) && said.contains("would grant nothing") && said.contains(why), "{scope}: {code:?} {said}");
+    }
+    let (code, said) = check(&authorization(true).replace("[\"patient/*.rs\"]", "[\"patient/Observation.rs?category=laboratory\"]"), None);
+    assert_eq!(code, Some(0), "{said}");
 }

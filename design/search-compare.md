@@ -110,9 +110,13 @@ same files into the reference.
    - resources with several values in one element (an Observation with two categories,
      a Patient with two names): `:not=A` and `ne` must leave out a resource with A even
      if it also has B.
-3. **Synthea** (pinned release and seed, generated in CI): volume and realistic links
-   for chains, `_has`, includes and paging (patients with hundreds of Observations).
-   Milestone 3.
+3. **Synthea** (pinned release, seeds and end date, generated in CI): volume and
+   realistic links for chains, `_has`, includes and paging (patients with hundreds of
+   Observations). Milestone 3. The end date (`-e`) is part of the pin: without it
+   Synthea writes each record up to the day it runs, and the data, and so the searches
+   made from it, changed with the date (found 2026-12-17, when a day's new resources
+   brought a `_has` search that HAPI pages short, and the job failed on a change of
+   nothing).
 
 Data either server refuses is left out of both and listed (a refusal is the write
 comparison's business, not this one's).

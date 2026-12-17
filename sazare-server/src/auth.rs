@@ -389,7 +389,7 @@ pub fn insufficient_scope(user: &AuthUser, resource_type: &str, perm: char) -> S
     if !granular.is_empty() {
         msg.push_str(&format!(
             "; {} narrow{} access with a query (a SMART v2 granular scope), which sazare evaluates for reading \
-             and searching only (not for a write, an instance's history or an operation): here such a scope \
+             and searching only (not for a write or an operation): here such a scope \
              grants nothing",
             granular.join(", "),
             if granular.len() == 1 { "s" } else { "" }
@@ -487,6 +487,60 @@ pub fn scope_query(registry: &SearchParamRegistry, resource_type: &str, query: &
     Ok(parsed.parameters)
 }
 
+/// R4's patient compartment, for what a scope alone says.
+static PATIENT_COMPARTMENT: std::sync::LazyLock<sazare_core::compartment::CompartmentDef> =
+    std::sync::LazyLock::new(sazare_core::compartment::CompartmentDef::patient_compartment);
+
+/// Why a resource scope, or a part of it, would give a token nothing here,
+/// whatever the token: its type is no R4 type; it has a query and
+/// permissions beside `r` and `s` (those permissions grant nothing: a write
+/// narrowed by a query, the design 12.6; its `r` and `s` would read, and the
+/// scope for that is written `.rs?…`); it is a `patient/` scope that only
+/// writes a type no `patient/` scope writes ([`patient_scope_may`]); or its
+/// query is not one that is evaluated ([`scope_query`]). `None` for a scope
+/// all of which does something, and for one that is no resource scope
+/// (`launch/patient`, `openid`: judged by who grants them).
+///
+/// The authorization server asks this before it offers a scope: granting
+/// one the API then refuses every request for is consent to nothing.
+pub fn scope_grants_nothing(registry: &SearchParamRegistry, scope: &str) -> Option<String> {
+    if let Some(why) = scope_shape_grants_nothing(scope) {
+        return Some(why);
+    }
+    let parsed = parse_scope(scope)?;
+    scope_query(registry, &parsed.resource_type, parsed.query.as_deref()?).err()
+}
+
+/// The part of [`scope_grants_nothing`] that needs no search parameters:
+/// the scope's type and, with a query, its permissions. What the
+/// configuration is checked with when it is read (the parameters a query
+/// may name are known once the server has loaded them).
+pub fn scope_shape_grants_nothing(scope: &str) -> Option<String> {
+    let parsed = parse_scope(scope)?;
+    if parsed.resource_type != "*" && !sazare_core::r4_types::is_resource_type(&parsed.resource_type) {
+        return Some(format!("`{}` is no resource type (FHIR R4)", parsed.resource_type));
+    }
+    let reads = |p: char| matches!(p, 'r' | 's');
+    if parsed.query.is_some() && !parsed.perms.chars().all(reads) {
+        let read_part = if parsed.perms.chars().any(reads) { " (what it reads and searches is written `.rs?…`)" } else { "" };
+        return Some(format!("a scope with a query reads and searches (`r`, `s`): its other permissions grant nothing, a write narrowed by a query being refused{read_part}"));
+    }
+    // What `patient_scope_may` refuses whatever the patient: a write of a
+    // Subscription, or of a type outside the patient compartment. A scope
+    // that also reads such a type does that.
+    if parsed.context == Context::Patient
+        && parsed.resource_type != "*"
+        && !parsed.perms.chars().any(reads)
+        && (parsed.resource_type == "Subscription" || !PATIENT_COMPARTMENT.is_in_compartment(&parsed.resource_type))
+    {
+        return Some(format!(
+            "a `patient/` scope changes only resources of the patient compartment's types, Subscription not among them: {} is written by a `user/` or `system/` scope",
+            parsed.resource_type
+        ));
+    }
+    None
+}
+
 /// What `scopes` reach for `perm` on `resource_type`, queries evaluated: for
 /// a read and a search of the type. Each scope naming the type (or `*`) with
 /// the permission gives one term; a scope whose query is outside what is
@@ -560,12 +614,13 @@ pub fn through_refusal(user: &AuthUser, registry: &SearchParamRegistry, query: &
 }
 
 /// Whether a request is one a scope's query is evaluated for, by its type
-/// and permission: a read of a resource or of one version of it
-/// (`GET /Type/id`, `GET /Type/id/_history/v`) or a search of a type
-/// (`GET /Type`, `POST /Type/_search`). The middleware and the handlers go by
+/// and permission: a read of a resource, of one version of it or of its
+/// history (`GET /Type/id`, `GET /Type/id/_history/v`,
+/// `GET /Type/id/_history`) or a search of a type (`GET /Type`,
+/// `POST /Type/_search`). The middleware and the handlers go by
 /// [`AuthUser::reach`] there; every other request is let in by
 /// [`AuthUser::grant`], where a scope with a query grants nothing (a write,
-/// an instance's history, `$everything` of a Patient), and what such a
+/// `$everything` of a Patient), and what such a
 /// request finds or brings of other resources is again held to `reach`
 /// (a conditional interaction's match, what comes with a search).
 pub fn evaluates_queries(method: &Method, path: &str) -> bool {
@@ -577,6 +632,8 @@ pub fn evaluates_queries(method: &Method, path: &str) -> bool {
         (&Method::GET | &Method::HEAD, [t, id]) => resource_type(t) && !id.starts_with(['$', '_']),
         // A version of a resource: judged by itself, as the read of one.
         (&Method::GET | &Method::HEAD, [t, id, "_history", _version]) => resource_type(t) && !id.starts_with(['$', '_']),
+        // Its history: each version judged so, the ones outside left out.
+        (&Method::GET | &Method::HEAD, [t, id, "_history"]) => resource_type(t) && !id.starts_with(['$', '_']),
         _ => false,
     }
 }
@@ -636,6 +693,10 @@ pub async fn auth_middleware(
     let path = request.uri().path();
     if path == "/health" || path == "/metadata" || path == "/$apps"
         || path == "/token"
+        || path == "/revoke"
+        || path == "/jwks"
+        || path == "/launch"
+        || path == "/authorize" || path.starts_with("/authorize/")
         || path == "/favicon.svg" || path == "/favicon.ico"
         || path.starts_with("/.well-known/")
         || crate::apps::is_app_path(&state, path)
@@ -1122,13 +1183,26 @@ pub mod credentials {
 
     /// [`verify_password`] off the async worker threads (Argon2 is CPU-bound on
     /// purpose), at most [`MAX_CONCURRENT_VERIFY`] at a time.
-    pub async fn verify_password_async(user: &str, password: &str, hash: &str) -> bool {
+    /// A place among the Argon2 verifications that may run at once: held
+    /// while one runs, by whatever checks a password (a Basic login here, a
+    /// login at the authorization server's page). One bound for all of them,
+    /// since it is one machine's CPU and memory they would exhaust.
+    pub async fn verify_slot() -> Option<tokio::sync::SemaphorePermit<'static>> {
         static SLOTS: OnceLock<tokio::sync::Semaphore> = OnceLock::new();
+        SLOTS.get_or_init(|| tokio::sync::Semaphore::new(MAX_CONCURRENT_VERIFY)).acquire().await.ok()
+    }
+
+    /// How many verifications may run at once.
+    pub const fn verify_slots() -> usize {
+        MAX_CONCURRENT_VERIFY
+    }
+
+    pub async fn verify_password_async(user: &str, password: &str, hash: &str) -> bool {
         let (user, password, hash) = (user.to_string(), password.to_string(), hash.to_string());
         if remembered(&user, &password, &hash) {
             return true;
         }
-        let Ok(_slot) = SLOTS.get_or_init(|| tokio::sync::Semaphore::new(MAX_CONCURRENT_VERIFY)).acquire().await else {
+        let Some(_slot) = verify_slot().await else {
             return false;
         };
         tokio::task::spawn_blocking(move || verify_password(&user, &password, &hash))
@@ -1326,6 +1400,9 @@ fn extract_resource_action(method: &Method, path: &str) -> Option<(String, char)
             | ".well-known"
             | "apps"
             | "$apps"
+            // Token introspection: its caller is let in by the handler, by
+            // the scope `introspect` or an operator's credentials.
+            | "introspect"
     ) {
         return None;
     }
@@ -1399,6 +1476,56 @@ fn ct_eq(a: &str, b: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// The authorization server reads a scope as this file does: what it
+    /// may grant (`sazare_authz::scopes`) is judged on the same reading the
+    /// token is then held to. Every scope made of these parts, well formed
+    /// or not.
+    #[test]
+    fn the_authorization_server_reads_a_scope_as_the_resource_server_does() {
+        let contexts = ["patient", "user", "system", "Patient", "launch", ""];
+        let types = ["*", "Observation", "Condition", "", "observation"];
+        let actions = ["read", "write", "*", "c", "r", "s", "rs", "cruds", "cud", "sr", "rr", "x", "", "Read", "crudsx", "ds"];
+        let queries = ["", "?category=a", "?category=a&status=final", "?", "?a=b?c=d"];
+        let (mut read, mut not) = (0, 0);
+        for context in contexts {
+            for resource_type in types {
+                for action in actions {
+                    for query in queries {
+                        for scope in [
+                            format!("{context}/{resource_type}.{action}{query}"),
+                            format!("{context}/{resource_type}{query}"),
+                            format!("{context}.{action}{query}"),
+                            format!("{context}/{resource_type}.{action}.{action}{query}"),
+                        ] {
+                            let here = super::parse_scope(&scope).map(|s| {
+                                let context = match s.context {
+                                    super::Context::Patient => "patient",
+                                    super::Context::User => "user",
+                                    super::Context::System => "system",
+                                };
+                                (context, s.resource_type, s.perms, s.query)
+                            });
+                            let there = sazare_authz::scopes::parse(&scope).map(|s| {
+                                let context = match s.context {
+                                    sazare_authz::scopes::Context::Patient => "patient",
+                                    sazare_authz::scopes::Context::User => "user",
+                                    sazare_authz::scopes::Context::System => "system",
+                                };
+                                (context, s.resource_type, s.perms, s.query)
+                            });
+                            assert_eq!(here, there, "`{scope}`");
+                            if here.is_some() { read += 1 } else { not += 1 }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(read > 200 && not > 2000, "{read} read, {not} not");
+        for scope in ["openid", "launch/patient", "fhirUser", "offline_access", "patient/Observation.rs ", " patient/Observation.rs"] {
+            assert_eq!(super::parse_scope(scope).is_some(), sazare_authz::scopes::parse(scope).is_some(), "`{scope}`");
+        }
+    }
+
     /// A link followed from another site opens the dashboard's pages (`/`,
     /// `/ui/…` when served, `$browse`), and nothing else: the API answers it
     /// 403 (the integration test checks `/` and `$browse` on a server; `/ui`
@@ -1517,6 +1644,7 @@ mod tests {
             webhook: Arc::new(crate::webhook::WebhookManager::new(Default::default())),
             export_jobs: Arc::new(crate::bulk_export::ExportJobs::new()),
             seen_jti: Default::default(),
+            authorization: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
         })

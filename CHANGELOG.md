@@ -4,6 +4,174 @@ All notable changes to sazare. Versions follow [Semantic Versioning](https://sem
 until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
 **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
+## Unreleased
+
+### Behavior changes
+- **An instance's history shows the versions the token reaches, and leaves the others
+  out.** For a token with `patient/` scopes, `GET /Type/id/_history` of a resource that
+  was ever another patient's (moved from one patient to another, or naming two) was
+  refused whole, a 404, also where the current version and most of the others were the
+  token's patient's. Now each version is judged by itself, as `GET
+  /Type/id/_history/v` already judges it: the versions that were the patient's are the
+  entries and the `total`, and a history with none is the 404 of an id that isn't there.
+  What an entry says (created or updated) is read from all the versions, so a version
+  shown after one left out is still an update. Nothing is shown that a read of each
+  version didn't give. API keys, Basic users and tokens with `user/` or `system/`
+  scopes see every version, as before.
+
+- **Two entries of `auth.smart.backend_clients` with one `client_id` are refused at
+  start.** The first was used for every request of that client, and the second's keys
+  and allowed scopes were never read: a key added in a second entry verified nothing,
+  and a scope added there was never granted, with nothing said. The error names the
+  entry and the id. A configuration written so doesn't start until the two are one
+  entry (UPGRADING).
+
+### Changed
+- `POST /token` without `grant_type` answers its 422 as an OAuth error in JSON
+  (`invalid_request`), where it was the form reader's text.
+
+### Added
+- **An authorization server, begun: a standalone launch by a public app** (SMART App
+  Launch; design/smart-authorization.md, milestone A2). With
+  `auth.smart.authorization.enabled: true`, sazare serves its own login and consent
+  pages at `<issuer>/authorize` and exchanges the code at `/token`
+  (`grant_type=authorization_code`). Off by default: without that line no route of it
+  exists, and nothing changes for a server that doesn't set it. Apps and users are in
+  the configuration file; apps are public (PKCE with S256, required), or sign their
+  token requests (`auth: asymmetric` with `jwks_url` or `jwks`); a patient user
+  grants `patient/` scopes that read their own record, a practitioner user `patient/`
+  scopes for a patient picked at consent and `user/` scopes. With `offline_access` or
+  `online_access` granted, the app gets a refresh token (`grant_type=refresh_token`;
+  milestone A3): used once and replaced at each use, an old one shown again ending the
+  grant; never more than what was granted; `offline_access` for `refresh_token_days`
+  after the consent (30), `online_access` for the login session. The grants are in a
+  new file of the data directory, `authz.sqlite`, which `backup` copies. With `openid` granted, the token response has an
+  `id_token` (RS256; `fhirUser` in it when that scope is granted too), verified with
+  the keys at `<issuer>/jwks`, which `/.well-known/openid-configuration` names
+  (milestone A4); its key is `authz-key.pem` in the data directory, which `backup`
+  copies. A launch from the EHR's side starts at `<issuer>/launch` (milestone A5): a
+  practitioner user picks a patient, an app with a `launch_uri` and an encounter or
+  none, and the app's token says `patient` and `encounter`. Token introspection (RFC 7662) is at
+  `<issuer>/introspect` (milestone A6), for an operator or a token with the scope
+  `introspect`. The well-known document's `scopes_supported` writes out, for an app's
+  scope of every type (`patient/*.rs`), the scope of each type that has a US Core
+  profile. **Not built**: apps with a client secret. STABILITY.md has a
+  section for it: what of it is a promise from 1.0. A start says which users'
+  `fhir_user` is not in the store. A grant is ended by
+  its app (`POST /revoke`, RFC 7009) or by its user (a page of the access they have
+  given, at `<issuer>/authorize/grants`, with a sign-out). `apps.dir` or `SAZARE_UI_DIR` together with it is refused at start
+  (a page under `/apps/` or `/ui/` would share the login page's origin). The pages hold no
+  script; the flow is tested with the user played by HTTP requests, and walked through
+  in Firefox and Chrome by a CI job. See the README, Authorization.
+- **SMART v2 granular scopes, for an instance's history.** A scope with a query
+  (`patient/Observation.rs?category=…|laboratory`) granted nothing there (403); it now
+  reads the history, of the versions its query matched. With this, a scope with a
+  query is evaluated wherever a resource is read or found; it still doesn't write.
+
+## 0.33.3 — 2026-12-17
+
+### Security
+- **A token with `patient/` scopes could put a resource into another patient's
+  record, by a transaction** (0.33.2, and 0.33.0 and earlier; 0.33.1 refused it, by
+  the text that 0.33.2 changed). While a transaction is judged, a reference to a
+  sibling entry's `fullUrl` is read as the resource that entry will be. That was done
+  for every entry with a `fullUrl`, and the transaction itself does it for the entries
+  that write one (`POST`, `PUT`): a `DELETE` entry with the `fullUrl` `Patient/p2`
+  made every `Patient/p2` in the bundle be judged as `Observation/new`, a reference to
+  no patient, and stored as it was written. p1's token wrote an Appointment with p2 as
+  a participant so, and it was in p2's compartment: p2's searches and `$everything`
+  showed it. Nothing of p2's was read or changed by it. One function now says which
+  entries a `fullUrl` stands for, for the judging and for the writing. Found in a
+  review of 0.33.2.
+
+### Fixed
+- **What a primitive carries beside its value (`_status` and the like), for a write
+  with `patient/` scopes.** The R4 definitions were not followed into it: a
+  `valueCanonical` in an extension there was not judged as 0.33.2 says a `canonical`
+  is (no search reads one there, so nothing was found by it), and an Expression's
+  `reference` there, a link, was held to a Reference's forms and refused (403). Both
+  are read as anywhere else.
+
+### Behavior changes
+- **A transaction with `patient/` scopes** (Security, above): 403 where a reference
+  is written as the `fullUrl` of an entry that writes no resource (a `DELETE`, a
+  `GET`) and names another patient. Such an entry's `fullUrl` stands for nothing in a
+  reference, as in the transaction itself; one of a `POST` or `PUT` entry as before
+  (reworded in NEXT; 0.33.3 said "a `DELETE` entry", and a `GET` entry's was the same).
+
+## 0.33.2 — 2026-12-16
+
+### Security
+- **A token with `patient/` scopes could name another patient in a `canonical`, and
+  by a base with `_history` in it** (two more ways, after 0.33.1's; every version
+  through 0.33.1). (1) Ten types of the patient compartment have an element of type
+  `canonical` that a search parameter of type reference reads
+  (QuestionnaireResponse.questionnaire, MeasureReport.measure, and
+  `instantiatesCanonical` of CarePlan, Communication, DeviceRequest,
+  FamilyMemberHistory, NutritionOrder, Procedure, RequestGroup and ServiceRequest). It
+  is a string of its own, not a Reference, and the write check looked at References:
+  p1's token wrote a QuestionnaireResponse with `questionnaire: "Patient/p2"`, and
+  `QuestionnaireResponse?questionnaire=Patient/p2` found it. A `canonical` is judged
+  now as a reference is, wherever the R4 definitions say an element is one. (2)
+  `https://x/Patient/p2/_history/Practitioner/b` was taken for `Practitioner/b`, and
+  the search index, cutting a version off at the first `/_history/`, kept `p2` as the
+  id a search without a type finds (`performer=p2`, as it finds a Practitioner of that
+  id). A base with a `_history` step is none of a reference's forms now. As in 0.33.1,
+  nothing of the other patient's was read or changed. Found in a review of 0.33.1.
+
+### Fixed
+- **A transaction with `patient/` scopes whose entries name each other was refused,
+  in 0.33.1 alone.** An entry created in the bundle (`POST`) has no id while the
+  bundle is judged, and what stood for it in a sibling's `urn:uuid:` reference was a
+  text that is none of a reference's forms, which 0.33.1 began to refuse: a
+  DiagnosticReport naming the Observation posted beside it answered 403 ("resource is
+  not in the patient compartment"). It is written again. A Patient created in the
+  bundle is still one such a token may not name. Entries naming a `PUT` entry, and
+  bundles of other tokens, were not affected.
+
+### Behavior changes
+- **A write with `patient/` scopes** (Security, above): 403 for a resource with a
+  `canonical` that names a Patient other than the token's, or one written so that it
+  can't be told which (`Patient/<id>|1`); and for a reference by an absolute URL whose
+  base has a `_history` step. A `canonical` to anything else (a Questionnaire, a
+  PlanDefinition, with or without `|version`) is written as before.
+
+## 0.33.1 — 2026-12-16
+
+### Security
+- **A token with `patient/` scopes could still write a resource that names another
+  patient, by writing the reference with something after the id** (every version
+  through 0.33.0: 0.32.10 and 0.33.0 closed the other ways and left this one).
+  `Patient/p2/x`, `Patient/p2/`, `Patient/p2/_history` and
+  `Patient/p2/$everything` in an element outside the ones
+  the compartment is read from (Observation.performer, say) were not counted as a
+  reference to a Patient: the check read a reference's last two steps, and the search
+  index its first two, as `Patient/p2`. So p1's token created an Observation that a
+  clinician's search `Observation?performer=Patient/p2` found. (Written ` Patient/p2`,
+  `Patient//p2`, `patient/p2` or `p2` alone, it was found by `performer=p2` only, as a
+  Practitioner of that id is.) Nothing of p2's was read or changed by it; what was
+  written is in p1's compartment and shows in p2's record to who searches by that
+  element. **Now a reference is read one way** (`sazare_core::reference::written`):
+  `Type/id` with an R4 type, with or without a base before it and
+  `/_history/<version>` after it, `#id`, `urn:uuid:<uuid>` or `urn:oid:<oid>`, to the
+  letter. A write with `patient/` scopes whose resource holds a reference of any other
+  form is refused, a 403 that says which: there is nothing left to read two ways. To
+  look for what was written so before the upgrade, search the reference parameters of
+  the types such tokens write for the other patient (`Observation?performer=Patient/<id>`)
+  and compare `subject`; the audit log has each such create under the token's client.
+  Found in a review of 0.33.0.
+
+### Behavior changes
+- **A write with `patient/` scopes takes references in R4's forms only** (Security,
+  above): 403 for a resource with a reference that is not `Type/id` (an R4 type; a base
+  and `/_history/<version>` allowed), `#id`, `urn:uuid:` or `urn:oid:`. Beside the
+  forms that named another patient, that refuses a link to something that is no FHIR
+  resource, written into a Reference (`http://www.optdocs.com/prescription/12345`: 8
+  of the 1,882 references in the R4 examples of the compartment's types are such).
+  Three elements named `reference` are a `uri` of their own by R4 and take any link
+  (DetectedIssue.reference, Immunization.education.reference, Expression.reference).
+  API keys, Basic users and tokens with `user/` or `system/` scopes write as before.
+
 ## 0.33.0 — 2026-12-15
 
 ### Security

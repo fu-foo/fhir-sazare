@@ -79,6 +79,7 @@ async fn start_with(clients: &[(&str, String, &[&str])], started: u64, settings:
         webhook: Arc::new(sazare_server::webhook::WebhookManager::new(Default::default())),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
         seen_jti: sazare_server::smart::SeenAssertions::started_at(started),
+        authorization: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });
@@ -312,7 +313,7 @@ async fn what_the_token_endpoint_refuses_it_refuses_as_oauth_says() {
 /// token endpoint, `exp` there and not past. Each refused case differs from
 /// the accepted one in that alone.
 ///
-/// requirement: client-confidential-asymmetric-335, client-confidential-asymmetric-337
+/// requirement: client-confidential-asymmetric-335, client-confidential-asymmetric-337, backend-services-249
 #[tokio::test]
 async fn a_client_assertion_is_taken_only_as_rfc_7523_says() {
     let (base, _dir) = start(&[
@@ -684,4 +685,185 @@ async fn discovery_says_how_an_asymmetric_client_authenticates() {
     // an assertion for it gets a token (the tests above, all with this `aud`).
     let (code, body) = token_for(&base, &rs384(&claims("app")), "system/Patient.read").await;
     assert_eq!(code, 200, "{body}");
+}
+
+/// `/.well-known/smart-configuration` is served where SMART says, at the
+/// base URL, as `application/json`, whatever the request says it accepts: a
+/// FHIR client asking for `application/fhir+json` gets the same document.
+///
+/// requirement: conformance-372, conformance-374, conformance-377, conformance-380
+#[tokio::test]
+async fn the_well_known_document_is_json_whatever_is_accepted() {
+    let (base, _dir) = start_one(&["system/Patient.read"]).await;
+    let c = reqwest::Client::new();
+    let mut first: Option<Value> = None;
+    for accept in [None, Some("application/json"), Some("application/fhir+json"), Some("application/fhir+xml"), Some("text/html"),
+        Some("application/xml;q=0.9, text/plain"), Some("not a media type")] {
+        let mut req = c.get(format!("{base}/.well-known/smart-configuration"));
+        if let Some(accept) = accept {
+            req = req.header("accept", accept);
+        }
+        let resp = req.send().await.unwrap();
+        assert_eq!(resp.status(), 200, "Accept: {accept:?}");
+        let content_type = resp.headers()["content-type"].to_str().unwrap().to_string();
+        let media_type = content_type.split(';').next().unwrap().trim().to_string();
+        assert_eq!(media_type, "application/json", "Accept: {accept:?}");
+        let document: Value = resp.json().await.unwrap_or_else(|e| panic!("Accept: {accept:?}: not JSON: {e}"));
+        assert!(document.is_object(), "Accept: {accept:?}: {document}");
+        // One document, not one for each Accept.
+        assert_eq!(first.get_or_insert_with(|| document.clone()), &document, "Accept: {accept:?}");
+    }
+}
+
+/// What the document must hold and today's server has to say: the token
+/// endpoint, the grant types taken there, and the capabilities, each
+/// capability one this server has; and every URL in it is absolute.
+/// (`authorization_endpoint` and `code_challenge_methods_supported` are of
+/// the authorization flow: their rows are milestone A2's.)
+///
+/// requirement: conformance-378, conformance-384, conformance-385, conformance-393, us-core-scopes-167
+#[tokio::test]
+async fn the_well_known_document_names_the_token_endpoint_the_grants_and_the_capabilities() {
+    let (base, _dir) = start_one(&["system/Patient.read"]).await;
+    let document: Value = reqwest::get(format!("{base}/.well-known/smart-configuration")).await.unwrap().json().await.unwrap();
+    let strings = |key: &str| -> Vec<String> {
+        let list = document[key].as_array().unwrap_or_else(|| panic!("{key} is not an array: {document}"));
+        list.iter().map(|v| v.as_str().unwrap_or_else(|| panic!("{key} holds {v}: a string is asked")).to_string()).collect()
+    };
+    assert_eq!(document["token_endpoint"], TOKEN_ENDPOINT);
+    // Backend Services is what this server has: `client_credentials`, and
+    // not `authorization_code`, which is said "when SMART App Launch is
+    // supported".
+    assert_eq!(strings("grant_types_supported"), ["client_credentials"]);
+    // The capabilities listed are the ones this server has, and all of them:
+    // asymmetric client authentication (the tests above), and scopes of
+    // SMART v1 and v2, granular ones too (token_kinds_test.rs,
+    // granular_scopes_test.rs). None of a launch, of a public or a symmetric
+    // client, of OpenID Connect or of a refresh token.
+    assert_eq!(strings("capabilities"), ["client-confidential-asymmetric", "permission-v1", "permission-v2"]);
+    // Every URL: a value under a key that names an endpoint or a URI, and any
+    // other string value that reads as one.
+    let mut urls = 0;
+    for (key, value) in document.as_object().unwrap() {
+        let Some(text) = value.as_str() else { continue };
+        if key.ends_with("_endpoint") || key.ends_with("_uri") || key == "issuer" || text.contains("://") {
+            let url = reqwest::Url::parse(text).unwrap_or_else(|e| panic!("{key}: {text} is not an absolute URL: {e}"));
+            assert!(matches!(url.scheme(), "http" | "https") && url.host().is_some(), "{key}: {text}");
+            urls += 1;
+        }
+    }
+    assert!(urls >= 1, "no URL looked at: {document}");
+}
+
+/// A client is known to the server before it asks: registered with its
+/// `client_id`, its keys and what it may be granted (in the configuration
+/// file, read at start). One that isn't registered gets no token, though its
+/// assertion is well made and signed with a key the server knows of another
+/// client; and a registration without a `client_id`, or a second one with
+/// the same, is not taken.
+///
+/// requirement: backend-services-240, client-confidential-asymmetric-316
+#[tokio::test]
+async fn a_client_is_registered_with_its_client_id_before_it_asks() {
+    let (base, _dir) = start_one(&["system/Patient.read"]).await;
+    // Control: the registered client gets its token.
+    let (code, body) = token_for(&base, &rs384(&claims("app")), "system/Patient.read").await;
+    assert_eq!(code, 200, "{body}");
+    // The same key and a well-made assertion, of a client nobody registered.
+    let (code, body) = token_for(&base, &rs384(&claims("stranger")), "system/Patient.read").await;
+    assert!(code == 400 || code == 401, "{code} {body}");
+    assert_eq!(body["error"], "invalid_client", "{body}");
+    assert!(body.get("access_token").is_none(), "{body}");
+    // A registration names its client: without a `client_id`, or with an
+    // empty one, the configuration is refused.
+    let registered = |clients: &[&str]| {
+        let mut yaml = format!(
+            "auth:\n  enabled: true\n  jwt:\n    issuer: \"{ISSUER}\"\n    audience: \"{AUDIENCE}\"\n    secret: \"{SECRET}\"\n  \
+             smart:\n    token_endpoint: \"{TOKEN_ENDPOINT}\"\n    backend_clients:\n"
+        );
+        for client_id in clients {
+            yaml += &format!("      - {}\n        allowed_scopes: [\"system/Patient.read\"]\n{client_id}", inline(RS384_JWK));
+        }
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("config.yaml");
+        std::fs::write(&file, yaml).unwrap();
+        ServerConfig::load(Some(file.to_str().unwrap())).map(|_| ()).map_err(|e| e.to_string())
+    };
+    assert_eq!(registered(&["        client_id: \"app\"\n"]), Ok(()), "control: a registration with its client_id");
+    for unnamed in ["", "        client_id: \"\"\n", "        client_id:\n"] {
+        let e = registered(&[unnamed]).unwrap_err();
+        assert!(e.contains("client_id"), "{unnamed:?}: {e}");
+    }
+    // And a `client_id` names one registration: a second entry with it (whose
+    // keys and scopes would never be read) is refused, by its place and id.
+    let app = "        client_id: \"app\"\n";
+    assert_eq!(registered(&[app, "        client_id: \"other\"\n"]), Ok(()), "control: two clients");
+    let e = registered(&[app, "        client_id: \"other\"\n", app]).unwrap_err();
+    assert!(e.contains("auth.smart.backend_clients[2] is a second registration of client_id `app`"), "{e}");
+}
+
+/// A system-level scope reaches the data the client is authorized for with
+/// no user in the loop: every patient's resources of the scope's type, no
+/// patient or user in the token response, and nothing of another type.
+///
+/// requirement: scopes-and-launch-context-142, us-core-scopes-121
+#[tokio::test]
+async fn a_system_scope_reaches_every_patient_s_data_of_its_type_with_no_user() {
+    let (base, _dir) = start_one(&["system/Observation.rs"]).await;
+    let operator = access_token("system/*.cruds", now() + 300, AUDIENCE);
+    for (path, body) in [
+        ("/Patient/a", json!({"resourceType": "Patient", "id": "a"})),
+        ("/Patient/b", json!({"resourceType": "Patient", "id": "b"})),
+        ("/Observation/of-a", json!({"resourceType": "Observation", "id": "of-a", "status": "final",
+            "code": {"text": "weight"}, "subject": {"reference": "Patient/a"}})),
+        ("/Observation/of-b", json!({"resourceType": "Observation", "id": "of-b", "status": "final",
+            "code": {"text": "weight"}, "subject": {"reference": "Patient/b"}})),
+    ] {
+        assert_eq!(status(&base, reqwest::Method::PUT, path, &operator, Some(body)).await, 201, "{path}");
+    }
+    let (code, body) = token_for(&base, &rs384(&claims("app")), "system/Observation.rs").await;
+    assert_eq!((code, &body["scope"]), (200, &json!("system/Observation.rs")), "{body}");
+    // Nobody logged in and nobody was picked: the response names no patient
+    // and no user.
+    for key in ["patient", "encounter", "fhirUser", "id_token", "need_patient_banner"] {
+        assert!(body.get(key).is_none(), "{key}: {body}");
+    }
+    let token = body["access_token"].as_str().unwrap();
+    for path in ["/Observation/of-a", "/Observation/of-b"] {
+        assert_eq!(status(&base, reqwest::Method::GET, path, token, None).await, 200, "{path}");
+    }
+    let found: Value = reqwest::Client::new().get(format!("{base}/Observation")).bearer_auth(token).send().await.unwrap().json().await.unwrap();
+    let mut ids: Vec<&str> = found["entry"].as_array().unwrap().iter().map(|e| e["resource"]["id"].as_str().unwrap()).collect();
+    ids.sort_unstable();
+    assert_eq!((ids, &found["total"]), (vec!["of-a", "of-b"], &json!(2)), "{found}");
+    // The type it is authorized for, and no other.
+    assert_eq!(status(&base, reqwest::Method::GET, "/Patient/a", token, None).await, 403);
+}
+
+/// A server that lists `client-confidential-asymmetric` takes such a client,
+/// with either algorithm SMART has a server support; and one that takes
+/// Backend Services (`client_credentials`) lists the capability.
+///
+/// requirement: conformance-357, us-core-scopes-120, us-core-scopes-122
+#[tokio::test]
+async fn a_server_listing_the_asymmetric_capability_takes_such_a_client() {
+    let (base, _dir) = start(&[
+        ("app", inline(RS384_JWK), &["system/Patient.read"]),
+        ("ec-app", inline(ES384_JWK), &["system/Patient.read"]),
+    ])
+    .await;
+    let document: Value = reqwest::get(format!("{base}/.well-known/smart-configuration")).await.unwrap().json().await.unwrap();
+    let has = |key: &str, value: &str| document[key].as_array().is_some_and(|list| list.iter().any(|v| v == value));
+    assert!(has("grant_types_supported", "client_credentials"), "{document}");
+    assert!(has("capabilities", "client-confidential-asymmetric"), "{document}");
+    for (client, assertion) in [("app", rs384(&claims("app"))), ("ec-app", es384(&claims("ec-app"), ES384_PEM))] {
+        let (code, body) = token_for(&base, &assertion, "system/Patient.read").await;
+        assert_eq!(code, 200, "{client}: {body}");
+        let token = body["access_token"].as_str().unwrap();
+        assert_eq!(status(&base, reqwest::Method::GET, "/Patient", token, None).await, 200, "{client}");
+    }
+    // And a client that doesn't authenticate so gets nothing: no assertion.
+    let (code, body, _) = ask(&base, &[("grant_type", "client_credentials"), ("scope", "system/Patient.read")]).await;
+    assert!(code == 400 || code == 401, "{code} {body}");
+    assert!(body.get("access_token").is_none(), "{body}");
 }

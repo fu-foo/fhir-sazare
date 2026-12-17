@@ -27,6 +27,48 @@ auth:
   #   - username: "admin"
   #     password_hash: "$argon2id$..."
 
+  # SMART App Launch: sazare's own login and consent pages, for apps that ask
+  # a person for access (README, Authorization). Needs jwt.issuer (the URL
+  # this server is reached at), jwt.audience (its FHIR base URL) and
+  # jwt.secret; not together with apps.dir.
+  # jwt:
+  #   issuer: "https://fhir.example"
+  #   audience: "https://fhir.example"
+  #   secret: "<at least 32 bytes: openssl rand -base64 32>"
+  # smart:
+  #   authorization:
+  #     enabled: true          # the one line that opens the pages
+  #     apps:
+  #       - client_id: "growth-chart"
+  #         name: "Growth Chart"                        # shown at consent
+  #         redirect_uris: ["https://apps.example/growth/callback"]
+  #         # To open the app for a patient from <issuer>/launch (an EHR
+  #         # launch); list the scope `launch` with it.
+  #         # launch_uri: "https://apps.example/growth/launch"
+  #         # (The scope `introspect`, listed for an app or a backend client,
+  #         # lets its token ask <issuer>/introspect about a token.)
+  #         # A listed scope covers narrower ones (patient/Observation.rs,
+  #         # or that with a ?query).
+  #         # offline_access (or online_access): the app may be given a
+  #         # refresh token. openid: an id_token that says who signed in;
+  #         # fhirUser with it: the user's FHIR resource named there.
+  #         allowed_scopes: ["launch/patient", "patient/*.rs", "offline_access", "openid", "fhirUser"]
+  #         # An app that can keep a private key signs its token requests:
+  #         # auth: asymmetric, and its public keys (jwks_url, or jwks inline).
+  #         # auth: asymmetric
+  #         # jwks_url: "https://apps.example/growth/jwks.json"
+  #     users:
+  #       # The hash: sazare-server auth hash-password <username>
+  #       - username: "drsmith"
+  #         password_hash: "$argon2id$..."
+  #         fhir_user: "Practitioner/smith"   # grants patient/ and user/ scopes
+  #       - username: "amy"
+  #         password_hash: "$argon2id$..."
+  #         fhir_user: "Patient/amy"          # grants patient/ scopes to read their own record
+  #     # Days after its consent that a grant with offline_access ends
+  #     # (1 to 365; a refresh doesn't move the end).
+  #     refresh_token_days: 30
+
 storage:
   # Relative paths in this file are relative to the file itself.
   data_dir: "data"

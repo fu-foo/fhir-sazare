@@ -1,6 +1,6 @@
 //! Transaction Bundle processing (all-or-nothing)
 
-use super::{resolve_references, BundleEntry};
+use super::{named_by_its_full_url, resolve_references, BundleEntry};
 use crate::audit::{self, AuditContext};
 use crate::{conditional_create_check, ConditionalResult, AppState};
 
@@ -105,7 +105,9 @@ pub(super) async fn process_transaction(
                                 .and_then(|v| v.as_str())
                                 .unwrap_or("")
                                 .to_string();
-                            if let Some(ref full_url) = entry.full_url {
+                            if let Some(ref full_url) = entry.full_url
+                                && named_by_its_full_url(entry)
+                            {
                                 ref_map.insert(
                                     full_url.clone(),
                                     format!("{}/{}", entry.resource_type, existing_id),
@@ -145,7 +147,9 @@ pub(super) async fn process_transaction(
                 }
 
                 let new_id = uuid::Uuid::new_v4().to_string();
-                if let Some(ref full_url) = entry.full_url {
+                if let Some(ref full_url) = entry.full_url
+                    && named_by_its_full_url(entry)
+                {
                     ref_map.insert(
                         full_url.clone(),
                         format!("{}/{}", entry.resource_type, new_id),
@@ -158,7 +162,7 @@ pub(super) async fn process_transaction(
                     // A PUT entry may be referenced by sibling entries via its
                     // urn:uuid fullUrl — register it so those references resolve
                     // (previously only POST entries were added to the map).
-                    if entry.method == "PUT"
+                    if named_by_its_full_url(entry)
                         && let Some(ref full_url) = entry.full_url
                     {
                         ref_map.insert(

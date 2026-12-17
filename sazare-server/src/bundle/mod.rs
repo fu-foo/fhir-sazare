@@ -301,15 +301,31 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEnt
     // A body's urn:uuid references to sibling entries, resolved as a
     // transaction will (a batch stores them as they are): a PUT entry is its
     // Type/id; a POST entry gets a new id (so it is nobody's compartment yet).
+    // What stands for that id is a reference of R4's form, as the one stored
+    // will be (`Observation/new`: the check reads no id but a Patient's);
+    // for a Patient it is none (`Patient/(new)`), so a Patient made in the
+    // bundle is one the check can't tell, and no patient token names it.
     let refs: HashMap<String, String> = entries
         .iter()
         .filter(|_| transaction)
         .filter_map(|e| {
             let full = e.full_url.clone()?;
             let rt = e.resource_type.clone();
+            // The entries a transaction resolves references to, and no
+            // other (`named_by_its_full_url`): a DELETE's or a GET's
+            // fullUrl stood for `Type/new` here and for nothing when the
+            // transaction was written, so `Patient/b` written as a
+            // DELETE entry's fullUrl was judged as that and stored as it
+            // was.
+            if !named_by_its_full_url(e) {
+                return None;
+            }
             match (e.method.as_str(), &e.id) {
                 ("PUT", Some(id)) => Some((full, format!("{rt}/{id}"))),
-                _ => Some((full, format!("{rt}/(new)"))),
+                _ => {
+                    let rt = rt.split('?').next().unwrap_or("");
+                    Some((full, if rt == "Patient" { "Patient/(new)".to_string() } else { format!("{rt}/new") }))
+                }
             }
         })
         .collect();
@@ -398,6 +414,18 @@ fn authorize_entries(state: &AppState, user: &AuthUser, entries: &mut [BundleEnt
 }
 
 /// Recursively resolve urn:uuid references in a JSON value.
+/// Whether a transaction resolves references to this entry by its
+/// `fullUrl`: one that creates (POST) or writes a resource it names (PUT
+/// with an id). The one answer for the transaction and for what judges it
+/// beforehand (`authorize_entries`).
+pub(crate) fn named_by_its_full_url(entry: &BundleEntry) -> bool {
+    match entry.method.as_str() {
+        "POST" => true,
+        "PUT" => entry.id.is_some(),
+        _ => false,
+    }
+}
+
 pub(crate) fn resolve_references(value: &mut Value, ref_map: &HashMap<String, String>) {
     match value {
         Value::Object(map) => {

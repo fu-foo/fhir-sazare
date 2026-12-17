@@ -46,6 +46,7 @@ async fn start_test_server_with_state() -> (String, TempDir, Arc<AppState>) {
         webhook: Arc::new(sazare_server::webhook::WebhookManager::new(Default::default())),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
         seen_jti: Default::default(),
+        authorization: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });
@@ -125,6 +126,7 @@ async fn test_webhook_task_completed_fires() {
         webhook,
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
         seen_jti: Default::default(),
+        authorization: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });
@@ -443,6 +445,7 @@ async fn test_smart_backend_services_token_flow() {
             jwks: Some(serde_json::from_str(SMART_TEST_JWKS).unwrap()),
             allowed_scopes: vec!["system/*.read".to_string()],
         }],
+        authorization: None,
     });
 
     let state = Arc::new(AppState {
@@ -466,6 +469,7 @@ async fn test_smart_backend_services_token_flow() {
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
         // Started long ago: no assertion below could be from before.
         seen_jti: sazare_server::smart::SeenAssertions::started_at(0),
+        authorization: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });

@@ -233,7 +233,7 @@ pub async fn smart_configuration(State(state): State<Arc<AppState>>) -> axum::re
         );
         return (axum::http::StatusCode::NOT_FOUND, Json(outcome)).into_response();
     };
-    let mut scopes: Vec<&str> = smart.backend_clients.iter().flat_map(|c| c.allowed_scopes.iter().map(String::as_str)).collect();
+    let mut scopes: Vec<String> = smart.backend_clients.iter().flat_map(|c| c.allowed_scopes.iter().cloned()).collect();
     scopes.sort_unstable();
     scopes.dedup();
     let algorithms: Vec<String> = crate::smart::assertion_algorithms().iter().map(|a| format!("{a:?}")).collect();
@@ -250,12 +250,86 @@ pub async fn smart_configuration(State(state): State<Arc<AppState>>) -> axum::re
         // (`auth::scope_reach`; `granular_scopes_test.rs`).
         "capabilities": ["client-confidential-asymmetric", "permission-v1", "permission-v2"],
     });
+    // The authorization server, when it is on: where a user is sent, the
+    // grant its codes are exchanged by, PKCE as it is required of every app
+    // (S256, never plain), and what a launch can be today: standalone, by a
+    // public app, with a patient chosen at consent, and a refresh token
+    // (`offline_access`, `online_access`), and OpenID Connect: an
+    // `id_token` for `openid`, with `issuer` and `jwks_uri` here, which
+    // `sso-openid-connect` requires; and a launch from the EHR's side, made
+    // at the launch page for a patient and perhaps an encounter.
+    if let (Some(settings), Some(endpoint)) = (crate::authorization::settings(config), crate::authorization::authorization_endpoint(config)) {
+        body["authorization_endpoint"] = json!(endpoint);
+        body["grant_types_supported"] = json!(["authorization_code", "client_credentials", "refresh_token"]);
+        if let (Some(issuer), Some(jwks_uri)) = (config.auth.jwt.as_ref().and_then(|j| j.issuer.as_deref()), crate::authorization::jwks_uri(config)) {
+            body["issuer"] = json!(issuer);
+            body["jwks_uri"] = json!(jwks_uri);
+        }
+        // Where an app gives its refresh token up (RFC 7009), beside the
+        // token endpoint.
+        // Beside the authorization endpoint, at the issuer (wherever
+        // `auth.smart.token_endpoint` says the token endpoint is reached):
+        // where an app gives its refresh token up (RFC 7009), and token
+        // introspection (RFC 7662), which US Core asks to be said here.
+        if let Some(base) = endpoint.strip_suffix("/authorize") {
+            body["revocation_endpoint"] = json!(format!("{base}/revoke"));
+            body["introspection_endpoint"] = json!(format!("{base}/introspect"));
+        }
+        body["code_challenge_methods_supported"] = json!(["S256"]);
+        body["token_endpoint_auth_methods_supported"] = json!(["private_key_jwt", "none"]);
+        body["capabilities"] = json!([
+            "launch-ehr", "launch-standalone", "client-public", "client-confidential-asymmetric", "sso-openid-connect",
+            "context-ehr-patient", "context-ehr-encounter", "context-standalone-patient",
+            "permission-patient", "permission-user", "permission-offline", "permission-online", "permission-v1", "permission-v2",
+            "authorize-post"
+        ]);
+        // What an app may be granted: its list as written, less what isn't
+        // granted. A listed scope covers narrower ones, so one for every
+        // type (`patient/*.rs`) is also, written out, the scope of each type
+        // that has a US Core profile here: US Core asks a server to list the
+        // scopes it requires for the profiles the server supports, and an
+        // app looking for `patient/Observation.rs` finds it. (A backend
+        // client's list is as written: it is compared as whole strings, and
+        // `system/*.rs` there doesn't grant `system/Observation.rs`.)
+        for scope in settings.apps.iter().flat_map(|a| a.allowed_scopes.iter()) {
+            let parsed = sazare_authz::scopes::parse(scope);
+            if parsed.is_none() && !sazare_authz::scopes::OTHER_SCOPES.contains(&scope.as_str()) {
+                continue;
+            }
+            let mut said = vec![scope.clone()];
+            if parsed.is_some_and(|p| p.resource_type == "*") {
+                said.extend(us_core_types().iter().map(|kind| scope.replacen("/*.", &format!("/{kind}."), 1)));
+            }
+            for scope in said {
+                if !scopes.contains(&scope) {
+                    scopes.push(scope);
+                }
+            }
+        }
+        scopes.sort_unstable();
+    }
     // No clients: no scope is granted, and an empty list would say none is
     // supported; the field is left out (it is RECOMMENDED).
     if !scopes.is_empty() {
         body["scopes_supported"] = json!(scopes);
     }
     Json(body).into_response()
+}
+
+/// The resource types the built-in US Core profiles are of (the profiles
+/// generated from the US Core package: `sazare-core/profiles/generate.py`),
+/// in order, each once.
+fn us_core_types() -> &'static [String] {
+    static TYPES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+        let mut types: Vec<String> = sazare_core::profile_loader::ProfileLoader::get_embedded_us_core_profiles()
+            .iter()
+            .filter_map(|profile| profile.get("type").and_then(|t| t.as_str()).map(str::to_string))
+            .collect();
+        types.sort_unstable();
+        types.dedup();
+        types
+    });
+    &TYPES
 }
 
 /// Generate search parameter metadata from the registry

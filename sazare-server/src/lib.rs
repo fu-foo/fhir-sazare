@@ -27,6 +27,7 @@ pub mod demo;
 pub mod handlers;
 pub mod index_generation;
 pub mod metrics;
+pub mod authorization;
 pub mod smart;
 pub mod subscription;
 pub mod test_hooks;
@@ -88,6 +89,8 @@ pub struct AppState {
     /// The client assertions `/token` has taken, each for one use: see
     /// [`smart::SeenAssertions`].
     pub seen_jti: smart::SeenAssertions,
+    /// The authorization server's sessions, logins and codes (in memory).
+    pub authorization: authorization::Authorization,
     /// One write at a time per resource (update, patch): see [`ResourceLocks`].
     pub resource_locks: ResourceLocks,
     /// Resources the index couldn't be brought to what the store holds: see
@@ -653,6 +656,17 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         // SMART on FHIR configuration
         .route("/.well-known/smart-configuration", get(handlers::metadata::smart_configuration))
         .route("/token", post(smart::token))
+        .route("/authorize", get(authorization::authorize).post(authorization::authorize))
+        .route("/authorize/login", post(authorization::login))
+        .route("/authorize/consent", post(authorization::consent))
+        .route("/authorize/style.css", get(authorization::style))
+        .route("/authorize/grants", get(authorization::grants_page).post(authorization::end_grant))
+        .route("/authorize/logout", post(authorization::logout))
+        .route("/revoke", post(authorization::revoke))
+        .route("/introspect", post(authorization::introspect))
+        .route("/jwks", get(authorization::jwks))
+        .route("/launch", get(authorization::launch_page).post(authorization::launch))
+        .route("/.well-known/openid-configuration", get(authorization::openid_configuration))
         .route("/ws", get(websocket::ws_handler))
         // Operations (must be before /{resource_type}/{id} to avoid matching as {id})
         .route("/{resource_type}/$validate", post(handlers::validate::validate))
@@ -942,7 +956,7 @@ async fn prefer_return(req: axum::extract::Request, next: axum::middleware::Next
 }
 
 /// Endpoints that aren't FHIR (they keep their own content types).
-const NOT_FHIR: [&str; 11] = [
+const NOT_FHIR: [&str; 16] = [
     "/health",
     "/favicon.svg",
     "/favicon.ico",
@@ -952,6 +966,11 @@ const NOT_FHIR: [&str; 11] = [
     "/$export-status/",
     "/.well-known/",
     "/token",
+    "/revoke",
+    "/introspect",
+    "/jwks",
+    "/launch",
+    "/authorize",
     "/ui/",
     "/apps/",
 ];
@@ -1051,7 +1070,7 @@ async fn json_only(req: axum::extract::Request, next: axum::middleware::Next) ->
 /// type was stored, and searched as if it existed, with every search empty.
 async fn known_resource_type(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
     // The server's own top-level paths; anything else first is a type.
-    const ROUTES: [&str; 10] = ["", "health", "metrics", "metadata", "token", "ws", "ui", "apps", "favicon.ico", "favicon.svg"];
+    const ROUTES: [&str; 15] = ["", "health", "metrics", "metadata", "token", "revoke", "introspect", "jwks", "launch", "authorize", "ws", "ui", "apps", "favicon.ico", "favicon.svg"];
     let mut segments = req.uri().path().trim_start_matches('/').split('/');
     let first = segments.next().unwrap_or("");
     let not_found = |msg: String| {

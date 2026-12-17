@@ -48,6 +48,54 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
+### Unreleased
+
+- **Nothing on disk changes from 0.33.3** for a server without the authorization
+  server (`auth.smart.authorization`), which is off unless its `enabled` line is
+  written: a configuration without it starts and answers as before. **With it on, a
+  new file appears in the data directory: `authz.sqlite`** (the grants that have a
+  refresh token; made at the first start with it on, for its owner alone).
+  Beside it, **`authz-key.pem`**: the RSA key `id_token`s are signed with, made at
+  the same start, for its owner alone. `sazare-server backup` copies both when they
+  are there (a backup with the key in it is a secret, as the data directory is), and
+  a restore puts them back with the other two. Going back to a version without it, the file is simply not read; it
+  can be deleted, and every refresh token ends with it.
+- **config.yaml: what may stop sazare from starting.** Two entries of
+  `auth.smart.backend_clients` with the same `client_id`. Only the first was ever
+  used: before upgrading, put the keys and scopes meant for that client in one entry
+  (a key set holds several keys), or give the second a `client_id` of its own.
+  `sazare-server check` on the new version says which entry.
+- **An instance's history, for a token with `patient/` scopes**, shows the versions that
+  were the token's patient's and leaves the others out, where a history with any
+  version outside was refused whole (404). A client that took the 404 to mean "not
+  mine" now gets the versions that are. A token's scope with a query
+  (`?category=…`) now reads a history too, of the versions its query matched (it was a
+  403).
+
+### To 0.33.3
+
+- **Nothing on disk changes from 0.33.2.**
+- **Clients with `patient/` scopes**: a transaction that names another patient by
+  the `fullUrl` of a `DELETE` entry is a 403 (CHANGELOG, Security).
+
+### To 0.33.2
+
+- **Nothing on disk changes from 0.33.1.**
+- **Clients with `patient/` scopes**: a `canonical` (`questionnaire`,
+  `instantiatesCanonical`, `measure`) that names a Patient other than the token's is a
+  403 (CHANGELOG, Security); a transaction whose entries name each other, refused by
+  0.33.1, is written again.
+
+### To 0.33.1
+
+- **Nothing on disk changes from 0.33.0.**
+- **Clients with `patient/` scopes: references in R4's forms only.** A write whose
+  resource holds a reference that is not `Type/id` (with or without a base and
+  `/_history/<version>`), `#id`, `urn:uuid:` or `urn:oid:` is a 403 now (CHANGELOG,
+  Security): one written `Patient/<id>/…` named another patient to a search. A client
+  that wrote a link to a document or to another system's record into a Reference
+  writes it where a link belongs (an `Attachment.url`, an `identifier`).
+
 ### To 0.33.0
 
 - **`resources.sqlite` is unchanged from 0.32.10; the search index is rebuilt once**

@@ -13,7 +13,14 @@ axum = "0.8"
 base64 = "0.22"
 jsonwebtoken = "9"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+argon2 = { version = "0.5", features = ["std", "rand"] }
+sha2 = "0.10"
 url = "2.5"
+rusqlite = { version = "0.43", features = ["bundled"] }
+# RSA key generation for the id_token key: rustls brings this crate already
+# (no `rsa` crate, which has carried a timing advisory). Without its default
+# features, so nothing new comes into the tree with it.
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "alloc"] }
 
 [dev-dependencies]
 tokio.workspace = true

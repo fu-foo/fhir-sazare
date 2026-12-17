@@ -175,6 +175,7 @@ async fn state_with(key: &str) -> (Arc<AppState>, TempDir) {
         webhook: Arc::new(sazare_server::webhook::WebhookManager::new(Default::default())),
         export_jobs: Arc::new(sazare_server::bulk_export::ExportJobs::new()),
         seen_jti: Default::default(),
+        authorization: Default::default(),
         resource_locks: Default::default(),
         unindexed: Default::default(),
     });
@@ -457,8 +458,14 @@ async fn where_a_granular_scope_grants_nothing_the_refusal_says_why() {
     let (s, body) = get(&base, "/Observation/o-p1", &token).await;
     assert_eq!(s, 404, "{body}");
     assert!(!says(&body).contains("category"), "{body}");
-    // Its history: the scope grants nothing there, and the 403 says so.
+    // Its history is read as it is: no version of it a laboratory result.
     let (s, body) = get(&base, "/Observation/o-p1/_history", &token).await;
+    assert_eq!(s, 404, "{body}");
+    assert!(!says(&body).contains("category"), "{body}");
+    // A delete of it: the scope grants nothing there, and the 403 says so.
+    let r = reqwest::Client::new().delete(format!("{base}/Observation/o-p1")).bearer_auth(&token).send().await.unwrap();
+    let s = r.status().as_u16();
+    let body: Value = r.json().await.unwrap();
     assert_eq!(s, 403, "{body}");
     assert!(says(&body).contains("patient/Observation.cruds?category=laboratory narrows access with a query"), "{body}");
     assert!(says(&body).contains("grants nothing"), "{body}");

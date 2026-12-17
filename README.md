@@ -142,8 +142,12 @@ Know these before you rely on sazare:
   a browser page only the dashboard's own origin with Basic credentials can open it, not
   a SMART app with a bearer token. Another way may be added.
 - **Auth:** API keys, Basic, JWT (HS256/RS256/JWKS) with SMART v1 and v2 scopes, SMART
-  Backend Services. No built-in OAuth authorization server for user login (use an
-  external IdP). SMART v2 granular scopes (`?category=...`) narrow what is read and found
+  Backend Services. A built-in authorization server for user login (SMART App Launch;
+  Authorization, below): a standalone launch or a launch from sazare's own launch page
+  (an EHR launch), by a public app or one that signs its token requests, with refresh
+  tokens, an `id_token` and token introspection. Its users and apps are in the
+  configuration file: for registration by users, password reset or MFA, use an
+  external IdP. SMART v2 granular scopes (`?category=...`) narrow what is read and found
   (US Core's, for Condition and Observation); they don't write.
 
 ---
@@ -203,7 +207,7 @@ docker run -p 8080:8080 -v sazare-data:/data --log-opt max-size=50m --log-opt ma
 `-e TZ=Asia/Tokyo` (your zone) so that `meta.lastUpdated` is written in local time: a
 container's zone is UTC otherwise (see Dates and time zones, below).
 
-Tags: `latest` is the newest release, `0.33` the newest 0.33.x, `0.33.0` exactly that
+Tags: `latest` is the newest release, `0.33` the newest 0.33.x, `0.33.3` exactly that
 release, and `edge` the newest `main` (unreleased).
 
 `start` runs the server in the background and returns once it is up;
@@ -484,7 +488,8 @@ profile is validated against that one only.
 ## Authorization
 
 With `auth.enabled`, every request needs credentials (401 without), except `/health`,
-`/metadata`, `/.well-known/smart-configuration`, `/token`, `/$apps`, the favicon and
+`/metadata`, `/.well-known/smart-configuration`, `/token`, `/revoke`, `/jwks`, `/launch`, `/authorize` and its forms
+(the authorization server's pages, below; 404 when it is off), `/$apps`, the favicon and
 static apps. A JWT is verified against `auth.jwt` (its signature, `exp` and `nbf` with 60
 seconds' leeway for clock skew, `iss`,
 which must be there and be `issuer` when that is set, and `aud`, which must be there and
@@ -524,12 +529,14 @@ until five minutes after the start, less their life, and tries again.
 and nothing more: `client_credentials` with a signed assertion, the algorithms it
 verifies, the scopes the clients may be granted (so anyone can read that list; left out
 with no client), and `permission-v1`/`permission-v2`, the two scope syntaxes it reads
-(granular scopes, `?category=…`, for a read and a search: above). It leaves out
+(granular scopes, `?category=…`, for a read and a search: above). Without the
+authorization server (below) it leaves out
 `code_challenge_methods_supported`, which SMART App Launch 2.2 lists as required: that is
-PKCE for an authorization flow sazare doesn't have, and listing `S256` would claim one.
+PKCE for an authorization flow, and listing `S256` would claim one; with it, the document
+has the authorization endpoint, `authorization_code`, `S256` and the capabilities of what
+is built.
 Without `auth.smart` it is 404. The CapabilityStatement names no OAuth endpoint (the
-`oauth-uris` extension needs an authorization endpoint beside the token's, and sazare has
-none); with `auth.smart` its security description names this configuration. With an external identity provider, SMART clients still look for the
+`oauth-uris` extension is not written yet); with `auth.smart` its security description names this configuration. With an external identity provider, SMART clients still look for the
 configuration at this server's base: publish the provider's there yourself, e.g. a
 reverse proxy serving its file at `<base>/.well-known/smart-configuration` (sazare
 answers that path 404, so nothing clashes); what it says is yours to vouch for. CI checks
@@ -571,9 +578,9 @@ query may hold token parameters of the type, each with one plain value (`code`,
 Condition and Observation are of this kind. A query with anything else (a modifier,
 several values, a date or a reference, a chain, a result parameter) and a wildcard type
 with a query grant nothing, and the 403 names the scope and why. A scope with a query
-doesn't write (a create, update, patch or delete takes one without), and grants nothing
-for an instance's history yet. A version is judged by itself: one that matched is read
-though the current one doesn't. A chained or `_has` parameter searches the type it goes through
+doesn't write (a create, update, patch or delete takes one without). A version is
+judged by itself: one that matched is read though the current one doesn't, and an
+instance's history shows the versions that matched and leaves the others out. A chained or `_has` parameter searches the type it goes through
 (`Observation?subject:Patient.name=…` searches Patient,
 `Practitioner?_has:Observation:performer:code=…` searches Observation): it needs that
 type's `s` too (403 without, naming the type), and goes only through what the token
@@ -605,7 +612,10 @@ A grant from `patient/` scopes reaches the token's patient only:
   resource, in any element (not only the ones the compartment is read from:
   Observation.performer, Communication.recipient, an extension, a Patient's own links)
   and however written (`Patient/<id>`, an absolute URL ending so, with or without
-  `/_history/<version>`), must be the token's patient. Creating a resource that names
+  `/_history/<version>`), must be the token's patient. A reference is taken in R4's
+  forms only (`Type/id` so written, `#id`, `urn:uuid:…`, `urn:oid:…`): one with
+  anything else in it (`Patient/<id>/x`, a space, an id alone, a link that is no FHIR
+  resource) is a 403, since a search might read it as another patient's. Creating a resource that names
   another, changing one into such, and changing or deleting a stored one that does (it
   is another patient's too: the token's to read, not to write) are 403, alone and as a
   Bundle entry. A reference that is a Patient and can't be told which is refused too: a
@@ -625,18 +635,229 @@ A grant from `patient/` scopes reaches the token's patient only:
 - **A PUT updates, never creates**: on an id with nothing stored it answers 404, as on
   another patient's id — a conditional update matching nothing too; create with POST. (Clients choose PUT ids — a hospital's patient
   numbers among them — so a create there would tell which ids are someone's.) `user/` and
-  `system/` scopes keep update-as-create.
+  `system/` scopes keep update-as-create, for a token with `c` as well as `u`: a PUT
+  that would create is a create, and with `u` alone it is a 403 that says so.
+- **`Patient.link` joins no two records for authorization.** sazare stores a link
+  between two Patients as it stores any element. A token for one patient reaches
+  nothing of the other, whatever the link's type (`replaced-by`, `seealso`, ...): what
+  a patient's token reaches is the patient compartment of the one Patient it names.
 
 CI checks this against a policy written from the SMART scopes, not from the code:
 every token kind × interaction × target, searches, Bundles, conditional interactions,
 operations, the dashboard, paths written otherwise and the audit entries
 ([`authz_matrix_test.rs`](sazare-server/tests/authz_matrix_test.rs)).
 
+**The authorization server (SMART App Launch).** With
+`auth.smart.authorization.enabled: true`, sazare has its own login and consent pages: an
+app sends the user to `<issuer>/authorize`, the user logs in and says what the app may
+do, and the app exchanges the code it gets back for an access token at `/token`. Off by
+default, and without that line no route of it exists (404). **What it does: a
+standalone launch and a launch from the EHR's side, by a public app or one that signs
+its token requests, with refresh tokens, an `id_token` and token introspection**; no
+app with a client secret.
+
+What is claimed of it, and what checks each claim in CI:
+
+- **Every requirement SMART App Launch 2.2 and US Core 8 make of a server that
+  authorizes is accounted for**, row by row, in `ci/smart_requirements.tsv` (the lists
+  Inferno's kits are built from): met by a test of sazare's that names the row, met by
+  a test of Inferno's, the operator's (said at the end of this README), or not
+  applicable with the capability it would go with. None is left open; a row once met
+  can't go back unseen (the CI `generated` and `test` jobs).
+- **Inferno's SMART App Launch kit** (STU 2.2 suite) passes, every test of these
+  groups, against sazare over TLS: Standalone Launch, EHR Launch, Backend Services,
+  Token Introspection (the CI job `us-core tokens`).
+- **Inferno's US Core kit** (the v8 suite, with its SMART App Launch 2.0 option): the
+  Standalone Launch and the EHR Launch pass; the US Core FHIR API group passes with a
+  launch's token; Granular Scopes 1 and 2 pass, each with a launch of its own. **One
+  test of an optional group doesn't pass, in each of the two granular launches**:
+  the one that reads the resource the `fhirUser` claim names, with a token whose
+  scopes are for Condition and Observation alone. In sazare `fhirUser` says who the
+  user is and reading that resource takes a scope for its type (below); the same test
+  passes in the launches whose token has one. Under the suite's SMART App Launch 2.2
+  option, its Standalone Launch and its EHR Launch pass too (what the option changes
+  is the launch; its scopes and its FHIR API groups are the 2.0 option's).
+- **The pages** (login, consent, launch, grants) are walked through in Firefox and
+  Chrome in CI: what only a browser enforces of them (the CI job
+  `authorization-browser`).
+
+Not claimed: ONC certification or Inferno's (g)(10) kit; the US Core v7 suite with
+tokens (CI runs v8); the EHR launches of the two granular groups, and their launches
+under the 2.2 option; Inferno as an app that signs its requests (sazare's own
+tests hold that); Safari. And nothing of an identity provider: no registration by
+users, no password reset, no MFA, no federation.
+
+```yaml
+auth:
+  enabled: true
+  jwt:
+    issuer: "https://fhir.example"      # the URL this server is reached at: <issuer>/authorize
+    audience: "https://fhir.example"    # its FHIR base URL: a request's `aud`
+    secret: "…"                         # signs the access tokens (HS256)
+  smart:
+    authorization:
+      enabled: true
+      apps:
+        - client_id: growth-chart
+          name: "Growth Chart"          # shown at consent
+          redirect_uris: ["https://apps.example/growth/callback"]
+          launch_uri: "https://apps.example/growth/launch"   # to open it from <issuer>/launch
+          allowed_scopes: ["launch", "launch/patient", "patient/*.rs", "offline_access"]
+      users:
+        - username: drsmith
+          password_hash: "$argon2id$…"  # sazare-server auth hash-password drsmith
+          fhir_user: "Practitioner/smith"
+        - username: amy
+          password_hash: "$argon2id$…"
+          fhir_user: "Patient/amy"
+      refresh_token_days: 30            # how long an offline_access grant lives (the default)
+```
+
+- **Apps** are public unless said otherwise: they authenticate by PKCE (`S256`,
+  required of every request; there is no setting to turn it off) and by their
+  `redirect_uri`, compared with a registered one as a whole string. An app that can
+  keep a private key is registered with `auth: asymmetric` and its public keys
+  (`jwks_url`, or `jwks` inline; one of the two), and then gets nothing at `/token`
+  without an assertion signed with one of them (`client_assertion_type` and
+  `client_assertion`, checked as a backend client's is: SMART's
+  client-confidential-asymmetric), for a code and for a refresh alike; PKCE is required
+  of it too. Its `client_id` alone, which anyone can read, exchanges and refreshes
+  nothing. A grant belongs to the way its app authenticated when it was given: an app
+  changed from `asymmetric` to public (or back) loses its grants at the next start.
+  There is no client secret (`symmetric`). A `redirect_uri` is `https`, or `http` on a loopback
+  address. An app's `allowed_scopes` cover narrower scopes: listed `patient/*.rs`, it
+  may be granted `patient/Observation.rs`, or that with a query; never a scope of another
+  context, another type, or with a permission the listed one lacks. A scope the API
+  would give nothing for (a type that is no R4 type, a query it doesn't evaluate, a
+  write with a query) is not offered when asked for, and listed for an app it stops
+  the start.
+- **Users** are in the configuration file only, as Basic users are, and are not Basic
+  users: the password opens the login page, never the API or the dashboard. Copy the
+  hash `auth hash-password` prints (the lines it prints around it are a Basic user's).
+  `fhir_user` decides what a user can ever grant. A **patient user** (`Patient/<id>`)
+  grants `patient/` scopes that read and search, for their own record alone. A
+  **practitioner user** (`Practitioner/<id>`) grants `patient/` scopes for a patient
+  they pick at consent (the first 200 Patients by id are offered) and `user/` scopes,
+  which in sazare reach every patient. Nobody grants a `system/` scope.
+- **Consent** is shown at every authorization, each scope a checkbox, so a part can be
+  given; the token carries what was ticked, and `patient` for the patient picked.
+- **A code** lives 60 seconds and is used once; shown a second time it gets nothing.
+  **An access token** lives `auth.smart.token_ttl_secs` (300 by default) and can't be
+  taken back before it expires.
+- **A launch from the EHR's side** (SMART's EHR launch) starts at
+  `<issuer>/launch`, the one screen of an EHR sazare has: a practitioner user signs
+  in, picks a patient, an app that has a `launch_uri`, and one of that patient's
+  encounters or none, and the browser is sent to the app's `launch_uri` with `iss`
+  (the FHIR base URL) and `launch`. The app's authorization request names the launch;
+  it is then for that patient, whom consent shows picked and offers no other, and the
+  token response has `patient`, and `encounter` when one was picked, for a grant with
+  the scope `launch` (or `launch/encounter` for the encounter). A launch is good for
+  five minutes and for one request, of the app it was made for; only the user who made
+  it goes on with it (anyone else signed in there: `access_denied`). **The page is for
+  practitioner users.** A patient user is refused there (403) and starts from the app
+  (a standalone launch), where the record is their own. Without a launch, `launch`
+  and `launch/encounter` are not offered. The page lists the first 200 Patients by
+  id and the first 200 of a patient's Encounters. sazare sends no `fhirContext`,
+  `intent`, `tenant`, `need_patient_banner` or `smart_style_url`.
+- **An `id_token`** (OpenID Connect) comes with the access token when `openid` was
+  granted: a JWT signed RS256 that says who signed in (`sub`, the user's name here),
+  for which app (`aud`, the `client_id`), by this server (`iss`, `auth.jwt.issuer`),
+  with the request's `nonce` when it had one, and with `fhirUser`, the URL of the
+  user's Patient or Practitioner on this server, when `fhirUser` was granted too. It
+  lives as long as the access token; a refresh gives no new one. An app verifies it
+  with the keys at `<issuer>/jwks`, which `<issuer>/.well-known/openid-configuration`
+  and the SMART document (`issuer`, `jwks_uri`) name. `fhirUser` says who the user
+  is; it doesn't let the app read that resource, which takes a scope for its type
+  (`patient/Practitioner.rs`, or `user/Practitioner.rs`).
+  - The key is an RSA key of this server's own, **`authz-key.pem` in the data
+    directory**, made at the first start with the authorization server on (2048
+    bits, for its owner alone). It signs `id_token`s and nothing else: an access
+    token is signed with `auth.jwt.secret`, so neither stands in for the other. To
+    use a key of your own, put it there before the first start (PKCS#8 PEM, RSA,
+    2048 bits at least); a file that is there is never written over.
+  - `sazare-server backup` copies the key. **With it a backup is a secret**, as the
+    data directory is: whoever has the key can sign an `id_token` an app will take
+    for this server's. Without it a restored server makes a new key, and apps that
+    kept the old one refuse its `id_token`s until they fetch `/jwks` again.
+- **A refresh token** comes with the access token when the app asked for
+  `offline_access` or `online_access`, the scope is in its `allowed_scopes`, and the
+  user left it ticked at consent. The app gets the next access token with it at `/token`
+  (`grant_type=refresh_token`, its `client_id`, and a `scope` if it wants fewer scopes
+  than were granted; never more). **Each one is used once**: the answer carries the
+  refresh token that replaces it, and an old one shown again ends the grant, for
+  whoever holds the newer one too (a copy and the app can't both go on). An app that
+  sends the same refresh twice at once ends its own grant this way; the user consents
+  again. A code shown a second time ends the grant it made as well.
+  - `offline_access`: the grant ends `refresh_token_days` after the consent (30 by
+    default, 1 to 365). A refresh doesn't move that end: the user is asked again when
+    it comes.
+  - `online_access`: the grant ends at the last moment of the login session the
+    consent was given in (eight hours after the login), at a sign-out, and at a
+    restart of the server (sessions are in memory). The thirty unused minutes after
+    which these pages ask to sign in again don't end it: its user is in the app, not
+    on these pages.
+  - At a start, a grant whose user or app is no longer in the configuration, or whose
+    user has another `fhir_user`, is revoked (the log says which).
+  - **Its app ends it** by giving a refresh token of it up: `POST <issuer>/revoke`
+    with `token` (RFC 7009; the well-known document's `revocation_endpoint`), the app
+    authenticating as at `/token`. The answer is 200 whether the token was the app's
+    or nobody's. An access token there is a 400 (`unsupported_token_type`): it can't
+    be revoked, and a 200 would say it was.
+  - **Its user ends it** at `<issuer>/authorize/grants`: a page, after login, of the
+    access they have given that is still live (the app by name, what it may do, the
+    patient, until when), each with a button, and a button to sign out. Signing out
+    ends the session and the `online_access` grants given in it; one given in another
+    browser's session is that session's.
+  - **What ends a grant doesn't end its access token**: one already issued is taken
+    by the API until it expires (`token_ttl_secs`, five minutes by default). Shorten
+    that if it is too long for you. Token introspection (below) says such a token is
+    inactive at once, to a caller that asks.
+- **Token introspection** (RFC 7662): `POST <issuer>/introspect` with `token` in a
+  form; the well-known document names it (`introspection_endpoint`). For an access
+  token of this server's that is in its time and whose grant hasn't been ended:
+  `active: true`, `scope`, `client_id`, `exp`, `iat`, `iss`, `sub`, the launch context
+  the token response had (`patient`, `encounter`), and `fhirUser` for a token granted
+  `openid` and `fhirUser`. For anything else (expired, changed, another server's,
+  revoked, a refresh token, an `id_token`, text that is no token): `{"active":
+  false}` and nothing more. **It is not open.** The caller is an operator (an API
+  key or a Basic user), or a token of this server's with the scope `introspect`: a
+  backend service whose `allowed_scopes` list it, or an app that lists it and was
+  granted it at consent. `introspect` is sazare's own name for that scope (SMART
+  asks for "an appropriately-scoped" token and names none); it lets a token ask, and
+  reads no data. Such a caller is told of the tokens of any client. On a server with
+  `auth.enabled: false` nobody is told apart, and so nobody is let in (401).
+  - The grants are in `authz.sqlite` in the data directory, each refresh token as its
+    SHA-256 only. The file is made at the first start with the authorization server
+    on, and `sazare-server backup` copies it. Without it a restored server refuses
+    every refresh token (users consent again), and nothing else is lost.
+- **Login** is held back by address as Basic logins are, and by user name: after a
+  failure the next attempt for that name is answered at once with a time to wait (1, 2,
+  4 … 60 seconds). A password check is Argon2, CPU and memory by design: no more than
+  four run at once, the login page's and Basic logins' together, and the rest wait their
+  turn. A form sent to these pages is read up to 64 KiB. Sessions and codes are in
+  memory: a restart ends them, and a user logs in again.
+- **The pages** hold no script, can't be framed, and post only to this server. They set
+  one cookie, the session's (`HttpOnly`, `SameSite=Lax`, `Secure` and the `__Host-`
+  prefix when the issuer is `https`), and every form carries a token of its session.
+  Sessions are in memory, ten thousand at most with nobody signed in and as many with
+  somebody: requests in great number can't sign a user out, and can make someone who
+  has not signed in yet start again from the app (put a rate limit before the pages
+  where that matters).
+- **Not with `apps.dir`, nor with `SAZARE_UI_DIR`**: a page served from `/apps/` or
+  `/ui/` would share an origin with the login and consent pages, and its script could
+  read their forms and post them. sazare doesn't start with either beside the
+  authorization server. Serve those pages elsewhere.
+- **Over plain HTTP** it works when configured so (a trial on one machine, a proxy that
+  ends TLS in front), and says so at start when the issuer isn't a loopback address:
+  passwords, codes and tokens then cross the network as they are. SMART requires TLS.
+
 **Cross-origin requests (CORS)** are allowed from any origin, as FHIR clients in a
 browser (SMART apps) are served from elsewhere. CORS stops a page from reading an answer,
 not a request from being sent, and doesn't apply to a WebSocket at all (the page reads
-what comes back), so what a browser sends on its own matters: sazare sets no cookies, and
-a bearer token or an API key is sent only by a client that puts it in the header itself.
+what comes back), so what a browser sends on its own matters: the one cookie sazare sets
+is the authorization server's session (above), which acts only with the token its forms
+carry, and a bearer token or an API key is sent only by a client that puts it in the
+header itself.
 Basic credentials are the exception (a browser resends them once given), so a request
 with Basic credentials, whatever its method, a WebSocket (`/ws`) included, is refused
 (403) unless the browser marks it as from the dashboard's own origin (`Sec-Fetch-Site:
@@ -1076,7 +1297,7 @@ is included: run with `SAZARE_APPS_DIR=apps` and open `/apps/sample-patient-regi
 fhir-sazare/
   sazare-core/     # FHIR types, validation, search parameter parsing
   sazare-store/    # SQLite persistence (resources, search index, audit)
-  sazare-authz/    # What issues tokens: the SMART Backend Services token endpoint
+  sazare-authz/    # What issues tokens: the Backend Services token endpoint, the authorization flow
   sazare-server/   # Axum HTTP server, handlers, middleware
 ```
 
@@ -1130,7 +1351,10 @@ scrape_configs:
 ### Backup and restore
 
 `sazare-server backup <dir>` writes a consistent copy of the databases that hold data —
-`resources.sqlite` and `audit.sqlite` — into `<dir>` and exits (the search index is
+`resources.sqlite` and `audit.sqlite`, and where the authorization server has been on,
+`authz.sqlite` (its grants and refresh tokens, hashed) and `authz-key.pem` (the private
+key `id_token`s are signed with: with it, keep the backup as you keep the data directory)
+— into `<dir>` and exits (the search index is
 derived and rebuilt on restore, so it isn't copied). It is safe to run while the server is serving the same `data_dir`
 (it uses SQLite `VACUUM INTO`, so the copy includes not-yet-checkpointed WAL
 data and never tears). Existing files in `<dir>` are never overwritten.
@@ -1139,7 +1363,8 @@ data and never tears). Existing files in `<dir>` are never overwritten.
 sazare-server backup backups/$(date +%Y%m%d-%H%M%S) --config config.yaml
 ```
 
-To restore, stop the server and copy `resources.sqlite` and `audit.sqlite`
+To restore, stop the server and copy `resources.sqlite` and `audit.sqlite` (and
+`authz.sqlite` and `authz-key.pem`, if the backup has them)
 back into `data_dir`, and delete the old `search_index*` files: they are derived data, and the server rebuilds them
 from the resources on startup, so the index is guaranteed to match the restored resources even if the backup was
 taken mid-write. The server answers at once and rebuilds the index in the background; searches are
@@ -1198,6 +1423,9 @@ see the [design document](design/search-index-v2.md) for the numbers.
 - Done: R4 conformance — every R4 resource type searchable, writes checked against the R4
   definitions (elements, types, required elements, primitive formats, choices, empty
   values), unsupported search syntax refused; security review
+- Done: a built-in authorization server (SMART App Launch: standalone and EHR launch,
+  refresh tokens, OpenID Connect, token introspection), every requirement accounted for
+  ([design](design/smart-authorization.md))
 - Stability policy: what 1.0 promises
 - End-to-end and security review before the release
 
@@ -1232,6 +1460,27 @@ people who run it. sazare doesn't claim them; whoever deploys it provides them:
   it runs on.
 - **Consent** as the state's, the locality's and the institution's policies require.
   sazare stores Consent resources as it stores any other; it doesn't enforce them.
+- **Communications security** as FHIR's security page asks it of a production
+  exchange: TLS for every connection that carries health data. sazare serves over TLS
+  when given a certificate (`server.tls`) or sits behind a proxy that ends TLS; it
+  also starts without either (a trial on one machine), and says so at start when the
+  issuer of its login pages is plain `http` on another address than this machine's.
+  What the README and sazare.dev claim is of a server over TLS.
+
+### What SMART App Launch leaves to whoever runs the server
+
+- **Whether a request needs a token at all.** SMART leaves to each FHIR service, by
+  its own assessment of the risks, when a client must present an access token. In
+  sazare that is one setting, `auth.enabled`: with it, every request to the API needs
+  credentials (the exceptions are listed under Authorization); without it, none does.
+  The default is off, for a trial on one machine: turning it on is the operator's
+  decision, and so is which clients are registered.
+- **The integrity of a client's registered keys.** A client's public keys given at
+  registration (`jwks` on a backend client or an app) are in the configuration file,
+  which sazare reads at start and never writes. They are as safe from being changed
+  as that file is: keep it writable by the operator alone. Keys given by URL
+  (`jwks_url`) are fetched over the address registered, and kept no longer than the
+  response allows.
 
 ## Supporting
 

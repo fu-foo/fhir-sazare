@@ -4,10 +4,12 @@
   ci/conformance_page.py RUNS_JSON ARTIFACTS_DIR OUT_HTML
 
 RUNS_JSON describes the runs the results come from:
-  {"ci": {"url", "sha", "date", "version"}, "inferno": {"url", "sha", "date", "version"}}
+  {"ci": {"url", "sha", "date", "version"}, "inferno": {...}, "smart": {...}}
 ARTIFACTS_DIR holds what they uploaded (`gh run download -p 'conformance-*'`):
   conformance-validator-<version>/validator-compare.json (ci/validator_compare.py)
   conformance-inferno-<label>/inferno-<label>.json       (ci/inferno_summary.py)
+  conformance-smart/smart-groups.json, smart-requirements.json
+                                                         (ci/inferno_tokens.py, ci/smart_requirements.py)
   conformance-upgrade/upgrade.ndjson                     (ci/upgrade_check.py)
   conformance-search-<hapi>/search-r4.json, search-synthea.json, search-corpus.json
                                                          (ci/search_compare.py, ci/search_corpus.py)
@@ -79,7 +81,8 @@ def validator_section(art, run):
 def inferno_section(art, run):
     out = ['<h2 id="us-core">US Core (Inferno)</h2>', f'<p class="run">{run_line(run)}.</p>',
            "<p>The US Core FHIR API group of the Inferno US Core Test Kit, against sazare loaded with the "
-           "US Core examples. The SMART App Launch groups need a browser and aren't run.</p>",
+           "US Core examples, with no credentials asked. The same group with a token, and the SMART App Launch "
+           'groups, are <a href="#smart">below</a>.</p>',
            '<div class="scroll"><table><thead><tr><th>suite</th><th>test kit</th><th>tests</th><th>passed</th>'
            "<th>not passed</th></tr></thead><tbody>"]
     notes = []
@@ -101,6 +104,54 @@ def inferno_section(art, run):
                    f'and on one listed that now passes (<a href="{REPO}/blob/main/ci/inferno_summary.py">'
                    "<code>ci/inferno_summary.py</code></a>, <code>KNOWN</code>):</p><ul>" + "".join(notes) + "</ul>")
     out.append(f'<p>How: <a href="{REPO}/blob/main/.github/workflows/inferno.yml"><code>inferno.yml</code></a>.</p>')
+    return "\n".join(out)
+
+
+def smart_section(art, run):
+    """SMART App Launch: Inferno's groups against sazare's own authorization
+    server, and how the requirements are answered."""
+    groups_path = os.path.join(art, "conformance-smart", "smart-groups.json")
+    rows_path = os.path.join(art, "conformance-smart", "smart-requirements.json")
+    if not (os.path.exists(groups_path) and os.path.exists(rows_path)):
+        sys.exit("no SMART App Launch results")
+    groups, rows = json.load(open(groups_path)), json.load(open(rows_path))
+    if not groups:
+        sys.exit("SMART App Launch results with no group in them")
+    out = ['<h2 id="smart">SMART App Launch (Inferno)</h2>', f'<p class="run">{run_line(run)}.</p>',
+           "<p>Inferno's SMART App Launch Test Kit and US Core Test Kit against sazare's built-in authorization "
+           "server, over TLS. Inferno is the app; the person at the browser (login, consent, the launch page) is a "
+           f'script that makes the browser\'s requests (<a href="{REPO}/blob/main/ci/inferno_launch.py">'
+           "<code>ci/inferno_launch.py</code></a>). The pages themselves are walked through in Firefox and Chrome "
+           f'by another job (<a href="{REPO}/blob/main/ci/authorization_walk.py"><code>ci/authorization_walk.py</code></a>).</p>',
+           '<div class="scroll"><table><thead><tr><th>kit</th><th>group</th><th>tests</th><th>passed</th>'
+           "<th>skipped</th><th>not passed</th></tr></thead><tbody>"]
+    notes = []
+    for g in groups:
+        tests = sum(g["tests"].values())
+        passed, skipped = g["tests"].get("pass", 0), g["tests"].get("skip", 0)
+        out.append(f'<tr><td>{e(g["kit"])}</td><td>{e(g["group"])}</td><td>{tests}</td><td>{passed}</td>'
+                   f"<td>{skipped}</td><td>{tests - passed - skipped}</td></tr>")
+        for t in g["not_passing"]:
+            why = f' — {e(t["why"])}' if t.get("why") else ""
+            notes.append(f'<li>{e(g["kit"])}, {e(g["group"])}: <code>{e(t["test"])}</code>: {e(t["result"])}{why}</li>')
+    out.append("</tbody></table></div>")
+    if notes:
+        out.append("<p>Not passed or skipped, each with its cause. CI fails on a test that ends otherwise than listed, "
+                   f'one listed that now passes among them (<a href="{REPO}/blob/main/ci/inferno_tokens.py">'
+                   "<code>ci/inferno_tokens.py</code></a>):</p><ul>" + "".join(notes) + "</ul>")
+    answers = rows["answers"]
+    names = {"test": "met by a test of sazare's that names the row", "inferno": "met by a test of Inferno's",
+             "n/a": "not applicable, with the capability or field it would go with",
+             "operator": "asked of whoever runs the server, and said in the README", "planned": "not met yet"}
+    unknown = sorted(set(answers) - set(names))
+    if unknown:
+        sys.exit(f"SMART requirements answered in a way this page has no words for: {unknown}")
+    out.append(f'<p>The requirements SMART App Launch 2.2 and US Core 8 make of a server that authorizes, row by row '
+               f'(<a href="{REPO}/blob/main/ci/smart_requirements.tsv"><code>ci/smart_requirements.tsv</code></a>, from the '
+               f"lists Inferno's kits are built from): {rows['rows']} rows.</p><ul>"
+               + "".join(f"<li>{answers[k]} {e(names[k])}</li>" for k in names if answers.get(k)) + "</ul>")
+    out.append(f'<p>How: <a href="{REPO}/blob/main/.github/workflows/inferno-tokens.yml"><code>inferno-tokens.yml</code></a>, '
+               f'<a href="{REPO}/blob/main/design/smart-authorization.md">the design</a>.</p>')
     return "\n".join(out)
 
 
@@ -181,14 +232,15 @@ def upgrade_section(art, run):
 
 def page(runs, art):
     body = "\n\n".join([validator_section(art, runs["ci"]), search_section(art, runs["ci"]),
-                        inferno_section(art, runs["inferno"]), upgrade_section(art, runs["ci"])])
+                        inferno_section(art, runs["inferno"]), smart_section(art, runs["smart"]),
+                        upgrade_section(art, runs["ci"])])
     return f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Conformance — sazare</title>
-<meta name="description" content="What CI shows about sazare: its write checks against the HL7 FHIR validator, its search against HAPI FHIR and a reference from search.html, the Inferno US Core results, the upgrades tested.">
+<meta name="description" content="What CI shows about sazare: its write checks against the HL7 FHIR validator, its search against HAPI FHIR and a reference from search.html, the Inferno US Core and SMART App Launch results, the upgrades tested.">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/style.css">
 </head>
