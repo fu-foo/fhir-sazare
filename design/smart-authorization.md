@@ -1249,6 +1249,15 @@ carries beside its value: CHANGELOG). Proposed for after 1.0 and not taken now:
 judging a patient-scoped write by what the index makes of it (`IndexBuilder`'s
 references), beside the reading of the body, so the two can't read a text two ways.
 
+**The two reviewers on 0.33.3 and on main after it (2026-12-17).** Nothing to fix in
+the three changes by either. One point here, from the second: a sign-out ended "the
+session's grants" also for a session nobody was signed in to, which has none, and
+since the change above each such sign-out left a row for eight hours: requests that
+cost no password could add rows without end (the 10,000 sessions held before a login
+don't bound it: each sign-out frees one). A sign-in over a session already asked who
+was signed in; both ask it in one place now (`Grants::end_session_of`), and a session
+nobody signed in to is not remembered.
+
 **How an app's `allowed_scopes` are read (decided 2026-12-15, the maintainer): a
 listed scope covers a narrower one.** A backend client's are compared as whole strings
 (`grant_scopes`), and stay so. §9's example gives an app `patient/*.rs`, and an app

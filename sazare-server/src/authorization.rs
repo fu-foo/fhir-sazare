@@ -501,15 +501,13 @@ pub async fn login(
     // Somebody was signed in here: that session ends now, and the grants
     // given for as long as it lasted with it, as at a sign-out (they keep
     // the mark of the id that is about to go, and nothing would end them).
-    if let Some(was) = &view.user {
-        match state.authorization.grants.end_session(grants::session_mark(&id), now) {
-            Ok(ended) => {
-                for grant in &ended {
-                    tracing::info!(user = %was, grant = %grant, "Audit: grant ended with its session (signed in over)");
-                }
+    match state.authorization.grants.end_session_of(view.user.as_deref(), grants::session_mark(&id), now) {
+        Ok(ended) => {
+            for grant in &ended {
+                tracing::info!(user = view.user.as_deref().unwrap_or(""), grant = %grant, "Audit: grant ended with its session (signed in over)");
             }
-            Err(_) => return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The login couldn't be finished. Try again."),
         }
+        Err(_) => return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "The login couldn't be finished. Try again."),
     }
     // A new session id, with what the old one kept; the old one is gone.
     let Some(new_id) = state.authorization.sessions.login(&id, &user, now) else {
@@ -719,7 +717,8 @@ pub async fn logout(State(state): State<Arc<AppState>>, headers: HeaderMap, body
     };
     // The grants first: a session gone with its grants left would leave
     // them to their eighth hour.
-    let ended = match state.authorization.grants.end_session(grants::session_mark(&id), now) {
+    // (Nobody signed in: nothing to end, as at a sign-in over the session.)
+    let ended = match state.authorization.grants.end_session_of(view.user.as_deref(), grants::session_mark(&id), now) {
         Ok(ended) => ended,
         Err(_) => return refused_page(StatusCode::INTERNAL_SERVER_ERROR, "Signing out couldn't be finished. Try again."),
     };
