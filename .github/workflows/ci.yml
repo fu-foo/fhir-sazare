@@ -45,6 +45,16 @@ jobs:
       # the Inferno job that serves sazare with tokens required.
       - run: python3 -I ci/smart_requirements.py check
 
+  # sazare.dev/docs as the Pages workflow builds it: the chapters from the
+  # README and the documents beside it (every section in one, every link
+  # placed), the book with mdBook, and every link inside it to a page and an
+  # id that are there. Here so that a change that breaks it fails before main.
+  book:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash ci/book.sh "$RUNNER_TEMP/docs"
+
   # The dashboard's script (sazare-server/src/dashboard.js) against a page and
   # a server of the test's own: an open list and resource following writes, a
   # page empty below its count, a panel closed meanwhile, a failed or slow

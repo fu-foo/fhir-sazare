@@ -99,6 +99,11 @@ rule is in the change that taught it (CHANGELOG, the PR named).
   Chrome. What a browser alone enforces is checked in a browser: a test of the
   `form-action` header passed while nothing showed that Chromium needs it, and with the
   app's origin taken out, Firefox passed and Chrome stopped the consent's redirect.
+- The documentation at sazare.dev/docs (`ci/book.sh`, the CI `book` job): made from the
+  README and STABILITY, UPGRADING, CHANGELOG and SECURITY (`ci/book.py`), never written
+  by hand. A new `## ` section of the README is put in a part of `PARTS` there, or the
+  job fails; so does a link it can't place, and one in the built book that leads to no
+  page or id.
 - After a rebase, look for conflict markers before committing.
 
 ## Releases and compatibility

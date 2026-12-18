@@ -1,0 +1,12 @@
+# sazare.dev/docs. The chapters (src/) are not in the repository: ci/book.py
+# writes them from the README and the documents beside it.
+[book]
+title = "sazare"
+description = "A lightweight FHIR R4 server: the documentation"
+language = "en"
+src = "src"
+
+[output.html]
+site-url = "/docs/"
+git-repository-url = "https://github.com/fu-foo/fhir-sazare"
+no-section-label = true
