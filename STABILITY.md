@@ -1,10 +1,10 @@
 # Stability policy
 
-> **Draft.** This is what sazare will promise from **1.0** on. Until then (0.x), a minor
-> release may change behavior; every such change is listed under **Behavior changes** in
-> [CHANGELOG.md](CHANGELOG.md).
+This is what sazare promises from **1.0** on. Before it (0.x), a minor release could
+change behavior; every such change is listed under **Behavior changes** in
+[CHANGELOG.md](CHANGELOG.md).
 
-sazare follows [Semantic Versioning](https://semver.org/). From 1.0:
+sazare follows [Semantic Versioning](https://semver.org/):
 
 | Release | May contain | You do |
 |---|---|---|

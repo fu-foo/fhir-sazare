@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use sazare in your work, please cite it as below."
+type: software
+title: "sazare: a lightweight FHIR R4 server"
+authors:
+  - family-names: Fukagawa
+    given-names: Kazunari
+version: 1.0.0
+date-released: 2026-12-18
+license: Apache-2.0
+repository-code: "https://github.com/fu-foo/fhir-sazare"
+url: "https://sazare.dev"

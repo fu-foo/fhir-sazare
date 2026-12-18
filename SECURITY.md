@@ -18,7 +18,7 @@ published with it, crediting you unless you'd rather not be named.
 | Newest release | Yes |
 | Older releases | No — upgrade (see [UPGRADING.md](UPGRADING.md)) |
 
-From 1.0, the newest 1.x release is supported.
+The newest release is the newest 1.x: 0.x gets no more fixes.
 
 ## What sazare protects, and what it leaves to you
 

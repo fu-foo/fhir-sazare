@@ -200,15 +200,15 @@ Each release also has `SHA256SUMS` (check a download with `sha256sum -c SHA256SU
 
 ```bash
 docker run -p 8080:8080 -v sazare-data:/data --log-opt max-size=50m --log-opt max-file=2 \
-  ghcr.io/fu-foo/fhir-sazare:0.33
+  ghcr.io/fu-foo/fhir-sazare:1.0
 ```
 
 (The `--log-opt`s cap the log Docker keeps; `docker-compose.yml` sets the same.) Add
 `-e TZ=Asia/Tokyo` (your zone) so that `meta.lastUpdated` is written in local time: a
 container's zone is UTC otherwise (see Dates and time zones, below).
 
-Tags: `latest` is the newest release, `0.33` the newest 0.33.x, `0.33.3` exactly that
-release, and `edge` the newest `main` (unreleased).
+Tags: `latest` is the newest release, `1.0` the newest 1.0.x, `1.0.0` exactly that
+release, `1` the newest 1.x, and `edge` the newest `main` (unreleased).
 
 `start` runs the server in the background and returns once it is up;
 `--demo` pre-loads a few sample patients with vitals, a condition, an encounter,
@@ -249,7 +249,7 @@ It listens on port 8080. Is 8080 taken (another server, an editor's port forward
 >
 > Installing with `scoop` avoids this entirely. SmartScreen also stops warning
 > on its own once a build earns download reputation; signing the Windows and
-> macOS binaries is on the road to 1.0.
+> macOS binaries is planned (Roadmap).
 
 > **Linux**: no such gate — download, `chmod +x sazare-server` if needed, and run.
 
@@ -464,7 +464,7 @@ random key, shows it once and prints the `key_sha256` line; `sazare-server auth
 hash-password <user>` asks for a password and prints an Argon2id `password_hash` (piped,
 it reads the first line of stdin); `sazare-server auth hash-key <name>` does the same for
 a key you already have, printing its `key_sha256`. With Docker: `docker run --rm -i --entrypoint
-sazare-server ghcr.io/fu-foo/fhir-sazare:0.33 auth hash-password <user>` (the image of
+sazare-server ghcr.io/fu-foo/fhir-sazare:1.0 auth hash-password <user>` (the image of
 your version; CI runs these commands in the image). A plain `key:` or
 `password:` is refused at startup, with how to write it hashed.
 
@@ -1411,7 +1411,7 @@ see the [design document](design/search-index-v2.md) for the numbers.
 
 ## Roadmap
 
-**Toward 1.0** (tracked in [#11](https://github.com/fu-foo/fhir-sazare/issues/11))
+**In 1.0** ([#11](https://github.com/fu-foo/fhir-sazare/issues/11))
 - Done: search index v2 — integer keys and set operations inside SQLite, page-sized work
   at 10M resources, a tenth of the index size ([design](design/search-index-v2.md))
 - Done: index rebuilds in the background — no startup wait after an upgrade
@@ -1426,8 +1426,8 @@ see the [design document](design/search-index-v2.md) for the numbers.
 - Done: a built-in authorization server (SMART App Launch: standalone and EHR launch,
   refresh tokens, OpenID Connect, token introspection), every requirement accounted for
   ([design](design/smart-authorization.md))
-- Stability policy: what 1.0 promises
-- End-to-end and security review before the release
+- Done: the stability policy, what 1.0 promises ([STABILITY.md](STABILITY.md))
+- Done: end-to-end and security reviews before the release
 
 **After 1.0**
 - Composite and uri search parameters; unit conversion for quantities (UCUM)

@@ -48,7 +48,7 @@ into `data_dir`, delete every `search_index*` file — the index generations
 
 ## Version notes
 
-### Unreleased
+### To 1.0.0
 
 - **Nothing on disk changes from 0.33.3** for a server without the authorization
   server (`auth.smart.authorization`), which is off unless its `enabled` line is

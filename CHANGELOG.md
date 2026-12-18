@@ -1,10 +1,11 @@
 # Changelog
 
 All notable changes to sazare. Versions follow [Semantic Versioning](https://semver.org/);
-until 1.0, a minor version (0.x.0) may change behavior — those changes are listed under
-**Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
+from 1.0, [STABILITY.md](STABILITY.md) says what a patch, a minor and a major version may
+change. Before 1.0, a minor version (0.x.0) could change behavior. Such changes are listed
+under **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
-## Unreleased
+## 1.0.0 — 2026-12-18
 
 ### Behavior changes
 - **An instance's history shows the versions the token reaches, and leaves the others
@@ -31,6 +32,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   (`invalid_request`), where it was the form reader's text.
 
 ### Added
+- `CITATION.cff`: how to cite sazare (GitHub's "Cite this repository").
 - **An authorization server, begun: a standalone launch by a public app** (SMART App
   Launch; design/smart-authorization.md, milestone A2). With
   `auth.smart.authorization.enabled: true`, sazare serves its own login and consent
@@ -97,7 +99,7 @@ until 1.0, a minor version (0.x.0) may change behavior — those changes are lis
   is written as the `fullUrl` of an entry that writes no resource (a `DELETE`, a
   `GET`) and names another patient. Such an entry's `fullUrl` stands for nothing in a
   reference, as in the transaction itself; one of a `POST` or `PUT` entry as before
-  (reworded in NEXT; 0.33.3 said "a `DELETE` entry", and a `GET` entry's was the same).
+  (reworded in 1.0.0; 0.33.3 said "a `DELETE` entry", and a `GET` entry's was the same).
 
 ## 0.33.2 — 2026-12-16
 

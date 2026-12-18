@@ -45,3 +45,38 @@ fn the_readme_s_tags_line_names_this_release() {
     let said = format!("`{minor}` the newest {minor}.x, `{version}` exactly that release");
     assert!(readme.contains(&said), "the README's Docker tags line should say: {said}");
 }
+
+/// CITATION.cff names this release and the day CHANGELOG gives it: the
+/// version and `date-released` there are one more place a release commit
+/// changes (CLAUDE.md, step 5), and one left behind has people cite a
+/// release that isn't the one they used.
+#[test]
+fn the_citation_names_this_release_and_its_day() {
+    let version = env!("CARGO_PKG_VERSION");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let read = |name: &str| {
+        let path = root.join(name);
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    let citation = read("CITATION.cff");
+    let field = |key: &str| -> String {
+        let prefix = format!("{key}: ");
+        citation
+            .lines()
+            .find_map(|line| line.strip_prefix(&prefix))
+            .unwrap_or_else(|| panic!("CITATION.cff has no top-level `{key}`"))
+            .trim()
+            .trim_matches('"')
+            .to_string()
+    };
+    assert_eq!(field("version"), version, "CITATION.cff's version");
+
+    let changelog = read("CHANGELOG.md");
+    let heading = format!("## {version} — ");
+    let day = changelog
+        .lines()
+        .find_map(|line| line.strip_prefix(&heading))
+        .unwrap_or_else(|| panic!("CHANGELOG.md has no heading `{heading}<date>`"))
+        .trim();
+    assert_eq!(field("date-released"), day, "CITATION.cff's date-released, beside CHANGELOG's heading for {version}");
+}
