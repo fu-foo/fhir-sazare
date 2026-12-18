@@ -4,7 +4,7 @@
 
 *Lightweight, single-binary FHIR server powered by SQLite. No external database required.*
 
-**Site:** [sazare.dev](https://sazare.dev/) · **What CI shows:** [sazare.dev/conformance](https://sazare.dev/conformance/)
+**Site:** [sazare.dev](https://sazare.dev/) · **Documentation:** [sazare.dev/docs](https://sazare.dev/docs/) · **What CI shows:** [sazare.dev/conformance](https://sazare.dev/conformance/)
 
 ![The sazare dashboard: resource counts, the search builder and recent activity](site/images/dashboard.png)
 

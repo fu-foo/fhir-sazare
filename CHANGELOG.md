@@ -33,6 +33,9 @@ under **Behavior changes**. See [UPGRADING.md](UPGRADING.md) for how to upgrade.
 
 ### Added
 - `CITATION.cff`: how to cite sazare (GitHub's "Cite this repository").
+- The documentation as a site with contents and search:
+  [sazare.dev/docs](https://sazare.dev/docs/), made from the README and the documents
+  beside it.
 - **An authorization server, begun: a standalone launch by a public app** (SMART App
   Launch; design/smart-authorization.md, milestone A2). With
   `auth.smart.authorization.enabled: true`, sazare serves its own login and consent

@@ -1,4 +1,5 @@
-# sazare.dev: the site in site/, and its conformance page generated from the
+# sazare.dev: the site in site/, its documentation (/docs: ci/book.sh, from the
+# README and the documents beside it), and its conformance page generated from the
 # results of the last successful CI and Inferno runs on main (the Inferno runs
 # with tokens among them: the SMART App Launch groups)
 # (ci/conformance_page.py) — published on a change to the site, and each time
@@ -8,7 +9,19 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "ci/conformance_page.py", ".github/workflows/pages.yml"]
+    paths:
+      - "site/**"
+      - "ci/conformance_page.py"
+      - ".github/workflows/pages.yml"
+      - "book/**"
+      - "ci/book.py"
+      - "ci/book.sh"
+      - "ci/mdbook.txt"
+      - "README.md"
+      - "CHANGELOG.md"
+      - "UPGRADING.md"
+      - "STABILITY.md"
+      - "SECURITY.md"
   workflow_run:
     workflows: ["CI", "Inferno US Core", "Inferno US Core (tokens, TLS)"]
     types: [completed]
@@ -63,6 +76,8 @@ jobs:
           echo "$runs" > "$RUNNER_TEMP/runs.json"
           cat "$RUNNER_TEMP/runs.json"
           python3 ci/conformance_page.py "$RUNNER_TEMP/runs.json" "$art" site/conformance/index.html
+      - name: Documentation
+        run: bash ci/book.sh site/docs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
