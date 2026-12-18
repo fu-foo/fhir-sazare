@@ -52,3 +52,6 @@ figure { margin: 1.5rem 0; }
 figure img { display: block; width: 100%; height: auto; border: 1px solid var(--rule); border-radius: 6px; }
 figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 0.4rem; }
 footer { margin-top: 3rem; color: var(--muted); font-size: 0.9rem; }
+
+/* The three ways on from the first page, right under what sazare is. */
+.links { font-weight: 600; }
